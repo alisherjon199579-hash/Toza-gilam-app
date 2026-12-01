@@ -148,12 +148,27 @@ textarea{width:100%;font-family:var(--font-mono);font-size:14px;color:var(--ink)
 .actbtn:hover{border-color:var(--accent)}
 .actbtn.go{background:var(--accent);color:var(--accent-ink);border-color:transparent}
 .unsafe{color:var(--bad-ink);font-size:.8rem}
+.tplbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.tplbar input[type=text]{width:auto;flex:1 1 140px;min-height:38px;font-size:14px}
+.tplbar select{width:auto;flex:1 1 140px;min-height:38px;font-size:14px}
+.minibtn{font:inherit;font-size:.82rem;font-weight:600;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:7px 12px;min-height:38px;cursor:pointer}
+.minibtn:hover{border-color:var(--accent)}
+.minibtn:disabled{opacity:.5;cursor:not-allowed}
+.histrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}
+.histrow:first-child{border-top:0}
+.histrow .tag{font-size:.74rem;font-weight:600;color:var(--muted);background:var(--bg);border-radius:999px;padding:2px 8px;flex:0 0 auto}
+.changelog{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.changelog li{border-top:1px solid var(--line);padding-top:8px}
+.changelog b{color:var(--accent)}
+.changelog p{margin:2px 0 0;font-size:.9rem;color:var(--muted)}
+details.card summary{cursor:pointer;font-weight:600;font-size:.95rem}
+details.card[open] summary{margin-bottom:10px}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <h1>Tarmoq vositalari <span style="font-size:.5em;color:var(--muted);font-weight:400">v2</span></h1>
+    <h1>Tarmoq vositalari <span style="font-size:.5em;color:var(--muted);font-weight:400">v3</span></h1>
     <p class="lead">Vositani tanlang, variantlarni belgilang — tayyor buyruq tepada paydo bo'ladi. Uni nusxalab terminalingizga (Kali, Linux) qo'ying.</p>
   </header>
   <p class="notice">Nmap, ping va traceroute'ni boshqalarning tarmog'ida ruxsatsiz ishlatish mumkin emas. Faqat o'zingizga tegishli yoki yozma ruxsat olgan qurilma va tarmoqlarda ishlating.</p>
@@ -168,6 +183,12 @@ textarea{width:100%;font-family:var(--font-mono);font-size:14px;color:var(--ink)
     <button type="button" data-tool="netstat" aria-pressed="false">Netstat</button>
     <button type="button" data-tool="ss" aria-pressed="false">Ss</button>
     <button type="button" data-tool="arp" aria-pressed="false">Arp</button>
+    <button type="button" data-tool="dig" aria-pressed="false">Dig</button>
+    <button type="button" data-tool="nslookup" aria-pressed="false">Nslookup</button>
+    <button type="button" data-tool="curl" aria-pressed="false">Curl</button>
+    <button type="button" data-tool="whois" aria-pressed="false">Whois</button>
+    <button type="button" data-tool="mtr" aria-pressed="false">Mtr</button>
+    <button type="button" data-tool="wifi" aria-pressed="false">Wi-Fi</button>
   </div>
 
   <div class="presets" id="nmapPresets" role="group" aria-label="Nmap shablonlari">
@@ -189,6 +210,16 @@ textarea{width:100%;font-family:var(--font-mono);font-size:14px;color:var(--ink)
       </div>
       <div id="msgs"></div>
       <ul class="parts" id="parts"></ul>
+      <div class="tplbar">
+        <input type="text" id="tplName" placeholder="Shablon nomi" spellcheck="false">
+        <button type="button" class="minibtn" id="tplSave">Joriy holatni saqlash</button>
+      </div>
+      <div class="tplbar">
+        <select id="tplSelect" disabled></select>
+        <button type="button" class="minibtn" id="tplLoad">Yuklash</button>
+        <button type="button" class="minibtn" id="tplDelete">O'chirish</button>
+        <span class="status" id="tplStatus" role="status"></span>
+      </div>
       <p class="note">Bu sahifa buyruqni o'zi ishga tushirmaydi — faqat yig'adi. Uni terminalda siz yuborasiz.</p>
     </section>
 
@@ -435,8 +466,128 @@ textarea{width:100%;font-family:var(--font-mono);font-size:14px;color:var(--ink)
         </fieldset>
       </div>
 
+      <div class="tool-panel hidden card" data-tool="dig" id="panel-dig">
+        <fieldset style="border:0;padding:0;margin:0">
+          <legend style="font-weight:600;margin-bottom:10px">Dig (DNS so'rov)</legend>
+          <div class="field"><span>Domen</span>
+            <input type="text" id="dig-domain" value="example.com" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url">
+          </div>
+          <div class="row">
+            <label class="field" for="dig-type"><span class="lbl">Yozuv turi</span>
+              <select id="dig-type">
+                <option value="">A (standart)</option>
+                <option value="AAAA">AAAA</option>
+                <option value="MX">MX</option>
+                <option value="NS">NS</option>
+                <option value="TXT">TXT</option>
+                <option value="CNAME">CNAME</option>
+                <option value="SOA">SOA</option>
+                <option value="ANY">ANY</option>
+              </select>
+            </label>
+          </div>
+          <div class="row">
+            <div class="field"><span class="lbl">DNS server (ixtiyoriy)</span>
+              <input type="text" id="dig-server" value="" placeholder="masalan 8.8.8.8" spellcheck="false">
+            </div>
+          </div>
+          <div class="row">
+            <label class="opt" style="padding-left:0"><input type="checkbox" id="dig-short"><span><b>Qisqa javob</b> <code>+short</code></span></label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="tool-panel hidden card" data-tool="nslookup" id="panel-nslookup">
+        <fieldset style="border:0;padding:0;margin:0">
+          <legend style="font-weight:600;margin-bottom:10px">Nslookup sozlamalari</legend>
+          <div class="field"><span>Domen yoki IP</span>
+            <input type="text" id="ns2-domain" value="example.com" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url">
+          </div>
+          <div class="row">
+            <div class="field"><span class="lbl">DNS server (ixtiyoriy)</span>
+              <input type="text" id="ns2-server" value="" placeholder="masalan 8.8.8.8" spellcheck="false">
+            </div>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="tool-panel hidden card" data-tool="curl" id="panel-curl">
+        <fieldset style="border:0;padding:0;margin:0">
+          <legend style="font-weight:600;margin-bottom:10px">Curl -I (headerlarni tekshirish)</legend>
+          <div class="field"><span>URL</span>
+            <input type="text" id="curl-url" value="https://example.com" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url">
+          </div>
+          <div class="row">
+            <label class="opt" style="padding-left:0"><input type="checkbox" id="curl-follow" checked><span><b>Qayta yo'naltirishga ergashish</b> <code>-L</code></span></label>
+          </div>
+          <div class="row">
+            <label class="opt" style="padding-left:0"><input type="checkbox" id="curl-insecure"><span><b>Sertifikatni tekshirmaslik</b> <code>-k</code></span></label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="tool-panel hidden card" data-tool="whois" id="panel-whois">
+        <fieldset style="border:0;padding:0;margin:0">
+          <legend style="font-weight:600;margin-bottom:10px">Whois sozlamalari</legend>
+          <div class="field"><span>Domen yoki IP</span>
+            <input type="text" id="whois-target" value="example.com" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url">
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="tool-panel hidden card" data-tool="mtr" id="panel-mtr">
+        <fieldset style="border:0;padding:0;margin:0">
+          <legend style="font-weight:600;margin-bottom:10px">Mtr (ping + traceroute)</legend>
+          <div class="field"><span>Nishon</span>
+            <input type="text" id="mtr-target" value="8.8.8.8" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url">
+          </div>
+          <div class="row">
+            <label class="opt" style="padding-left:0"><input type="checkbox" id="mtr-report" checked><span><b>Hisobot rejimi (bitta natija)</b> <code>--report</code></span></label>
+          </div>
+          <div class="row" id="mtr-cyclesrow">
+            <div class="field"><span class="lbl">Tsikllar soni (-c)</span>
+              <input type="number" id="mtr-cycles" value="10" min="1" max="1000" inputmode="numeric">
+            </div>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="tool-panel hidden card" data-tool="wifi" id="panel-wifi">
+        <fieldset style="border:0;padding:0;margin:0">
+          <legend style="font-weight:600;margin-bottom:10px">Wi-Fi sozlamalari</legend>
+          <label class="field" for="wifi-tool"><span class="lbl">Vosita</span>
+            <select id="wifi-tool">
+              <option value="nmcli">nmcli (tavsiya etiladi)</option>
+              <option value="iwconfig">iwconfig (eski usul)</option>
+            </select>
+          </label>
+          <div class="row" id="wifi-nmclirow">
+            <label class="field" for="wifi-action"><span class="lbl">Amal</span>
+              <select id="wifi-action">
+                <option value="list">Atrofdagi Wi-Fi tarmoqlarini ko'rish</option>
+                <option value="status">Ulanish holatini ko'rish</option>
+              </select>
+            </label>
+          </div>
+          <div class="row hidden" id="wifi-ifacerow">
+            <div class="field"><span class="lbl">Interfeys (ixtiyoriy)</span>
+              <input type="text" id="wifi-iface" value="" placeholder="masalan wlan0" spellcheck="false">
+            </div>
+          </div>
+        </fieldset>
+      </div>
+
     </div>
   </main>
+
+  <section class="card" aria-labelledby="histh" style="margin-top:16px">
+    <h2 id="histh">So'nggi buyruqlar</h2>
+    <p class="hint" style="margin:0 0 10px">"Nusxalash" bosilgan buyruqlar shu yerda saqlanadi (so'nggi 10 tasi), faqat shu qurilmada.</p>
+    <div class="bar">
+      <button type="button" class="minibtn" id="historyClear">Tarixni tozalash</button>
+    </div>
+    <div id="historyList" style="margin-top:8px"></div>
+  </section>
 
   <section class="card" aria-labelledby="scanh" style="margin-top:16px" id="nmapScanResult">
     <h2 id="scanh">Skan natijasini tahlil qilish</h2>
@@ -479,6 +630,16 @@ textarea{width:100%;font-family:var(--font-mono);font-size:14px;color:var(--ink)
       </table></div>
     </div>
   </section>
+
+  <details class="card" style="margin-top:16px">
+    <summary>Versiyalar tarixi</summary>
+    <ul class="changelog">
+      <li><b>v3</b> — Dig, nslookup, curl, whois, mtr, Wi-Fi qo'shildi. Buyruqlar tarixi va shablonlarni saqlash imkoniyati qo'shildi.
+        <p>Keyingi navbatda: QR-kod qilib ko'rsatish, netstat/ping natijasini tahlil qilish, ko'p tilda ishlash — kerak bo'lsa so'rang.</p></li>
+      <li><b>v2</b> — Ping, IP manzillar, IP yo'nalish, Ifconfig, Traceroute, Netstat, Ss, Arp qo'shildi.</li>
+      <li><b>v1</b> — Birinchi versiya: Nmap buyruq quruvchi va skan natijasini tahlil qilish.</li>
+    </ul>
+  </details>
 </div>
 
 <script>
@@ -1083,11 +1244,120 @@ textarea{width:100%;font-family:var(--font-mono);font-size:14px;color:var(--ink)
   }
 
   // =========================================================
+  // DIG
+  // =========================================================
+  function buildDig(){
+    var errors=[], parts=[], args=[];
+    var domain = $("dig-domain").value.trim();
+    if (!domain) errors.push("Domenni kiriting.");
+    var server = $("dig-server").value.trim();
+    if (server) { args.push("@" + server); parts.push(["@" + server, "So'rovni shu DNS serverga yuboradi."]); }
+    if (domain) args.push(domain);
+    var rtype = $("dig-type").value;
+    if (rtype) { args.push(rtype); parts.push([rtype, "Faqat " + rtype + " turidagi yozuvni so'raydi."]); }
+    if ($("dig-short").checked) { args.push("+short"); parts.push(["+short", "Javobni qisqa, faqat natija qatorlarida chiqaradi."]); }
+    var cmd = errors.length ? "" : ("dig " + args.join(" ")).replace(/\s+/g, " ").trim();
+    return { cmd:cmd, parts:parts, errors:errors, warns:["\"dig: command not found\" chiqsa: \"sudo apt install dnsutils\" ishlating."], needsRoot:false };
+  }
+
+  // =========================================================
+  // NSLOOKUP
+  // =========================================================
+  function buildNslookup(){
+    var errors=[], parts=[];
+    var domain = $("ns2-domain").value.trim();
+    if (!domain) errors.push("Domen yoki IP kiriting.");
+    var server = $("ns2-server").value.trim();
+    var cmd = errors.length ? "" : "nslookup " + domain + (server ? " " + server : "");
+    parts.push(["nslookup", "Domen yoki IP uchun DNS yozuvini so'raydi."]);
+    if (server) parts.push([server, "So'rov shu DNS serverga yuboriladi."]);
+    return { cmd:cmd, parts:parts, errors:errors, warns:["\"nslookup: command not found\" chiqsa: \"dig\" yoki \"host\" ishlating."], needsRoot:false };
+  }
+
+  // =========================================================
+  // CURL -I
+  // =========================================================
+  function buildCurl(){
+    var errors=[], parts=[], warns=[], args=["-I"];
+    parts.push(["-I", "Faqat javob headerlarini oladi, sahifa matnini yuklamaydi."]);
+    var url = $("curl-url").value.trim();
+    if (!url) errors.push("URL manzilini kiriting.");
+    if ($("curl-follow").checked) { args.push("-L"); parts.push(["-L", "Qayta yo'naltirish (redirect) bo'lsa, oxirigacha ergashadi."]); }
+    if ($("curl-insecure").checked) { args.push("-k"); parts.push(["-k", "SSL sertifikatni tekshirmaydi."]); warns.push("-k faqat o'z sinov serveringizda ishlating — boshqa saytlarda xavfsiz emas."); }
+    var cmd = errors.length ? "" : ("curl " + args.join(" ") + " " + url).replace(/\s+/g, " ").trim();
+    return { cmd:cmd, parts:parts, errors:errors, warns:warns, needsRoot:false, targetNote:"Headerlari tekshiriladigan manzil." };
+  }
+
+  // =========================================================
+  // WHOIS
+  // =========================================================
+  function buildWhois(){
+    var errors=[], parts=[];
+    var t = $("whois-target").value.trim();
+    if (!t) errors.push("Domen yoki IP kiriting.");
+    var cmd = errors.length ? "" : "whois " + t;
+    parts.push(["whois", "Domen yoki IP ro'yxatdan o'tkazilgan ma'lumotlarini (egasi, muddati) ko'rsatadi."]);
+    return { cmd:cmd, parts:parts, errors:errors, warns:["\"whois: command not found\" chiqsa: \"sudo apt install whois\" ishlating."], needsRoot:false };
+  }
+
+  // =========================================================
+  // MTR
+  // =========================================================
+  function buildMtr(){
+    var errors=[], parts=[], args=[];
+    var t = $("mtr-target").value.trim();
+    if (!t) errors.push("Nishonni kiriting.");
+    var report = $("mtr-report").checked;
+    $("mtr-cyclesrow").classList.toggle("hidden", !report);
+    if (report) {
+      args.push("--report");
+      parts.push(["--report", "Doimiy yangilanib turmasdan, bitta hisobot chiqarib to'xtaydi."]);
+      var c = parseInt($("mtr-cycles").value, 10);
+      if (!(c >= 1 && c <= 1000)) errors.push("Tsikllar sonini 1-1000 oralig'ida kiriting.");
+      else { args.push("-c " + c); parts.push(["-c " + c, "Har hopga " + c + " marta so'rov yuboradi."]); }
+    } else {
+      parts.push(["(hisobotsiz)", "Jonli, to'xtamay yangilanib turadigan rejim — terminalda Ctrl+C bilan to'xtatiladi."]);
+    }
+    var cmd = errors.length ? "" : ("mtr " + args.join(" ") + " " + t).replace(/\s+/g, " ").trim();
+    return { cmd:cmd, parts:parts, errors:errors, warns:["\"mtr: command not found\" chiqsa: \"sudo apt install mtr\" ishlating. Ruxsat xatosi chiqsa, buyruq oldiga \"sudo\" qo'shing."], needsRoot:false, targetNote:"Yo'l va kechikish birga kuzatiladigan manzil." };
+  }
+
+  // =========================================================
+  // WI-FI
+  // =========================================================
+  function buildWifi(){
+    var parts=[], warns=[];
+    var tool = $("wifi-tool").value;
+    $("wifi-nmclirow").classList.toggle("hidden", tool !== "nmcli");
+    $("wifi-ifacerow").classList.toggle("hidden", tool !== "iwconfig");
+    var cmd;
+    if (tool === "nmcli") {
+      var action = $("wifi-action").value;
+      if (action === "status") {
+        cmd = "nmcli general status";
+        parts.push(["general status", "Tarmoqqa ulanish holatini ko'rsatadi."]);
+      } else {
+        cmd = "nmcli dev wifi list";
+        parts.push(["dev wifi list", "Atrofdagi Wi-Fi tarmoqlarini signal kuchi bilan ro'yxat qiladi."]);
+      }
+      warns.push("\"nmcli: command not found\" chiqsa: \"sudo apt install network-manager\" ishlating.");
+    } else {
+      var iface = $("wifi-iface").value.trim();
+      cmd = "iwconfig" + (iface ? " " + iface : "");
+      parts.push(["iwconfig", "Wi-Fi interfeysi va signal haqida ma'lumot ko'rsatadi (eski usul)."]);
+      warns.push("\"iwconfig: command not found\" chiqsa: \"sudo apt install wireless-tools\" yoki \"nmcli\" ishlating.");
+    }
+    return { cmd:cmd, parts:parts, errors:[], warns:warns, needsRoot:false };
+  }
+
+  // =========================================================
   // Vosita almashtirish
   // =========================================================
   var BUILDERS = {
     ping: buildPing, ipaddr: buildIpAddr, iproute: buildIpRoute, ifconfig: buildIfconfig,
-    traceroute: buildTraceroute, netstat: buildNetstat, ss: buildSs, arp: buildArp
+    traceroute: buildTraceroute, netstat: buildNetstat, ss: buildSs, arp: buildArp,
+    dig: buildDig, nslookup: buildNslookup, curl: buildCurl, whois: buildWhois,
+    mtr: buildMtr, wifi: buildWifi
   };
 
   function renderActive(){
@@ -1104,6 +1374,8 @@ textarea{width:100%;font-family:var(--font-mono);font-size:14px;color:var(--ink)
     $("nmapPresets").classList.toggle("hidden", id !== "nmap");
     $("nmapScanResult").classList.toggle("hidden", id !== "nmap");
     $("nmapRef").classList.toggle("hidden", id !== "nmap");
+    $("tplStatus").textContent = "";
+    refreshTemplateSelect();
     renderActive();
   }
 
@@ -1114,8 +1386,170 @@ textarea{width:100%;font-family:var(--font-mono);font-size:14px;color:var(--ink)
 
   $("controlsRoot").addEventListener("input", function(){ if (activeTool !== "nmap") renderActive(); });
   $("controlsRoot").addEventListener("change", function(){ if (activeTool !== "nmap") renderActive(); });
-  $("copy").addEventListener("click", copyCurrent);
+  $("copy").addEventListener("click", function(){ copyCurrent(); pushHistory(activeTool, CURRENT.cmd); });
 
+  // =========================================================
+  // SO'NGGI BUYRUQLAR (tarix) — faqat shu qurilmada, localStorage'da
+  // =========================================================
+  var HISTORY_KEY = "nv_history_v1";
+
+  function loadHistory(){
+    try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]"); } catch (e) { return []; }
+  }
+  function saveHistoryList(list){
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 10))); } catch (e) { }
+  }
+  function pushHistory(tool, cmd){
+    if (!cmd) return;
+    var list = loadHistory();
+    if (list.length && list[0].tool === tool && list[0].cmd === cmd) return;
+    list.unshift({ tool: tool, cmd: cmd });
+    saveHistoryList(list);
+    renderHistory();
+  }
+  var TOOL_LABELS = {
+    nmap:"Nmap", ping:"Ping", ipaddr:"IP manzillar", iproute:"IP yo'nalish", ifconfig:"Ifconfig",
+    traceroute:"Traceroute", netstat:"Netstat", ss:"Ss", arp:"Arp", dig:"Dig", nslookup:"Nslookup",
+    curl:"Curl", whois:"Whois", mtr:"Mtr", wifi:"Wi-Fi"
+  };
+  function renderHistory(){
+    var box = $("historyList");
+    var list = loadHistory();
+    box.textContent = "";
+    if (!list.length) {
+      var p = document.createElement("p"); p.className = "hint"; p.textContent = "Hali tarix yo'q.";
+      box.appendChild(p);
+      return;
+    }
+    list.forEach(function(h){
+      var row = document.createElement("div"); row.className = "histrow";
+      var tag = document.createElement("span"); tag.className = "tag"; tag.textContent = TOOL_LABELS[h.tool] || h.tool;
+      row.appendChild(tag);
+      var code = document.createElement("div"); code.className = "cmdline"; code.textContent = h.cmd;
+      row.appendChild(code);
+      var btn = document.createElement("button"); btn.type = "button"; btn.className = "actbtn"; btn.textContent = "Nusxalash";
+      var st = document.createElement("span"); st.className = "status";
+      btn.addEventListener("click", function(){ copyText(h.cmd, st); });
+      row.appendChild(btn); row.appendChild(st);
+      box.appendChild(row);
+    });
+  }
+  $("historyClear").addEventListener("click", function(){ saveHistoryList([]); renderHistory(); });
+
+  // =========================================================
+  // SHABLONLAR — har bir vosita uchun nomli sozlamalarni saqlash
+  // =========================================================
+  var SIMPLE_FIELD_IDS = {
+    ping: ["ping-target","ping-count","ping-unlimited","ping-interval"],
+    ipaddr: ["ip-a-iface","ip-a-ver","ip-a-brief"],
+    iproute: ["ip-r-mode","ip-r-target"],
+    ifconfig: ["ifc-iface","ifc-all"],
+    traceroute: ["tr-target","tr-maxhops","tr-numeric","tr-proto"],
+    netstat: ["ns-mode","ns-t","ns-u","ns-l","ns-n","ns-p"],
+    ss: ["ss-t","ss-u","ss-l","ss-n","ss-p","ss-a"],
+    arp: ["arp-mode","arp-target"],
+    dig: ["dig-domain","dig-type","dig-server","dig-short"],
+    nslookup: ["ns2-domain","ns2-server"],
+    curl: ["curl-url","curl-follow","curl-insecure"],
+    whois: ["whois-target"],
+    mtr: ["mtr-target","mtr-report","mtr-cycles"],
+    wifi: ["wifi-tool","wifi-action","wifi-iface"]
+  };
+
+  function getFieldValue(id){
+    var el = $(id); if (!el) return null;
+    return (el.type === "checkbox") ? el.checked : el.value;
+  }
+  function setFieldValue(id, val){
+    var el = $(id); if (!el) return;
+    if (el.type === "checkbox") el.checked = !!val; else el.value = (val === undefined || val === null) ? "" : val;
+  }
+  function captureSimple(tool){
+    var ids = SIMPLE_FIELD_IDS[tool] || []; var state = {};
+    for (var i=0;i<ids.length;i++){ state[ids[i]] = getFieldValue(ids[i]); }
+    return state;
+  }
+  function applySimple(tool, state){
+    var ids = SIMPLE_FIELD_IDS[tool] || [];
+    for (var i=0;i<ids.length;i++){ if (Object.prototype.hasOwnProperty.call(state, ids[i])) setFieldValue(ids[i], state[ids[i]]); }
+  }
+  function captureNmap(){
+    return {
+      target: $("target").value, scan: readScan(), ports: $("ports").value, topn: $("topn").value,
+      customp: $("customp").value, timing: $("timing").value, script: $("script").value,
+      save: $("save").checked, fname: $("fname").value, flags: readFlags()
+    };
+  }
+  function applyNmap(s){
+    if (s.target !== undefined) $("target").value = s.target;
+    setScan(s.scan || "");
+    $("ports").value = s.ports || "";
+    $("topn").value = s.topn || "20";
+    $("customp").value = s.customp || "";
+    $("timing").value = s.timing || "";
+    $("script").value = s.script || "";
+    $("save").checked = !!s.save;
+    $("fname").value = s.fname || "hisobot";
+    setFlags(s.flags || []);
+  }
+  function captureState(tool){ return tool === "nmap" ? captureNmap() : captureSimple(tool); }
+  function applyState(tool, state){ if (tool === "nmap") applyNmap(state); else applySimple(tool, state); renderActive(); }
+
+  var TEMPLATES_KEY = "nv_templates_v1";
+  function loadTemplates(){
+    try { return JSON.parse(localStorage.getItem(TEMPLATES_KEY) || "{}"); } catch (e) { return {}; }
+  }
+  function saveTemplatesObj(obj){
+    try { localStorage.setItem(TEMPLATES_KEY, JSON.stringify(obj)); } catch (e) { }
+  }
+  function refreshTemplateSelect(){
+    var sel = $("tplSelect");
+    var all = loadTemplates();
+    var list = all[activeTool] || [];
+    sel.textContent = "";
+    if (!list.length) {
+      var o = document.createElement("option"); o.value = ""; o.textContent = "(saqlangan shablon yo'q)";
+      sel.appendChild(o); sel.disabled = true;
+      return;
+    }
+    sel.disabled = false;
+    list.forEach(function(t, i){
+      var o = document.createElement("option"); o.value = String(i); o.textContent = t.name;
+      sel.appendChild(o);
+    });
+  }
+  $("tplSave").addEventListener("click", function(){
+    var name = $("tplName").value.trim();
+    if (!name) { $("tplStatus").textContent = "Nom kiriting."; return; }
+    var all = loadTemplates();
+    if (!all[activeTool]) all[activeTool] = [];
+    var state = captureState(activeTool);
+    var idx = -1;
+    for (var i=0;i<all[activeTool].length;i++){ if (all[activeTool][i].name === name) { idx = i; break; } }
+    if (idx >= 0) all[activeTool][idx] = { name: name, state: state };
+    else all[activeTool].push({ name: name, state: state });
+    saveTemplatesObj(all);
+    $("tplName").value = "";
+    $("tplStatus").textContent = "Saqlandi.";
+    refreshTemplateSelect();
+  });
+  $("tplLoad").addEventListener("click", function(){
+    var sel = $("tplSelect"); if (sel.disabled) return;
+    var all = loadTemplates(); var list = all[activeTool] || [];
+    var t = list[parseInt(sel.value, 10)]; if (!t) return;
+    applyState(activeTool, t.state);
+    $("tplStatus").textContent = "Yuklandi: " + t.name;
+  });
+  $("tplDelete").addEventListener("click", function(){
+    var sel = $("tplSelect"); if (sel.disabled) return;
+    var all = loadTemplates(); var list = all[activeTool] || [];
+    var i = parseInt(sel.value, 10); if (isNaN(i)) return;
+    list.splice(i, 1); all[activeTool] = list; saveTemplatesObj(all);
+    $("tplStatus").textContent = "O'chirildi.";
+    refreshTemplateSelect();
+  });
+
+  renderHistory();
   switchTool("nmap");
 })();
 </script>
