@@ -38,7 +38,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>🎤 Karaoke yasash</h1>
+  <h1>🎤 Karaoke yasash <small style="font-size:12px;color:#9aa0b0">v1.3</small></h1>
   <p class="sub">Qo'shiqdan ovozni o'chiradi va matnni ekranda pastdan yuqoriga siljitib ko'rsatadi. Hammasi telefoningizning o'zida bajariladi, fayl hech qayerga yuborilmaydi.</p>
 
   <div class="card">
@@ -56,6 +56,7 @@
     <label class="row"><span>Ovozni o'chirish kuchi (ko'proq = kuchliroq)</span><span id="kv">1.5</span></label>
     <input id="k" type="range" min="0.5" max="4" step="0.1" value="1.5">
 
+    <label style="display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:14px;color:var(--tx)"><input type="checkbox" id="max" checked style="width:22px;height:22px;flex:none;accent-color:var(--ac)"><span>Eng kuchli rejim: ovoz umuman qolmasin <span style="color:var(--mut)">(musiqa ingichkaroq eshitiladi, bas ham kamayadi)</span></span></label>
     <div style="margin-top:16px"><button id="go" disabled>Karaoke qilish</button></div>
     <div class="bar"><i id="pb"></i></div>
     <div class="st" id="st"></div>
@@ -115,16 +116,16 @@ function makeFFT(n){
 }
 
 /* ---------- Ovozni o'chirish ---------- */
-async function makeKaraoke(buf,kuch,prog){
+async function makeKaraoke(buf,kuch,qattiq,prog){
   const N=2048,H=512,sr=buf.sampleRate,len=buf.length;
   const L=buf.getChannelData(0), R=buf.getChannelData(1);
   const fft=makeFFT(N);
   const oL=new Float32Array(len), oR=new Float32Array(len);
   const win=new Float32Array(N); for(let i=0;i<N;i++) win[i]=0.5-0.5*Math.cos(2*Math.PI*i/N);
   const norm=1/1.5;
-  const lo=0.1*kuch, hi=Math.min(0.98,0.35+0.15*kuch);
+  const lo=qattiq?0.5:0.1*kuch, hi=qattiq?0.98:Math.min(0.98,0.35+0.15*kuch);
   const bw=new Float32Array(N/2+1);
-  for(let k=0;k<=N/2;k++){ const f=k*sr/N; bw[k]= f<150?0 : f<300?(f-150)/150 : f<12000?1 : f<14000?(14000-f)/2000 : 0; }
+  for(let k=0;k<=N/2;k++){ const f=k*sr/N; bw[k]= qattiq ? (f<40?0:f<80?(f-40)/40:1) : f<150?0 : f<300?(f-150)/150 : f<12000?1 : f<14000?(14000-f)/2000 : 0; }
   const re=new Float32Array(N), im=new Float32Array(N), wr=new Float32Array(N), wi=new Float32Array(N), m=new Float32Array(N/2+1);
   const frames=Math.ceil((len+N-H)/H);
   for(let fr=0;fr<frames;fr++){
@@ -256,7 +257,7 @@ async function run(){
     orig=await new Promise((ok,no)=>c.decodeAudioData(ab,ok,no));
     if(orig.numberOfChannels<2){ throw new Error('Bu fayl mono (bitta kanal). Karaoke faqat stereo qo\'shiqlarda ishlaydi.'); }
     msg('Ovoz o\'chirilmoqda…');
-    kar=await makeKaraoke(orig,Number($('k').value),p=>{ $('pb').style.width=(5+p*95)+'%'; msg('Ovoz o\'chirilmoqda… '+Math.round(p*100)+'%'); });
+    kar=await makeKaraoke(orig,Number($('k').value),$('max').checked,p=>{ $('pb').style.width=(5+p*95)+'%'; msg('Ovoz o\'chirilmoqda… '+Math.round(p*100)+'%'); });
     $('pb').style.width='100%'; msg('Tayyor! Pastda eshitib ko\'ring.');
     parseLyrics(); setupPlayer();
   }catch(err){ msg(err&&err.name==='NotFoundError'?'Faylni o\'qib bo\'lmadi. Boshqa fayl tanlang (Yuklashlar yoki Fayllar bo\'limidan).':err&&err.message?err.message:'Faylni o\'qib bo\'lmadi. Boshqa fayl bilan urinib ko\'ring.',true); $('pb').style.width='0'; }
