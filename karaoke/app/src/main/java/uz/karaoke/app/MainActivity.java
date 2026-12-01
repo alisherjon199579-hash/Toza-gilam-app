@@ -5,11 +5,13 @@ import android.app.Activity;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -18,9 +20,11 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
 
 public class MainActivity extends Activity {
@@ -73,14 +77,82 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req == REQ_FILE && chooser != null) {
-            Uri[] r = null;
-            if (res == RESULT_OK && data != null) {
-                r = WebChromeClient.FileChooserParams.parseResult(res, data);
-            }
-            chooser.onReceiveValue(r);
-            chooser = null;
+        if (req != REQ_FILE || chooser == null) return;
+        final ValueCallback<Uri[]> cb = chooser;
+        chooser = null;
+        if (res != RESULT_OK || data == null) {
+            cb.onReceiveValue(null);
+            return;
         }
+        final Uri[] uris = WebChromeClient.FileChooserParams.parseResult(res, data);
+        if (uris == null || uris.length == 0) {
+            cb.onReceiveValue(null);
+            return;
+        }
+        // Faylni ilova papkasiga nusxalaymiz: WebView content:// ni o'qiy olmasligi mumkin.
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Uri[] result = null;
+                String err = null;
+                boolean perm = false;
+                try {
+                    File[] old = getCacheDir().listFiles();
+                    if (old != null) {
+                        for (File o : old) if (o.getName().startsWith("pick_")) o.delete();
+                    }
+                    Uri src = uris[0];
+                    File f = new File(getCacheDir(), "pick_" + displayName(src));
+                    InputStream in = getContentResolver().openInputStream(src);
+                    if (in == null) throw new Exception("Faylni ochib bo'lmadi");
+                    FileOutputStream os = new FileOutputStream(f);
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    os.close();
+                    in.close();
+                    result = new Uri[]{Uri.fromFile(f)};
+                } catch (SecurityException e) {
+                    perm = true;
+                    err = "Fayllarga ruxsat bering va qayta tanlang.";
+                } catch (Exception e) {
+                    err = "Faylni o'qib bo'lmadi: " + e.getMessage();
+                }
+                final Uri[] r = result;
+                final String msg = err;
+                final boolean needPerm = perm;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        cb.onReceiveValue(r);
+                        if (msg != null) Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show();
+                        if (needPerm && Build.VERSION.SDK_INT >= 23) {
+                            String p = Build.VERSION.SDK_INT >= 33
+                                    ? "android.permission.READ_MEDIA_AUDIO"
+                                    : Manifest.permission.READ_EXTERNAL_STORAGE;
+                            requestPermissions(new String[]{p}, REQ_PERM);
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private String displayName(Uri u) {
+        String n = null;
+        Cursor c = null;
+        try {
+            c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+            if (c != null && c.moveToFirst()) n = c.getString(0);
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) c.close();
+        }
+        if (n == null || n.length() == 0) n = u.getLastPathSegment();
+        if (n == null || n.length() == 0) n = "qoshiq";
+        n = n.replaceAll("[\\\\/:*?\"<>|]", "_");
+        if (!n.contains(".")) n += ".mp3";
+        return n;
     }
 
     @Override

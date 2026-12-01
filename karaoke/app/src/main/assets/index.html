@@ -249,6 +249,7 @@ async function run(){
   try{
     const c=getCtx();
     msg('Fayl o\'qilmoqda…'); $('pb').style.width='3%';
+    if(!file.size) throw new Error('Fayl o\'qilmadi (0 MB). Boshqa fayl tanlang.');
     const ab=await file.arrayBuffer();
     orig=await new Promise((ok,no)=>c.decodeAudioData(ab,ok,no));
     if(orig.numberOfChannels<2){ throw new Error('Bu fayl mono (bitta kanal). Karaoke faqat stereo qo\'shiqlarda ishlaydi.'); }
@@ -256,7 +257,7 @@ async function run(){
     kar=await makeKaraoke(orig,Number($('k').value),p=>{ $('pb').style.width=(5+p*95)+'%'; msg('Ovoz o\'chirilmoqda… '+Math.round(p*100)+'%'); });
     $('pb').style.width='100%'; msg('Tayyor! Pastda eshitib ko\'ring.');
     parseLyrics(); setupPlayer();
-  }catch(err){ msg(err&&err.message?err.message:'Faylni o\'qib bo\'lmadi. Boshqa fayl bilan urinib ko\'ring.',true); $('pb').style.width='0'; }
+  }catch(err){ msg(err&&err.name==='NotFoundError'?'Faylni o\'qib bo\'lmadi. Boshqa fayl tanlang (Yuklashlar yoki Fayllar bo\'limidan).':err&&err.message?err.message:'Faylni o\'qib bo\'lmadi. Boshqa fayl bilan urinib ko\'ring.',true); $('pb').style.width='0'; }
   busy=false; $('go').disabled=false;
 }
 $('go').addEventListener('click',run);
