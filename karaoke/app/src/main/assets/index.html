@@ -53,8 +53,8 @@
     <label class="row"><span>Matn qachondan boshlansin (soniya)</span><span id="sv0">8</span></label>
     <input id="sh" type="range" min="0" max="120" step="0.5" value="8">
 
-    <label class="row"><span>Ovozni o'chirish kuchi</span><span id="kv">1.0</span></label>
-    <input id="k" type="range" min="0.5" max="2.5" step="0.1" value="1.0">
+    <label class="row"><span>Ovozni o'chirish kuchi (ko'proq = kuchliroq)</span><span id="kv">1.5</span></label>
+    <input id="k" type="range" min="0.5" max="4" step="0.1" value="1.5">
 
     <div style="margin-top:16px"><button id="go" disabled>Karaoke qilish</button></div>
     <div class="bar"><i id="pb"></i></div>
@@ -122,6 +122,7 @@ async function makeKaraoke(buf,kuch,prog){
   const oL=new Float32Array(len), oR=new Float32Array(len);
   const win=new Float32Array(N); for(let i=0;i<N;i++) win[i]=0.5-0.5*Math.cos(2*Math.PI*i/N);
   const norm=1/1.5;
+  const lo=0.1*kuch, hi=Math.min(0.98,0.35+0.15*kuch);
   const bw=new Float32Array(N/2+1);
   for(let k=0;k<=N/2;k++){ const f=k*sr/N; bw[k]= f<150?0 : f<300?(f-150)/150 : f<12000?1 : f<14000?(14000-f)/2000 : 0; }
   const re=new Float32Array(N), im=new Float32Array(N), wr=new Float32Array(N), wi=new Float32Array(N), m=new Float32Array(N/2+1);
@@ -137,7 +138,8 @@ async function makeKaraoke(buf,kuch,prog){
       const dr=lr-rr, di=li-ri;
       const d=Math.sqrt(dr*dr+di*di), s=Math.sqrt(lr*lr+li*li)+Math.sqrt(rr*rr+ri*ri)+1e-9;
       let y=d/s; if(y>1) y=1;
-      m[k]=1-bw[k]*(1-Math.pow(y,kuch));
+      let x=(y-lo)/(hi-lo); x=x<0?0:x>1?1:x; const mm=x*x*(3-2*x);
+      m[k]=1-bw[k]*(1-mm);
     }
     for(let k=0;k<N;k++){
       const nk=(N-k)&(N-1), mk=m[k<=N/2?k:N-k];
