@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nmap buyruq quruvchi</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: natija paneli tepada (telefonda birinchi), sozlamalar pastda; keng ekranda chapda sozlamalar, o'ngda yopishqoq natija. */
+:root{
+  --bg:#f2f5f7;
+  --surface:#ffffff;
+  --ink:#111c26;
+  --muted:#52647a;
+  --line:#d6dee6;
+  --accent:#0a6c8f;
+  --accent-ink:#ffffff;
+  --code-bg:#0d1b26;
+  --code-ink:#c9f3dc;
+  --warn-bg:#fff3d1;
+  --warn-ink:#6a4900;
+  --bad-bg:#fde6e4;
+  --bad-ink:#8a1c14;
+  --ok:#17794a;
+  --font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0b141b;
+    --surface:#121e28;
+    --ink:#e6edf3;
+    --muted:#95a6b8;
+    --line:#25343f;
+    --accent:#4fc3e8;
+    --accent-ink:#04212c;
+    --code-bg:#060c11;
+    --code-ink:#bff0d6;
+    --warn-bg:#2b2209;
+    --warn-ink:#f1cf76;
+    --bad-bg:#33140f;
+    --bad-ink:#ffb4aa;
+    --ok:#5fd394;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0b141b;
+  --surface:#121e28;
+  --ink:#e6edf3;
+  --muted:#95a6b8;
+  --line:#25343f;
+  --accent:#4fc3e8;
+  --accent-ink:#04212c;
+  --code-bg:#060c11;
+  --code-ink:#bff0d6;
+  --warn-bg:#2b2209;
+  --warn-ink:#f1cf76;
+  --bad-bg:#33140f;
+  --bad-ink:#ffb4aa;
+  --ok:#5fd394;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:1.5;-webkit-text-size-adjust:100%}
+.wrap{max-width:1080px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:clamp(1.5rem,4.5vw,2rem);line-height:1.15;margin:0 0 6px;text-wrap:balance;letter-spacing:-0.01em}
+h2{font-size:1.05rem;margin:0 0 10px;text-wrap:balance}
+.lead{margin:0 0 14px;color:var(--muted);max-width:62ch}
+.notice{background:var(--warn-bg);color:var(--warn-ink);border-radius:8px;padding:10px 12px;font-size:.9rem;margin:0 0 16px}
+.presets{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;margin:0 0 6px;-webkit-overflow-scrolling:touch}
+.presets button{flex:0 0 auto;font:inherit;font-size:.9rem;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:8px 14px;cursor:pointer;min-height:40px}
+.presets button:hover{border-color:var(--accent)}
+.layout{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);grid-template-areas:"result" "controls"}
+.result{grid-area:result}
+.controls{grid-area:controls;display:grid;gap:14px;min-width:0}
+@media (min-width:860px){
+  .layout{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-areas:"controls result";align-items:start}
+  .result{position:sticky;top:16px}
+}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 14px 16px;min-width:0}
+fieldset.card{margin:0}
+legend{font-weight:600;padding:0 6px;margin-left:-6px;font-size:.95rem}
+label{display:block}
+.field{display:grid;gap:6px}
+.field>span,.lbl{font-weight:500;font-size:.92rem}
+.hint{color:var(--muted);font-size:.84rem;margin:2px 0 0}
+input[type=text],input[type=number],select{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:42px}
+input[type=text]{font-family:var(--font-mono);font-size:15px}
+input:focus-visible,select:focus-visible,button:focus-visible,.opt input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.opts{display:grid;gap:4px}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:7px 8px;border-radius:8px;cursor:pointer}
+.opt:hover{background:var(--bg)}
+.opt input{margin:4px 0 0;width:18px;height:18px;flex:0 0 auto;accent-color:var(--accent)}
+.opt b{font-weight:500}
+.opt code{font-family:var(--font-mono);font-size:.82rem;color:var(--muted)}
+.opt.off{opacity:.45;cursor:not-allowed}
+.row{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);margin-top:10px}
+.cmdbox{background:var(--code-bg);color:var(--code-ink);border-radius:10px;padding:14px;font-family:var(--font-mono);font-size:.95rem;line-height:1.55;overflow-wrap:anywhere;word-break:break-word;min-height:3.4em;white-space:pre-wrap}
+.cmdbox .pr{color:var(--accent);user-select:none}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.btn{font:inherit;font-weight:600;background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.status{font-size:.9rem;color:var(--ok)}
+.badge{display:inline-block;font-size:.8rem;font-weight:600;border-radius:999px;padding:3px 10px;background:var(--bg);border:1px solid var(--line);color:var(--muted)}
+.badge.root{background:var(--warn-bg);color:var(--warn-ink);border-color:transparent}
+.msg{border-radius:8px;padding:9px 12px;font-size:.9rem;margin-top:10px}
+.msg.warn{background:var(--warn-bg);color:var(--warn-ink)}
+.msg.bad{background:var(--bad-bg);color:var(--bad-ink)}
+.parts{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
+.parts li{display:grid;grid-template-columns:minmax(84px,auto) minmax(0,1fr);gap:4px 12px;align-items:baseline;border-top:1px solid var(--line);padding-top:8px}
+.parts code{font-family:var(--font-mono);font-size:.88rem;color:var(--accent);font-weight:500;overflow-wrap:anywhere}
+.parts span{font-size:.92rem}
+.note{color:var(--muted);font-size:.84rem;margin:12px 0 0}
+.ref{margin-top:28px;display:grid;gap:16px}
+@media (min-width:760px){.ref{grid-template-columns:1fr 1fr}}
+table{border-collapse:collapse;width:100%;font-size:.92rem}
+th,td{text-align:left;padding:7px 8px;border-top:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;border-top:0}
+td code{font-family:var(--font-mono);font-size:.86rem}
+.tblwrap{overflow-x:auto}
+.hidden{display:none !important}
+@media (prefers-reduced-motion:no-preference){.btn,.presets button{transition:border-color .15s,opacity .15s}}
+
+textarea{width:100%;font-family:var(--font-mono);font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;min-height:110px;resize:vertical}
+.portlist{display:grid;gap:10px;margin-top:14px}
+.portrow{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;gap:8px;min-width:0}
+.portrow .head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pill{font-size:.78rem;font-weight:600;border-radius:999px;padding:2px 9px;flex:0 0 auto}
+.pill.open{background:var(--ok);color:#fff}
+.pill.closed{background:var(--bad-bg);color:var(--bad-ink)}
+.pill.filtered{background:var(--warn-bg);color:var(--warn-ink)}
+.portrow .pk{font-family:var(--font-mono);font-weight:600}
+.portrow .svc{font-weight:600}
+.portrow .ver{color:var(--muted);font-size:.85rem;overflow-wrap:anywhere}
+.portrow .skip{color:var(--muted);font-size:.88rem}
+.actionlist{display:grid;gap:8px}
+.action{display:grid;gap:6px;grid-template-columns:minmax(0,1fr);background:var(--bg);border-radius:8px;padding:8px 10px}
+.action .alabel{font-size:.85rem;font-weight:500}
+.action .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
+.cmdline{font-family:var(--font-mono);font-size:.8rem;background:var(--code-bg);color:var(--code-ink);border-radius:6px;padding:6px 8px;overflow-wrap:anywhere;flex:1 1 220px;min-width:0}
+.actbtn{font:inherit;font-size:.82rem;font-weight:600;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:7px 12px;min-height:36px;cursor:pointer;flex:0 0 auto;text-decoration:none;display:inline-block}
+.actbtn:hover{border-color:var(--accent)}
+.actbtn.go{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.unsafe{color:var(--bad-ink);font-size:.8rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Nmap buyruq quruvchi <span style="font-size:.5em;color:var(--muted);font-weight:400">v1</span></h1>
+    <p class="lead">Variantlarni tanlang, tayyor buyruq tepada paydo bo'ladi. Uni nusxalab Kali yoki boshqa Linux terminaliga qo'ying.</p>
+  </header>
+  <p class="notice">Nmap'ni faqat o'zingizga tegishli yoki yozma ruxsat olgan qurilmada ishlating: o'z routeringiz, uy tarmog'i, o'z serveringiz.</p>
+
+  <div class="presets" role="group" aria-label="Tayyor shablonlar">
+    <button type="button" data-preset="router">Routerni tez tekshirish</button>
+    <button type="button" data-preset="lan">Tarmoqdagi qurilmalar</button>
+    <button type="button" data-preset="deep">Chuqur tekshiruv</button>
+    <button type="button" data-preset="web">Veb-server</button>
+    <button type="button" data-preset="allports">Barcha portlar</button>
+  </div>
+
+  <main class="layout">
+    <section class="result card" aria-labelledby="rt">
+      <h2 id="rt">Tayyor buyruq</h2>
+      <div class="cmdbox" id="cmd" aria-live="polite"></div>
+      <div class="bar">
+        <button type="button" class="btn" id="copy">Nusxalash</button>
+        <span class="status" id="status" role="status"></span>
+        <span class="badge root hidden" id="rootbadge">sudo kerak</span>
+      </div>
+      <div id="msgs"></div>
+      <ul class="parts" id="parts"></ul>
+      <p class="note">Bu sahifa nmap'ni brauzerda ishga tushirmaydi. U buyruqni yig'adi, uni terminalda siz yuborasiz. O'rnatish: <code>sudo apt install nmap</code></p>
+    </section>
+
+    <form class="controls" id="f" autocomplete="off" onsubmit="return false">
+      <div class="card">
+        <label class="field" for="target"><span>Nishon</span>
+          <input type="text" id="target" value="192.168.1.1" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url">
+        </label>
+        <p class="hint">Bitta IP, domen, 192.168.1.0/24 yoki bir nechta manzil (bo'sh joy bilan).</p>
+      </div>
+
+      <fieldset class="card">
+        <legend>Skan turi</legend>
+        <div class="opts" id="scanopts">
+          <label class="opt"><input type="radio" name="scan" value="" checked><span><b>Standart</b> <code>(belgi yo'q)</code></span></label>
+          <label class="opt"><input type="radio" name="scan" value="-sS"><span><b>SYN skan</b> <code>-sS</code></span></label>
+          <label class="opt"><input type="radio" name="scan" value="-sT"><span><b>TCP connect</b> <code>-sT</code></span></label>
+          <label class="opt"><input type="radio" name="scan" value="-sU"><span><b>UDP skan</b> <code>-sU</code></span></label>
+          <label class="opt"><input type="radio" name="scan" value="-sn"><span><b>Faqat yoqiq qurilmalarni topish</b> <code>-sn</code></span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="card" id="portcard">
+        <legend>Portlar</legend>
+        <label class="field" for="ports"><span class="lbl">Qaysi portlar</span>
+          <select id="ports">
+            <option value="">Standart (1000 ta mashhur port)</option>
+            <option value="F" selected>Tez: 100 ta port (-F)</option>
+            <option value="top">Eng mashhur N ta (--top-ports)</option>
+            <option value="all">Barcha 65535 port (-p-)</option>
+            <option value="custom">O'zim kiritaman (-p)</option>
+          </select>
+        </label>
+        <div class="row hidden" id="toprow">
+          <label class="field" for="topn"><span class="lbl">Nechta port</span>
+            <input type="number" id="topn" min="1" max="1000" value="20" inputmode="numeric">
+          </label>
+        </div>
+        <div class="row hidden" id="customrow">
+          <label class="field" for="customp"><span class="lbl">Port ro'yxati</span>
+            <input type="text" id="customp" value="22,80,443" spellcheck="false" inputmode="text">
+          </label>
+          <p class="hint">Masalan: 22,80,443 yoki 1-1000 yoki T:80,U:53</p>
+        </div>
+      </fieldset>
+
+      <fieldset class="card" id="detectcard">
+        <legend>Aniqlash va qo'shimchalar</legend>
+        <div class="opts">
+          <label class="opt" id="o-sV"><input type="checkbox" value="sV"><span><b>Servis versiyasi</b> <code>-sV</code></span></label>
+          <label class="opt" id="o-O"><input type="checkbox" value="O"><span><b>Operatsion tizimni aniqlash</b> <code>-O</code></span></label>
+          <label class="opt" id="o-sC"><input type="checkbox" value="sC"><span><b>Standart skriptlar</b> <code>-sC</code></span></label>
+          <label class="opt" id="o-A"><input type="checkbox" value="A"><span><b>Hammasi birga</b> <code>-A</code></span></label>
+          <label class="opt" id="o-Pn"><input type="checkbox" value="Pn"><span><b>Ping'siz skan</b> <code>-Pn</code></span></label>
+          <label class="opt" id="o-n"><input type="checkbox" value="n"><span><b>DNS so'rovisiz</b> <code>-n</code></span></label>
+          <label class="opt" id="o-open"><input type="checkbox" value="open"><span><b>Faqat ochiq portlar</b> <code>--open</code></span></label>
+          <label class="opt" id="o-v"><input type="checkbox" value="v"><span><b>Batafsil chiqish</b> <code>-v</code></span></label>
+        </div>
+      </fieldset>
+
+      <div class="card">
+        <label class="field" for="timing"><span>Tezlik</span>
+          <select id="timing">
+            <option value="" selected>Standart (T3)</option>
+            <option value="2">Ehtiyotkor (-T2)</option>
+            <option value="4">Tez (-T4)</option>
+            <option value="5">Juda tez (-T5)</option>
+          </select>
+        </label>
+        <div class="row">
+          <label class="field" for="script" id="scriptlbl"><span>NSE skript</span>
+            <select id="script">
+              <option value="" selected>Tanlanmagan</option>
+              <option value="banner">banner: servis bannerlari</option>
+              <option value="http-title">http-title: sahifa sarlavhasi</option>
+              <option value="ssl-cert">ssl-cert: SSL sertifikat</option>
+              <option value="ssh-auth-methods">ssh-auth-methods: SSH kirish usullari</option>
+              <option value="vuln">vuln: ma'lum zaifliklar</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <label class="opt" style="padding-left:0"><input type="checkbox" id="save"><span><b>Natijani faylga saqlash</b> <code>-oA</code></span></label>
+        <div class="row hidden" id="filerow">
+          <label class="field" for="fname"><span class="lbl">Fayl nomi</span>
+            <input type="text" id="fname" value="hisobot" spellcheck="false">
+          </label>
+        </div>
+      </div>
+    </form>
+  </main>
+
+  <section class="card" aria-labelledby="scanh" style="margin-top:16px">
+    <h2 id="scanh">Skan natijasini tahlil qilish</h2>
+    <p class="hint" style="margin:0 0 10px">Terminaldagi nmap chiqishini (PORT / STATE / SERVICE qatorlari bilan) shu yerga joylashtiring. Ochiq portlar topilsa, har biriga kirish tugmasi chiqadi.</p>
+    <textarea id="scanin" placeholder="PORT    STATE SERVICE
+22/tcp  open  ssh
+80/tcp  open  http
+443/tcp open  https"></textarea>
+    <div class="bar">
+      <button type="button" class="btn" id="parseBtn">Portlarni tahlil qilish</button>
+      <span class="status" id="portstatus" role="status"></span>
+    </div>
+    <div id="portmsgs"></div>
+    <div class="portlist" id="portlist"></div>
+  </section>
+
+  <section class="ref" aria-label="Ma'lumotnoma">
+    <div class="card">
+      <h2>Port holatlari</h2>
+      <div class="tblwrap"><table>
+        <tr><th>Holat</th><th>Ma'nosi</th></tr>
+        <tr><td><code>open</code></td><td>Port ochiq, dastur ulanishni qabul qilyapti.</td></tr>
+        <tr><td><code>closed</code></td><td>Port yopiq, lekin qurilma javob beryapti.</td></tr>
+        <tr><td><code>filtered</code></td><td>Firewall yo'lni to'sgan, holat noma'lum.</td></tr>
+        <tr><td><code>unfiltered</code></td><td>Ochiq yoki yopiqligi noaniq (ACK skanda).</td></tr>
+        <tr><td><code>open|filtered</code></td><td>Ochiq yoki filtrlangan, aniqlab bo'lmadi.</td></tr>
+      </table></div>
+    </div>
+    <div class="card">
+      <h2>Mashhur portlar</h2>
+      <div class="tblwrap"><table>
+        <tr><th>Port</th><th>Servis</th></tr>
+        <tr><td><code>22</code></td><td>SSH</td></tr>
+        <tr><td><code>53</code></td><td>DNS</td></tr>
+        <tr><td><code>80</code> / <code>443</code></td><td>HTTP / HTTPS</td></tr>
+        <tr><td><code>3306</code></td><td>MySQL</td></tr>
+        <tr><td><code>3389</code></td><td>RDP (Windows masofaviy stol)</td></tr>
+        <tr><td><code>5432</code></td><td>PostgreSQL</td></tr>
+        <tr><td><code>8080</code></td><td>Muqobil veb-port</td></tr>
+      </table></div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+
+  var DEFAULTS = { scan:"", ports:"F", topn:"20", customp:"22,80,443", timing:"", script:"", save:false, fname:"hisobot", flags:[] };
+
+  var PRESETS = {
+    router:   { ports:"F" },
+    lan:      { target:"192.168.1.0/24", scan:"-sn" },
+    deep:     { scan:"-sS", ports:"", flags:["sV","O"], timing:"4" },
+    web:      { ports:"custom", customp:"80,443", script:"http-title", flags:["sV"] },
+    allports: { scan:"-sS", ports:"all", flags:["open"], timing:"4" }
+  };
+
+  function readFlags(){
+    var out = [];
+    var boxes = document.querySelectorAll("#detectcard input[type=checkbox]");
+    for (var i=0;i<boxes.length;i++){ if (boxes[i].checked) out.push(boxes[i].value); }
+    return out;
+  }
+  function readScan(){
+    var r = document.querySelector("input[name=scan]:checked");
+    return r ? r.value : "";
+  }
+  function setScan(v){
+    var rs = document.querySelectorAll("input[name=scan]");
+    for (var i=0;i<rs.length;i++){ rs[i].checked = (rs[i].value === v); }
+  }
+  function setFlags(list){
+    var boxes = document.querySelectorAll("#detectcard input[type=checkbox]");
+    for (var i=0;i<boxes.length;i++){ boxes[i].checked = list.indexOf(boxes[i].value) !== -1; }
+  }
+
+  function applyPreset(name){
+    var p = PRESETS[name]; if (!p) return;
+    var s = {};
+    for (var k in DEFAULTS){ s[k] = DEFAULTS[k]; }
+    for (var k2 in p){ s[k2] = p[k2]; }
+    if (s.target) $("target").value = s.target;
+    setScan(s.scan);
+    $("ports").value = s.ports;
+    $("topn").value = s.topn;
+    $("customp").value = s.customp;
+    $("timing").value = s.timing;
+    $("script").value = s.script;
+    $("save").checked = s.save;
+    $("fname").value = s.fname;
+    setFlags(s.flags);
+    render();
+  }
+
+  function isPrivateToken(t){
+    var h = t.split("/")[0].toLowerCase();
+    if (h === "localhost") return true;
+    if (/^10\./.test(h)) return true;
+    if (/^192\.168\./.test(h)) return true;
+    if (/^127\./.test(h)) return true;
+    if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(h)) return true;
+    return false;
+  }
+
+  function build(){
+    var errors = [], warns = [], parts = [];
+    var target = $("target").value.trim().replace(/\s+/g, " ");
+    var scan = readScan();
+    var flags = readFlags();
+    var isPing = (scan === "-sn");
+    var hasA = flags.indexOf("A") !== -1;
+
+    if (!target) errors.push("Nishon manzilini kiriting.");
+    else if (!/^[A-Za-z0-9.\-_:\/ ]+$/.test(target)) errors.push("Nishonda ruxsat etilmagan belgi bor. Faqat harf, raqam, nuqta, chiziq va / ishlating.");
+    else {
+      var toks = target.split(" ");
+      for (var i=0;i<toks.length;i++){ if (!isPrivateToken(toks[i])) { warns.push("Bu manzil ichki tarmoqqa o'xshamaydi. Faqat o'zingizga tegishli yoki ruxsat olingan qurilmani skanerlang."); break; } }
+    }
+
+    var args = [];
+    if (scan === "-sS") { args.push("-sS"); parts.push(["-sS", "SYN skan: tez va eng ko'p ishlatiladigan usul."]); }
+    if (scan === "-sT") { args.push("-sT"); parts.push(["-sT", "TCP connect skan: root huquqi bo'lmaganda ham ishlaydi."]); }
+    if (scan === "-sU") { args.push("-sU"); parts.push(["-sU", "UDP portlarni tekshiradi, sekin ishlaydi."]); }
+    if (scan === "-sn") { args.push("-sn"); parts.push(["-sn", "Port skanerlamaydi, faqat yoqiq qurilmalarni topadi."]); }
+
+    if (!isPing) {
+      var pv = $("ports").value;
+      if (pv === "F") { args.push("-F"); parts.push(["-F", "Faqat 100 ta eng mashhur portni tekshiradi."]); }
+      if (pv === "top") {
+        var n = parseInt($("topn").value, 10);
+        if (!(n >= 1 && n <= 1000)) errors.push("Port sonini 1 dan 1000 gacha kiriting.");
+        else { args.push("--top-ports " + n); parts.push(["--top-ports " + n, "Eng mashhur " + n + " ta portni tekshiradi."]); }
+      }
+      if (pv === "all") { args.push("-p-"); parts.push(["-p-", "Barcha 65535 portni tekshiradi. Vaqt oladi."]); }
+      if (pv === "custom") {
+        var cp = $("customp").value.trim();
+        if (!/^[0-9,\-TU:]+$/.test(cp)) errors.push("Port ro'yxatida faqat raqam, vergul, chiziq, T: va U: bo'lishi mumkin.");
+        else { args.push("-p " + cp); parts.push(["-p " + cp, "Faqat ko'rsatilgan portlarni tekshiradi."]); }
+      }
+    }
+
+    if (!isPing) {
+      if (hasA) { args.push("-A"); parts.push(["-A", "-sV, -O, -sC va traceroute'ni birga ishlatadi."]); }
+      else {
+        if (flags.indexOf("sV") !== -1) { args.push("-sV"); parts.push(["-sV", "Port ortidagi dastur va uning versiyasini aniqlaydi."]); }
+        if (flags.indexOf("O") !== -1) { args.push("-O"); parts.push(["-O", "Operatsion tizimni taxmin qiladi."]); }
+        if (flags.indexOf("sC") !== -1) { args.push("-sC"); parts.push(["-sC", "Standart NSE skriptlarni ishga tushiradi."]); }
+      }
+    }
+    if (flags.indexOf("Pn") !== -1) { args.push("-Pn"); parts.push(["-Pn", "Ping'ni o'tkazib yuboradi, qurilmani yoqiq deb hisoblaydi."]); }
+    if (flags.indexOf("n") !== -1) { args.push("-n"); parts.push(["-n", "DNS so'rovini o'chiradi, skan tezlashadi."]); }
+    if (flags.indexOf("open") !== -1) { args.push("--open"); parts.push(["--open", "Natijada faqat ochiq portlar ko'rinadi."]); }
+    if (flags.indexOf("v") !== -1) { args.push("-v"); parts.push(["-v", "Skan jarayonini batafsil chiqaradi."]); }
+
+    var tv = $("timing").value;
+    if (tv) {
+      var tdesc = { "2":"Sekin va ehtiyotkor, tarmoqqa yuk kam tushadi.", "4":"Tez rejim, yaxshi tarmoq uchun tavsiya etiladi.", "5":"Eng tez rejim, natija xato bo'lishi mumkin." };
+      args.push("-T" + tv); parts.push(["-T" + tv, tdesc[tv]]);
+    }
+
+    var sv = $("script").value;
+    if (sv && !isPing) {
+      var sdesc = {
+        "banner":"Servis bannerlarini oladi.",
+        "http-title":"Veb-sahifa sarlavhasini oladi.",
+        "ssl-cert":"SSL sertifikat ma'lumotini ko'rsatadi.",
+        "ssh-auth-methods":"SSH qaysi kirish usullarini qabul qilishini ko'rsatadi.",
+        "vuln":"Ma'lum zaifliklarni tekshiradi. Faqat o'z qurilmangizda ishlating."
+      };
+      args.push("--script=" + sv); parts.push(["--script=" + sv, sdesc[sv]]);
+      if (sv === "ssl-cert" && $("ports").value === "F") warns.push("ssl-cert uchun 443-port tekshirilishi kerak. -F ro'yxatida u bor, lekin boshqa portda ishlayotgan bo'lsa -p bilan ko'rsating.");
+    }
+
+    if ($("save").checked) {
+      var fn = $("fname").value.trim();
+      if (!/^[A-Za-z0-9._-]+$/.test(fn)) errors.push("Fayl nomida faqat harf, raqam, nuqta, chiziq va pastki chiziq bo'lishi mumkin.");
+      else { args.push("-oA " + fn); parts.push(["-oA " + fn, "Natijani uch formatda saqlaydi: " + fn + ".nmap, .xml, .gnmap."]); }
+    }
+
+    var needsRoot = (scan === "-sS" || scan === "-sU" || (!isPing && (hasA || flags.indexOf("O") !== -1)));
+    var cmd = "";
+    if (!errors.length) cmd = (needsRoot ? "sudo " : "") + "nmap" + (args.length ? " " + args.join(" ") : "") + " " + target;
+    return { cmd:cmd, parts:parts, errors:errors, warns:warns, needsRoot:needsRoot, isPing:isPing, hasA:hasA };
+  }
+
+  function addMsg(box, cls, text){
+    var d = document.createElement("div");
+    d.className = "msg " + cls;
+    d.textContent = text;
+    box.appendChild(d);
+  }
+
+  function render(){
+    var r = build();
+
+    // controls visibility
+    var pv = $("ports").value;
+    $("toprow").classList.toggle("hidden", pv !== "top");
+    $("customrow").classList.toggle("hidden", pv !== "custom");
+    $("filerow").classList.toggle("hidden", !$("save").checked);
+    $("portcard").style.opacity = r.isPing ? ".5" : "";
+    $("ports").disabled = r.isPing;
+    $("topn").disabled = r.isPing;
+    $("customp").disabled = r.isPing;
+    $("script").disabled = r.isPing;
+    ["sV","O","sC","A"].forEach(function(k){
+      var box = document.querySelector("#o-" + k + " input");
+      var off = r.isPing || (r.hasA && k !== "A");
+      box.disabled = off;
+      $("o-" + k).classList.toggle("off", off);
+    });
+
+    // command
+    var cmdEl = $("cmd");
+    cmdEl.textContent = "";
+    if (r.cmd) {
+      var pr = document.createElement("span"); pr.className = "pr"; pr.textContent = "$ ";
+      cmdEl.appendChild(pr);
+      cmdEl.appendChild(document.createTextNode(r.cmd));
+    } else {
+      cmdEl.textContent = "Buyruq tayyor emas. Pastdagi xatoni to'g'rilang.";
+    }
+    $("copy").disabled = !r.cmd;
+    $("rootbadge").classList.toggle("hidden", !(r.needsRoot && r.cmd));
+    $("status").textContent = "";
+
+    // messages
+    var m = $("msgs"); m.textContent = "";
+    r.errors.forEach(function(e){ addMsg(m, "bad", e); });
+    if (!r.errors.length) r.warns.forEach(function(w){ addMsg(m, "warn", w); });
+    if (r.isPing && !r.errors.length) addMsg(m, "warn", "Qurilmalarni topish rejimida port, versiya va skript sozlamalari ishlatilmaydi.");
+
+    // explanation list
+    var ul = $("parts"); ul.textContent = "";
+    if (r.needsRoot && r.cmd) {
+      var li0 = document.createElement("li");
+      var c0 = document.createElement("code"); c0.textContent = "sudo";
+      var s0 = document.createElement("span"); s0.textContent = "Tanlangan variant administrator huquqini talab qiladi.";
+      li0.appendChild(c0); li0.appendChild(s0); ul.appendChild(li0);
+    }
+    r.parts.forEach(function(p){
+      var li = document.createElement("li");
+      var c = document.createElement("code"); c.textContent = p[0];
+      var s = document.createElement("span"); s.textContent = p[1];
+      li.appendChild(c); li.appendChild(s); ul.appendChild(li);
+    });
+    if (r.cmd) {
+      var li2 = document.createElement("li");
+      var c2 = document.createElement("code"); c2.textContent = "nishon";
+      var s2 = document.createElement("span"); s2.textContent = "Skanerlanadigan qurilma yoki tarmoq.";
+      li2.appendChild(c2); li2.appendChild(s2); ul.appendChild(li2);
+    }
+  }
+
+  // Oldin navigator.clipboard (zamonaviy brauzerlarda), bo'lmasa yashirin
+  // textarea + document.execCommand('copy') (ko'p WebView'larda ishlaydi),
+  // ikkalasi ham ishlamasa matnni belgilab qo'yadi.
+  function copyPlain(text){
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.top = "-1000px";
+      ta.style.left = "-1000px";
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      ta.setSelectionRange(0, text.length);
+      var ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  function copyCmd(){
+    var r = build();
+    if (!r.cmd) return;
+    var done = function(msg){ $("status").textContent = msg; };
+    var selectFallback = function(){
+      try {
+        var range = document.createRange();
+        range.selectNodeContents($("cmd"));
+        var sel = window.getSelection();
+        sel.removeAllRanges(); sel.addRange(range);
+        done("Belgilandi. Nusxalash uchun bosib turing va \"Copy\"ni tanlang.");
+      } catch (e) { done("Nusxalab bo'lmadi. Buyruqni qo'lda belgilang."); }
+    };
+    var legacy = function(){ if (copyPlain(r.cmd)) done("Nusxalandi"); else selectFallback(); };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(r.cmd).then(function(){ done("Nusxalandi"); }, legacy);
+      } else { legacy(); }
+    } catch (e) { legacy(); }
+  }
+
+  document.getElementById("f").addEventListener("input", render);
+  document.getElementById("f").addEventListener("change", render);
+  $("copy").addEventListener("click", copyCmd);
+  var pb = document.querySelectorAll("[data-preset]");
+  for (var i=0;i<pb.length;i++){
+    pb[i].addEventListener("click", (function(b){ return function(){ applyPreset(b.getAttribute("data-preset")); }; })(pb[i]));
+  }
+  render();
+
+  // ---- Skan natijasini tahlil qilish va portlarga kirish tugmalari ----
+
+  function copyText(text, statusEl){
+    var done = function(ok){ if (statusEl) statusEl.textContent = ok ? "Nusxalandi" : "Nusxalab bo'lmadi. Matnni qo'lda belgilang."; };
+    var legacy = function(){ done(copyPlain(text)); };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function(){ done(true); }, legacy);
+      } else { legacy(); }
+    } catch (e) { legacy(); }
+  }
+
+  function connectHost(){
+    var t = $("target").value.trim();
+    if (!t) return "";
+    var first = t.split(/\s+/)[0];
+    return first.split("/")[0];
+  }
+
+  // Har bir servis uchun: brauzerda ochiladigan havola (href) va/yoki terminalda
+  // ishlatiladigan ulanish buyrug'i (cmd). Bu sahifa hech qanday ulanishni o'zi
+  // amalga oshirmaydi: href haqiqiy yangi varaqni ochadi, cmd esa nusxalanadi.
+  var SERVICE_ACTIONS = {
+    "http":        function(t,p){ return [{label:"Brauzerda ochish", href:"http://"+t+":"+p+"/"}]; },
+    "https":       function(t,p){ return [{label:"Brauzerda ochish", href:"https://"+t+":"+p+"/"}]; },
+    "http-proxy":  function(t,p){ return [{label:"Brauzerda ochish", href:"http://"+t+":"+p+"/"}]; },
+    "ssl/http":    function(t,p){ return [{label:"Brauzerda ochish", href:"https://"+t+":"+p+"/"}]; },
+    "ssh":         function(t,p){ return [{label:"SSH buyrug'i", cmd:"ssh -p "+p+" user@"+t}]; },
+    "ftp":         function(t,p){ return [{label:"FTP buyrug'i", cmd:"ftp "+t+" "+p}]; },
+    "telnet":      function(t,p){ return [{label:"Telnet buyrug'i", cmd:"telnet "+t+" "+p, unsafe:"Telnet shifrlanmagan, ehtiyot bo'ling."}]; },
+    "mysql":       function(t,p){ return [{label:"MySQL buyrug'i", cmd:"mysql -h "+t+" -P "+p+" -u root -p"}]; },
+    "postgresql":  function(t,p){ return [{label:"PostgreSQL buyrug'i", cmd:"psql -h "+t+" -p "+p+" -U postgres"}]; },
+    "ms-wbt-server": function(t,p){ return [{label:"RDP buyrug'i", cmd:"xfreerdp /v:"+t+":"+p}]; },
+    "rdp":         function(t,p){ return [{label:"RDP buyrug'i", cmd:"xfreerdp /v:"+t+":"+p}]; },
+    "microsoft-ds": function(t,p){ return [{label:"SMB buyrug'i", cmd:"smbclient -L //"+t+"/ -p "+p}]; },
+    "netbios-ssn": function(t,p){ return [{label:"SMB buyrug'i", cmd:"smbclient -L //"+t+"/ -p "+p}]; },
+    "vnc":         function(t,p){ return [{label:"VNC buyrug'i", cmd:"vncviewer "+t+"::"+p}]; },
+    "domain":      function(t,p){ return [{label:"DNS so'rov buyrug'i", cmd:"dig @"+t+" -p "+p+" example.com"}]; },
+    "smtp":        function(t,p){ return [{label:"Ulanish (nc)", cmd:"nc "+t+" "+p}]; },
+    "pop3":        function(t,p){ return [{label:"Ulanish (nc)", cmd:"nc "+t+" "+p}]; },
+    "imap":        function(t,p){ return [{label:"Ulanish (nc)", cmd:"nc "+t+" "+p}]; },
+    "redis":       function(t,p){ return [{label:"Redis buyrug'i", cmd:"redis-cli -h "+t+" -p "+p}]; }
+  };
+  function defaultActions(t,p){ return [{label:"Ulanish (nc)", cmd:"nc -v "+t+" "+p}]; }
+
+  function parseNmapOutput(text){
+    var lines = text.split(/\r?\n/);
+    var re = /^(\d+)\/(tcp|udp)\s+(\S+)\s*(\S+)?\s*(.*)$/i;
+    var rows = [];
+    for (var i=0;i<lines.length;i++){
+      var line = lines[i].trim();
+      if (!line) continue;
+      var m = line.match(re);
+      if (!m) continue;
+      rows.push({
+        port: m[1],
+        proto: m[2].toLowerCase(),
+        state: m[3].toLowerCase(),
+        service: (m[4]||"").toLowerCase(),
+        version: (m[5]||"").trim()
+      });
+    }
+    return rows;
+  }
+
+  function stateClass(state){
+    if (state.indexOf("open") === 0 && state.indexOf("filtered") === -1) return "open";
+    if (state.indexOf("closed") === 0) return "closed";
+    return "filtered";
+  }
+
+  function buildActionNode(a){
+    var wrap = document.createElement("div");
+    wrap.className = "action";
+    var label = document.createElement("div");
+    label.className = "alabel";
+    label.textContent = a.label;
+    wrap.appendChild(label);
+    var row = document.createElement("div");
+    row.className = "arow";
+    var code = document.createElement("div");
+    code.className = "cmdline";
+    code.textContent = a.href || a.cmd;
+    row.appendChild(code);
+    if (a.href) {
+      var link = document.createElement("a");
+      link.className = "actbtn go";
+      link.href = a.href;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "Kirish";
+      row.appendChild(link);
+    }
+    var copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "actbtn";
+    copyBtn.textContent = "Nusxalash";
+    var st = document.createElement("span");
+    st.className = "status";
+    copyBtn.addEventListener("click", function(){ copyText(a.href || a.cmd, st); });
+    row.appendChild(copyBtn);
+    row.appendChild(st);
+    wrap.appendChild(row);
+    if (a.unsafe) {
+      var warn = document.createElement("div");
+      warn.className = "unsafe";
+      warn.textContent = a.unsafe;
+      wrap.appendChild(warn);
+    }
+    return wrap;
+  }
+
+  function renderPortList(rows){
+    var list = $("portlist");
+    list.textContent = "";
+    var msgs = $("portmsgs");
+    msgs.textContent = "";
+    if (!rows.length) {
+      addMsg(msgs, "warn", "Hech qanday port qatori topilmadi. nmap chiqishini PORT/STATE/SERVICE jadvali bilan to'liq joylashtiring.");
+      return;
+    }
+    var host = connectHost();
+    if (!host) addMsg(msgs, "warn", "Yuqorida nishon manzilini kiriting — kirish tugmalari o'sha manzilga ulaydi.");
+    var openCount = 0;
+    rows.forEach(function(r){
+      var row = document.createElement("div");
+      row.className = "portrow";
+      var head = document.createElement("div");
+      head.className = "head";
+      var pill = document.createElement("span");
+      var cls = stateClass(r.state);
+      pill.className = "pill " + cls;
+      pill.textContent = r.state;
+      head.appendChild(pill);
+      var pk = document.createElement("span");
+      pk.className = "pk";
+      pk.textContent = r.port + "/" + r.proto;
+      head.appendChild(pk);
+      if (r.service) {
+        var svc = document.createElement("span");
+        svc.className = "svc";
+        svc.textContent = r.service;
+        head.appendChild(svc);
+      }
+      if (r.version) {
+        var ver = document.createElement("span");
+        ver.className = "ver";
+        ver.textContent = r.version;
+        head.appendChild(ver);
+      }
+      row.appendChild(head);
+
+      if (cls === "open" && host) {
+        openCount++;
+        var acts = (SERVICE_ACTIONS[r.service] || defaultActions)(host, r.port);
+        var alist = document.createElement("div");
+        alist.className = "actionlist";
+        acts.forEach(function(a){ alist.appendChild(buildActionNode(a)); });
+        row.appendChild(alist);
+      } else if (cls === "open" && !host) {
+        var skip = document.createElement("div");
+        skip.className = "skip";
+        skip.textContent = "Ulanish uchun nishon manzilini kiriting.";
+        row.appendChild(skip);
+      } else {
+        var skip2 = document.createElement("div");
+        skip2.className = "skip";
+        skip2.textContent = cls === "closed" ? "Port yopiq, ulanish taklif etilmaydi." : "Holat noaniq, ulanish taklif etilmaydi.";
+        row.appendChild(skip2);
+      }
+      list.appendChild(row);
+    });
+    $("portstatus").textContent = openCount + " ta ochiq port topildi.";
+  }
+
+  $("parseBtn").addEventListener("click", function(){
+    var rows = parseNmapOutput($("scanin").value);
+    renderPortList(rows);
+  });
+})();
+</script>
+</body>
+</html>
