@@ -1,0 +1,20 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'uz.karaoke.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'uz.karaoke.app'
+        minSdk 21
+        targetSdk 33
+        versionCode 1
+        versionName "1.0"
+    }
+
+    lint {
+        abortOnError false
+    }
+}

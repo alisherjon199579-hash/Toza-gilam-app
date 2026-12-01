@@ -1,0 +1,37 @@
+name: Karaoke dasturi
+
+on:
+  push:
+    paths:
+      - 'karaoke/**'
+      - '.github/workflows/karaoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: APK yig'ish
+        run: gradle -p karaoke assembleDebug --no-daemon
+      - name: Faylni tayyorlash
+        run: cp karaoke/app/build/outputs/apk/debug/app-debug.apk karaoke.apk
+      - name: Yuklab olish sahifasiga qo'yish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete karaoke --yes --cleanup-tag || true
+          gh release create karaoke karaoke.apk \
+            --target "$GITHUB_SHA" \
+            --title "Karaoke" \
+            --notes "Karaoke ilovasi: qo'shiqdan ovozni o'chiradi."

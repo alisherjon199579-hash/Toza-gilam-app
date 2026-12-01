@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Karaoke yasash</title>
+<style>
+  :root{--bg:#14151a;--card:#1e2028;--line:#2e313c;--tx:#f1f2f6;--mut:#9aa0b0;--ac:#ff5c8a;--ac2:#7c5cff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px;min-height:100vh}
+  .wrap{max-width:520px;margin:0 auto}
+  h1{font-size:22px;margin:4px 0 2px}
+  p.sub{color:var(--mut);margin:0 0 16px;font-size:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+  .pick{display:block;position:relative;overflow:hidden;text-align:center;border:2px dashed var(--line);border-radius:14px;padding:22px 12px;cursor:pointer;color:var(--mut)}
+  .pick b{display:block;color:var(--tx);font-size:17px;margin-bottom:4px;word-break:break-all}
+  .pick input[type=file]{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0}
+  label.row{display:flex;justify-content:space-between;font-size:14px;color:var(--mut);margin:14px 0 6px}
+  input[type=range]{width:100%;accent-color:var(--ac)}
+  textarea{width:100%;height:150px;background:#14151a;color:var(--tx);border:1px solid var(--line);border-radius:12px;padding:10px;font:15px/1.4 system-ui,sans-serif;resize:vertical}
+  .hint{font-size:12.5px;color:var(--mut);margin-top:6px}
+  button{font:inherit;border:0;border-radius:12px;padding:13px 16px;color:#fff;background:linear-gradient(135deg,var(--ac),var(--ac2));font-weight:600;width:100%;cursor:pointer}
+  button.sec{background:#2a2d38;color:var(--tx)}
+  button:disabled{opacity:.45}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  .bar{height:8px;background:#2a2d38;border-radius:6px;overflow:hidden;margin-top:12px}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ac),var(--ac2));transition:width .2s}
+  .st{font-size:14px;color:var(--mut);margin-top:8px;min-height:20px}
+  .time{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}
+  .seg{display:grid;grid-template-columns:1fr 1fr;background:#2a2d38;border-radius:12px;padding:4px;margin-bottom:12px}
+  .seg button{background:none;color:var(--mut);padding:10px;font-weight:600}
+  .seg button.on{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff}
+  canvas{width:100%;max-height:62vh;aspect-ratio:9/16;object-fit:contain;background:#000;border-radius:12px;display:block;margin:0 auto 12px}
+  video{width:100%;max-height:50vh;border-radius:12px;background:#000;margin-top:10px}
+  .hide{display:none}
+  .err{color:#ff8a8a}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎤 Karaoke yasash</h1>
+  <p class="sub">Qo'shiqdan ovozni o'chiradi va matnni ekranda pastdan yuqoriga siljitib ko'rsatadi. Hammasi telefoningizning o'zida bajariladi, fayl hech qayerga yuborilmaydi.</p>
+
+  <div class="card">
+    <div class="pick"><b id="pickT">MP3 faylni tanlang</b><span id="pickS">mp3, m4a, wav</span>
+      <input id="f" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac">
+    </div>
+
+    <label class="row"><span>Qo'shiq matni (ixtiyoriy)</span></label>
+    <textarea id="lyr" placeholder="Matnni shu yerga qo'ying, har qator alohida satrda.&#10;&#10;Vaqtli matn ham bo'ladi (LRC):&#10;[00:12.50] Birinchi qator&#10;[00:17.00] Ikkinchi qator"></textarea>
+    <div class="hint">Oddiy matn bo'lsa, qatorlar qo'shiq bo'yicha teng taqsimlanadi. Vaqti [mm:ss] bilan yozilgan (LRC) matn aniq mos tushadi.</div>
+
+    <label class="row"><span>Matn qachondan boshlansin (soniya)</span><span id="sv0">8</span></label>
+    <input id="sh" type="range" min="0" max="120" step="0.5" value="8">
+
+    <label class="row"><span>Ovozni o'chirish kuchi</span><span id="kv">1.0</span></label>
+    <input id="k" type="range" min="0.5" max="2.5" step="0.1" value="1.0">
+
+    <div style="margin-top:16px"><button id="go" disabled>Karaoke qilish</button></div>
+    <div class="bar"><i id="pb"></i></div>
+    <div class="st" id="st"></div>
+  </div>
+
+  <div class="card hide" id="player">
+    <canvas id="cv" width="720" height="1280"></canvas>
+    <div class="seg">
+      <button id="mK" class="on">Karaoke (ovozsiz)</button>
+      <button id="mO">Asl qo'shiq</button>
+    </div>
+    <input id="seek" type="range" min="0" max="1000" value="0">
+    <div class="time"><span id="t0">0:00</span><span id="t1">0:00</span></div>
+    <div style="margin-top:12px"><button id="pp">▶ Eshitish</button></div>
+    <div class="two">
+      <button class="sec" id="redo">Qayta ishlash</button>
+      <button class="sec" id="save">Video qilib saqlash</button>
+      <button class="sec" id="saveA" style="grid-column:1/-1">Faqat ovoz saqlash (.m4a)</button>
+    </div>
+    <div class="hint">Saqlash qo'shiq uzunligicha vaqt oladi. Video (.mp4) ichida ovozsiz musiqa va pastdan chiqadigan matn bor. Fayl Yuklashlar/Karaoke papkasiga tushadi. Bu paytda ilovani yopmang.</div>
+    <div class="st" id="st2"></div>
+    <div class="bar hide" id="rbar"><i id="rb"></i></div>
+    <div class="hide" id="sv" style="margin-top:10px">
+      <button id="svb">⬇ Saqlash</button>
+      <video id="pv" controls playsinline></video>
+    </div>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+let ctx=null, orig=null, kar=null, fname='qoshiq', file=null, busy=false;
+
+function getCtx(){ if(!ctx){ ctx=new (window.AudioContext||window.webkitAudioContext)(); } return ctx; }
+function fmt(s){ s=Math.max(0,Math.floor(s)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+function msg(t,err){ const e=$('st'); e.textContent=t; e.className='st'+(err?' err':''); }
+
+/* ---------- FFT ---------- */
+function makeFFT(n){
+  const lv=Math.log2(n)|0, cs=new Float32Array(n/2), sn=new Float32Array(n/2), rev=new Uint32Array(n);
+  for(let i=0;i<n/2;i++){ cs[i]=Math.cos(2*Math.PI*i/n); sn[i]=Math.sin(2*Math.PI*i/n); }
+  for(let i=0;i<n;i++){ let r=0,x=i; for(let j=0;j<lv;j++){ r=(r<<1)|(x&1); x>>=1; } rev[i]=r; }
+  return function(re,im,inv){
+    for(let i=0;i<n;i++){ const j=rev[i]; if(j>i){ let t=re[i];re[i]=re[j];re[j]=t; t=im[i];im[i]=im[j];im[j]=t; } }
+    for(let size=2;size<=n;size<<=1){
+      const half=size>>1, step=n/size;
+      for(let i=0;i<n;i+=size){
+        for(let j=i,k=0;j<i+half;j++,k+=step){
+          const l=j+half, c=cs[k], s=inv?sn[k]:-sn[k];
+          const tr=re[l]*c-im[l]*s, ti=re[l]*s+im[l]*c;
+          re[l]=re[j]-tr; im[l]=im[j]-ti; re[j]+=tr; im[j]+=ti;
+        }
+      }
+    }
+    if(inv){ for(let i=0;i<n;i++){ re[i]/=n; im[i]/=n; } }
+  };
+}
+
+/* ---------- Ovozni o'chirish ---------- */
+async function makeKaraoke(buf,kuch,prog){
+  const N=2048,H=512,sr=buf.sampleRate,len=buf.length;
+  const L=buf.getChannelData(0), R=buf.getChannelData(1);
+  const fft=makeFFT(N);
+  const oL=new Float32Array(len), oR=new Float32Array(len);
+  const win=new Float32Array(N); for(let i=0;i<N;i++) win[i]=0.5-0.5*Math.cos(2*Math.PI*i/N);
+  const norm=1/1.5;
+  const bw=new Float32Array(N/2+1);
+  for(let k=0;k<=N/2;k++){ const f=k*sr/N; bw[k]= f<150?0 : f<300?(f-150)/150 : f<12000?1 : f<14000?(14000-f)/2000 : 0; }
+  const re=new Float32Array(N), im=new Float32Array(N), wr=new Float32Array(N), wi=new Float32Array(N), m=new Float32Array(N/2+1);
+  const frames=Math.ceil((len+N-H)/H);
+  for(let fr=0;fr<frames;fr++){
+    const s0=fr*H-(N-H);
+    for(let i=0;i<N;i++){ const p=s0+i; if(p>=0&&p<len){ re[i]=L[p]*win[i]; im[i]=R[p]*win[i]; } else { re[i]=0; im[i]=0; } }
+    fft(re,im,false);
+    for(let k=0;k<=N/2;k++){
+      const nk=(N-k)&(N-1);
+      const lr=(re[k]+re[nk])/2, li=(im[k]-im[nk])/2;
+      const rr=(im[k]+im[nk])/2, ri=-(re[k]-re[nk])/2;
+      const dr=lr-rr, di=li-ri;
+      const d=Math.sqrt(dr*dr+di*di), s=Math.sqrt(lr*lr+li*li)+Math.sqrt(rr*rr+ri*ri)+1e-9;
+      let y=d/s; if(y>1) y=1;
+      m[k]=1-bw[k]*(1-Math.pow(y,kuch));
+    }
+    for(let k=0;k<N;k++){
+      const nk=(N-k)&(N-1), mk=m[k<=N/2?k:N-k];
+      const lr=(re[k]+re[nk])/2*mk, li=(im[k]-im[nk])/2*mk;
+      const rr=(im[k]+im[nk])/2*mk, ri=-(re[k]-re[nk])/2*mk;
+      wr[k]=lr-ri; wi[k]=li+rr;
+    }
+    fft(wr,wi,true);
+    for(let i=0;i<N;i++){ const p=s0+i; if(p>=0&&p<len){ const w=win[i]*norm; oL[p]+=wr[i]*w; oR[p]+=wi[i]*w; } }
+    if(fr%150===0){ prog(fr/frames); await new Promise(r=>setTimeout(r)); }
+  }
+  let a=0,b=0,pk=0;
+  for(let i=0;i<len;i+=7){ a+=L[i]*L[i]+R[i]*R[i]; b+=oL[i]*oL[i]+oR[i]*oR[i]; }
+  let g=Math.sqrt((a+1e-12)/(b+1e-12)); if(g>4) g=4;
+  for(let i=0;i<len;i++){ const x=Math.abs(oL[i]*g), y=Math.abs(oR[i]*g); if(x>pk) pk=x; if(y>pk) pk=y; }
+  if(pk>0.98) g*=0.98/pk;
+  for(let i=0;i<len;i++){ oL[i]*=g; oR[i]*=g; }
+  const out=getCtx().createBuffer(2,len,sr);
+  out.copyToChannel(oL,0); out.copyToChannel(oR,1);
+  return out;
+}
+
+/* ---------- Matn ---------- */
+let lines=[], cues=null;   // cues: har qator uchun soniya (LRC bo'lsa)
+function parseLyrics(){
+  lines=[]; cues=null;
+  const raw=$('lyr').value.split(/\r?\n/);
+  const items=[]; let timed=0, total=0;
+  for(const r0 of raw){
+    let r=r0.trim(); if(!r) continue;
+    const ts=[]; let mt;
+    while((mt=r.match(/^\[(\d+):(\d+(?:[.,]\d+)?)\]\s*/))){ ts.push(parseInt(mt[1])*60+parseFloat(mt[2].replace(',','.'))); r=r.slice(mt[0].length); }
+    if(!ts.length && /^\[[^\]]*\]$/.test(r)) continue;       // [Chorus] kabi belgilar
+    if(!ts.length && /^\[(ar|ti|al|by|offset|length):/i.test(r)) continue;
+    total++;
+    if(ts.length){ timed++; for(const t of ts) items.push({t,s:r}); } else items.push({t:null,s:r});
+  }
+  if(timed>0 && timed>=total/2){
+    const sorted=items.filter(x=>x.t!==null).sort((a,b)=>a.t-b.t);
+    lines=sorted.map(x=>x.s); cues=sorted.map(x=>x.t);
+  } else lines=items.map(x=>x.s);
+}
+function lyricPos(t){
+  const n=lines.length; if(!n) return 0;
+  const sh=Number($('sh').value);
+  if(cues){
+    const T=cues;
+    if(t<T[0]) return Math.max(-3,(t-T[0])/2);
+    let j=0; while(j+1<n && T[j+1]<=t) j++;
+    if(j===n-1) return j;
+    const gap=T[j+1]-T[j], w=Math.min(0.4,gap/2), x=Math.min(1,Math.max(0,(t-(T[j+1]-w))/w));
+    return j+x*x*(3-2*x);
+  }
+  const end=Math.max(sh+n, dur()-3), per=Math.max(1,(end-sh)/n);
+  return Math.min(n-1,Math.max(-3,(t-sh)/per));
+}
+
+/* ---------- Ekran (canvas) ---------- */
+const cv=$('cv'), g2=cv.getContext('2d'), W=720, H=1280;
+function fit(text,size,maxW,weight){
+  let s=size; g2.font=weight+' '+s+'px system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
+  while(g2.measureText(text).width>maxW && s>26){ s-=2; g2.font=weight+' '+s+'px system-ui,-apple-system,Segoe UI,Roboto,sans-serif'; }
+  return s;
+}
+function draw(t){
+  const gr=g2.createLinearGradient(0,0,0,H); gr.addColorStop(0,'#1b1030'); gr.addColorStop(1,'#0b0c14');
+  g2.fillStyle=gr; g2.fillRect(0,0,W,H);
+  g2.textAlign='center'; g2.textBaseline='middle';
+  g2.fillStyle='#9aa0b0'; fit(fname,34,W-80,'600'); g2.fillText(fname,W/2,70);
+  g2.fillStyle='#ff5c8a'; g2.font='600 26px system-ui,sans-serif'; g2.fillText('🎤 KARAOKE',W/2,120);
+  if(!lines.length){
+    g2.fillStyle='#6b7080'; g2.font='500 34px system-ui,sans-serif'; g2.fillText('Matn kiritilmagan',W/2,H/2);
+  } else {
+    const p=lyricPos(t), cy=H*0.5, lh=118;
+    for(let i=0;i<lines.length;i++){
+      const d=i-p, y=cy+d*lh; if(y<150||y>H+60) continue;
+      const near=Math.max(0,1-Math.abs(d)*1.6);
+      const size=46+near*14;
+      let a=Math.max(0.18,0.75-Math.abs(d)*0.2); a=a+(1-a)*near;
+      if(y<260) a*=Math.max(0,(y-150)/110);
+      g2.globalAlpha=Math.max(0,Math.min(1,a));
+      const sz=fit(lines[i],size,W-70,near>0.5?'800':'600');
+      g2.font=(near>0.5?'800':'600')+' '+sz+'px system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
+      if(near>0.5){ g2.shadowColor='#ff5c8a'; g2.shadowBlur=24; g2.fillStyle='#ffffff'; }
+      else { g2.shadowBlur=0; g2.fillStyle='#c4c8da'; }
+      g2.fillText(lines[i],W/2,y);
+      g2.shadowBlur=0;
+    }
+    g2.globalAlpha=1;
+  }
+  const dd=dur()||1; g2.fillStyle='#2a2d38'; g2.fillRect(40,H-50,W-80,8);
+  g2.fillStyle='#ff5c8a'; g2.fillRect(40,H-50,(W-80)*Math.min(1,t/dd),8);
+}
+
+/* ---------- Faylni tanlash ---------- */
+$('f').addEventListener('change',e=>{
+  file=e.target.files[0]; if(!file) return;
+  fname=file.name.replace(/\.[^.]+$/,'')||'qoshiq';
+  $('pickT').textContent=file.name; $('pickS').textContent=(file.size/1048576).toFixed(1)+' MB — boshqasini tanlash uchun bosing';
+  $('go').disabled=false; msg('');
+});
+$('k').addEventListener('input',()=>{ $('kv').textContent=Number($('k').value).toFixed(1); });
+$('sh').addEventListener('input',()=>{ $('sv0').textContent=$('sh').value; if(kar&&!playing) draw(offset); });
+$('lyr').addEventListener('input',()=>{ parseLyrics(); if(kar&&!playing) draw(offset); });
+
+async function run(){
+  if(!file||busy) return;
+  busy=true; $('go').disabled=true; stopPlay(); $('player').classList.add('hide');
+  try{
+    const c=getCtx();
+    msg('Fayl o\'qilmoqda…'); $('pb').style.width='3%';
+    const ab=await file.arrayBuffer();
+    orig=await new Promise((ok,no)=>c.decodeAudioData(ab,ok,no));
+    if(orig.numberOfChannels<2){ throw new Error('Bu fayl mono (bitta kanal). Karaoke faqat stereo qo\'shiqlarda ishlaydi.'); }
+    msg('Ovoz o\'chirilmoqda…');
+    kar=await makeKaraoke(orig,Number($('k').value),p=>{ $('pb').style.width=(5+p*95)+'%'; msg('Ovoz o\'chirilmoqda… '+Math.round(p*100)+'%'); });
+    $('pb').style.width='100%'; msg('Tayyor! Pastda eshitib ko\'ring.');
+    parseLyrics(); setupPlayer();
+  }catch(err){ msg(err&&err.message?err.message:'Faylni o\'qib bo\'lmadi. Boshqa fayl bilan urinib ko\'ring.',true); $('pb').style.width='0'; }
+  busy=false; $('go').disabled=false;
+}
+$('go').addEventListener('click',run);
+$('redo').addEventListener('click',()=>{ window.scrollTo({top:0,behavior:'smooth'}); run(); });
+
+/* ---------- Pleyer ---------- */
+let src=null, startAt=0, offset=0, playing=false, useKar=true, raf=0, recording=false, recT=0, seeking=false;
+function dur(){ return kar?kar.duration:0; }
+function pos(){ return playing?Math.min(dur(),getCtx().currentTime-startAt):offset; }
+function startPlay(){
+  const c=getCtx(); c.resume(); killSrc();
+  src=c.createBufferSource(); src.buffer=useKar?kar:orig; src.connect(c.destination);
+  src.onended=()=>{ if(playing){ playing=false; offset=0; ui(); } };
+  src.start(0,offset); startAt=c.currentTime-offset; playing=true; ui();
+}
+function killSrc(){ if(src){ src.onended=null; try{src.stop();}catch(e){} try{src.disconnect();}catch(e){} src=null; } }
+function stopPlay(){ if(playing){ offset=pos(); } killSrc(); playing=false; ui(); }
+function ui(){
+  $('pp').textContent=playing?'⏸ To\'xtatish':'▶ Eshitish';
+  const p=pos(); $('t0').textContent=fmt(p); $('t1').textContent=fmt(dur());
+  if(!seeking) $('seek').value=dur()?Math.round(p/dur()*1000):0;
+}
+function loop(){
+  if(kar){ draw(recording?recT:pos()); if(playing&&!recording) ui(); }
+  raf=requestAnimationFrame(loop);
+}
+function setupPlayer(){
+  offset=0; playing=false; useKar=true; setMode();
+  $('player').classList.remove('hide'); ui();
+  if(!raf) loop();
+  $('player').scrollIntoView({behavior:'smooth'});
+}
+function setMode(){ $('mK').classList.toggle('on',useKar); $('mO').classList.toggle('on',!useKar); }
+function mode(k){ const was=playing; if(playing) offset=pos(); useKar=k; setMode(); if(was) startPlay(); }
+$('mK').addEventListener('click',()=>mode(true));
+$('mO').addEventListener('click',()=>mode(false));
+$('pp').addEventListener('click',()=>{ if(recording) return; playing?stopPlay():startPlay(); });
+$('seek').addEventListener('input',()=>{ seeking=true; $('t0').textContent=fmt($('seek').value/1000*dur()); });
+$('seek').addEventListener('change',()=>{ seeking=false; offset=$('seek').value/1000*dur(); if(playing) startPlay(); else ui(); });
+
+/* ---------- Saqlash ---------- */
+let dl=null, outBlob=null, outName='';
+(async()=>{ try{ if(window.claude&&claude.use) dl=await claude.use('downloads'); }catch(e){} })();
+function msg2(t,err){ const e=$('st2'); e.textContent=t; e.className='st'+(err?' err':''); }
+
+async function saveBlob(name,blob){
+  if(window.AndroidSave){
+    if(!AndroidSave.begin(name,blob.type||'application/octet-stream')) throw new Error('Saqlashga ruxsat berilmadi. Ruxsat bering va qayta urining.');
+    const CH=3*256*1024;
+    for(let o=0;o<blob.size;o+=CH){
+      const buf=new Uint8Array(await blob.slice(o,o+CH).arrayBuffer());
+      let bin=''; for(let i=0;i<buf.length;i+=0x8000) bin+=String.fromCharCode.apply(null,buf.subarray(i,i+0x8000));
+      if(!AndroidSave.chunk(btoa(bin))){ AndroidSave.abort(); throw new Error('Faylga yozib bo\'lmadi.'); }
+      msg2('Saqlanmoqda… '+Math.round(Math.min(1,(o+CH)/blob.size)*100)+'%');
+    }
+    return AndroidSave.end();
+  }
+  if(dl){ await dl.save({filename:name,data:blob}); return ''; }
+  throw new Error('Bu yerda faylni saqlab bo\'lmaydi.');
+}
+
+async function doRecord(audioOnly){
+  if(recording||!kar) return;
+  if(!window.MediaRecorder||(!audioOnly&&!cv.captureStream)){ msg2('Bu qurilma yozishni qo\'llamaydi.',true); return; }
+  const types=audioOnly
+    ?['audio/mp4;codecs=mp4a.40.2','audio/mp4','audio/webm;codecs=opus','audio/webm']
+    :['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+  const t=types.find(x=>MediaRecorder.isTypeSupported(x));
+  if(!t){ msg2('Bu qurilma bu formatda yozishni qo\'llamaydi.',true); return; }
+  stopPlay(); parseLyrics(); recording=true; $('sv').classList.add('hide'); $('rbar').classList.remove('hide'); $('rb').style.width='0';
+  const c=getCtx(); await c.resume();
+  const dest=c.createMediaStreamDestination(), s=c.createBufferSource();
+  s.buffer=kar; s.connect(dest);
+  const tracks=[...dest.stream.getAudioTracks()];
+  if(!audioOnly) tracks.unshift(...cv.captureStream(30).getVideoTracks());
+  const stream=new MediaStream(tracks);
+  const chunks=[]; let rec;
+  try{ rec=new MediaRecorder(stream,audioOnly?{mimeType:t,audioBitsPerSecond:192000}:{mimeType:t,videoBitsPerSecond:2500000,audioBitsPerSecond:192000}); }
+  catch(e){ recording=false; $('rbar').classList.add('hide'); msg2('Yozishni boshlab bo\'lmadi: '+e.message,true); return; }
+  rec.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
+  const t0=c.currentTime, total=kar.duration;
+  const tm=setInterval(()=>{ recT=Math.min(total,c.currentTime-t0); $('rb').style.width=(recT/total*100)+'%'; msg2('Tayyorlanmoqda… '+fmt(recT)+' / '+fmt(total)+' (ovoz eshitilmaydi, ilovani yopmang)'); },200);
+  rec.onstop=()=>{
+    clearInterval(tm); recording=false; $('rbar').classList.add('hide');
+    const mp4=t.indexOf('mp4')>=0, ext=audioOnly?(mp4?'m4a':'webm'):(mp4?'mp4':'webm');
+    outBlob=new Blob(chunks,{type:t.split(';')[0]}); outName=fname+'_karaoke.'+ext;
+    msg2('Tayyor: '+outName+' ('+(outBlob.size/1048576).toFixed(1)+' MB). Pastdagi tugma bilan saqlang.');
+    const v=$('pv'); try{ if(v.src) URL.revokeObjectURL(v.src); v.src=URL.createObjectURL(outBlob); }catch(e){}
+    $('sv').classList.remove('hide');
+  };
+  s.onended=()=>setTimeout(()=>{ if(rec.state!=='inactive') rec.stop(); },500);
+  recT=0; rec.start(1000); s.start();
+  msg2('Tayyorlanmoqda… ('+fmt(total)+')');
+}
+$('save').addEventListener('click',()=>doRecord(false));
+$('saveA').addEventListener('click',()=>doRecord(true));
+$('svb').addEventListener('click',async()=>{
+  if(!outBlob) return;
+  try{ const where=await saveBlob(outName,outBlob); msg2('Saqlandi: '+outName+(where?' ('+where+')':'')); }
+  catch(e){ msg2(e&&e.code==='declined'?'Saqlash bekor qilindi.':(e&&e.message?e.message:'Saqlab bo\'lmadi.'),true); }
+});
+</script>
+</body>
+</html>
