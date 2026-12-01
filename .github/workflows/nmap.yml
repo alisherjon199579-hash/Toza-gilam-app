@@ -1,4 +1,4 @@
-name: Nmap quruvchi dasturi
+name: Tarmoq vositalari dasturi
 
 on:
   push:
@@ -25,13 +25,13 @@ jobs:
       - name: APK yig'ish
         run: gradle -p nmap assembleDebug --no-daemon
       - name: Faylni tayyorlash
-        run: cp nmap/app/build/outputs/apk/debug/app-debug.apk nmap-quruvchi.apk
+        run: cp nmap/app/build/outputs/apk/debug/app-debug.apk tarmoq-vositalari.apk
       - name: Yuklab olish sahifasiga qo'yish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete nmap --yes --cleanup-tag || true
-          gh release create nmap nmap-quruvchi.apk \
+          gh release create nmap tarmoq-vositalari.apk \
             --target "$GITHUB_SHA" \
-            --title "Nmap quruvchi" \
-            --notes "Nmap buyruq quruvchi — telefonga o'rnatiladigan dastur."
+            --title "Tarmoq vositalari" \
+            --notes "Nmap, ping, ip a, ip route, ifconfig, traceroute, netstat, ss, arp buyruqlarini yig'uvchi dastur."
