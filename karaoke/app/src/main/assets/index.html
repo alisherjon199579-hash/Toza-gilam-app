@@ -38,7 +38,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>🎤 Karaoke yasash <small style="font-size:12px;color:#9aa0b0">v1.3</small></h1>
+  <h1>🎤 Karaoke yasash <small style="font-size:12px;color:#9aa0b0">v1.4</small></h1>
   <p class="sub">Qo'shiqdan ovozni o'chiradi va matnni ekranda pastdan yuqoriga siljitib ko'rsatadi. Hammasi telefoningizning o'zida bajariladi, fayl hech qayerga yuborilmaydi.</p>
 
   <div class="card">
@@ -123,9 +123,11 @@ async function makeKaraoke(buf,kuch,qattiq,prog){
   const oL=new Float32Array(len), oR=new Float32Array(len);
   const win=new Float32Array(N); for(let i=0;i<N;i++) win[i]=0.5-0.5*Math.cos(2*Math.PI*i/N);
   const norm=1/1.5;
-  const lo=qattiq?0.5:0.1*kuch, hi=qattiq?0.98:Math.min(0.98,0.35+0.15*kuch);
+  const lvl=qattiq?1:Math.min(1,Math.max(0,(kuch-0.5)/3.5));
+  const lo=0.12+0.5*lvl, hi=0.5+0.48*lvl, SM=lvl>0.55?0.5:0;
   const bw=new Float32Array(N/2+1);
-  for(let k=0;k<=N/2;k++){ const f=k*sr/N; bw[k]= qattiq ? (f<40?0:f<80?(f-40)/40:1) : f<150?0 : f<300?(f-150)/150 : f<12000?1 : f<14000?(14000-f)/2000 : 0; }
+  for(let k=0;k<=N/2;k++){ const f=k*sr/N; bw[k]= qattiq ? (f<40?0:f<80?(f-40)/40:1) : f<60?0 : f<120?(f-60)/60 : f<15000?1 : f<17000?(17000-f)/2000 : 0; }
+  const yr=new Float32Array(N/2+1), ysm=new Float32Array(N/2+1);
   const re=new Float32Array(N), im=new Float32Array(N), wr=new Float32Array(N), wi=new Float32Array(N), m=new Float32Array(N/2+1);
   const frames=Math.ceil((len+N-H)/H);
   for(let fr=0;fr<frames;fr++){
@@ -138,7 +140,11 @@ async function makeKaraoke(buf,kuch,qattiq,prog){
       const rr=(im[k]+im[nk])/2, ri=-(re[k]-re[nk])/2;
       const dr=lr-rr, di=li-ri;
       const d=Math.sqrt(dr*dr+di*di), s=Math.sqrt(lr*lr+li*li)+Math.sqrt(rr*rr+ri*ri)+1e-9;
-      let y=d/s; if(y>1) y=1;
+      const y=d/s; yr[k]=y>1?1:y;
+    }
+    for(let k=0;k<=N/2;k++){
+      let y=yr[k];
+      if(SM){ const a=yr[k>0?k-1:0], b=yr[k<N/2?k+1:N/2]; y=(a+2*y+b)/4; y=SM*ysm[k]+(1-SM)*y; ysm[k]=y; }
       let x=(y-lo)/(hi-lo); x=x<0?0:x>1?1:x; const mm=x*x*(3-2*x);
       m[k]=1-bw[k]*(1-mm);
     }
@@ -154,7 +160,7 @@ async function makeKaraoke(buf,kuch,qattiq,prog){
   }
   let a=0,b=0,pk=0;
   for(let i=0;i<len;i+=7){ a+=L[i]*L[i]+R[i]*R[i]; b+=oL[i]*oL[i]+oR[i]*oR[i]; }
-  let g=Math.sqrt((a+1e-12)/(b+1e-12)); if(g>4) g=4;
+  let g=Math.sqrt((a+1e-12)/(b+1e-12)); window.lastGain=g; if(g>4) g=4;
   for(let i=0;i<len;i++){ const x=Math.abs(oL[i]*g), y=Math.abs(oR[i]*g); if(x>pk) pk=x; if(y>pk) pk=y; }
   if(pk>0.98) g*=0.98/pk;
   for(let i=0;i<len;i++){ oL[i]*=g; oR[i]*=g; }
@@ -258,7 +264,8 @@ async function run(){
     if(orig.numberOfChannels<2){ throw new Error('Bu fayl mono (bitta kanal). Karaoke faqat stereo qo\'shiqlarda ishlaydi.'); }
     msg('Ovoz o\'chirilmoqda…');
     kar=await makeKaraoke(orig,Number($('k').value),$('max').checked,p=>{ $('pb').style.width=(5+p*95)+'%'; msg('Ovoz o\'chirilmoqda… '+Math.round(p*100)+'%'); });
-    $('pb').style.width='100%'; msg('Tayyor! Pastda eshitib ko\'ring.');
+    $('pb').style.width='100%';
+    if(window.lastGain>12) msg('Diqqat: bu qo\'shiq deyarli mono (chap va o\'ng bir xil), shuning uchun musiqa ham o\'chib ketdi. Karaoke bunday qo\'shiqda ishlamaydi.',true); else msg('Tayyor! Pastda eshitib ko\'ring.');
     parseLyrics(); setupPlayer();
   }catch(err){ msg(err&&err.name==='NotFoundError'?'Faylni o\'qib bo\'lmadi. Boshqa fayl tanlang (Yuklashlar yoki Fayllar bo\'limidan).':err&&err.message?err.message:'Faylni o\'qib bo\'lmadi. Boshqa fayl bilan urinib ko\'ring.',true); $('pb').style.width='0'; }
   busy=false; $('go').disabled=false;
@@ -355,6 +362,7 @@ async function doRecord(audioOnly){
   recT=0; rec.start(1000); s.start();
   msg2('Tayyorlanmoqda… ('+fmt(total)+')');
 }
+if(!window.AndroidSave) $('saveA').style.display='none';
 $('save').addEventListener('click',()=>doRecord(false));
 $('saveA').addEventListener('click',()=>doRecord(true));
 $('svb').addEventListener('click',async()=>{
