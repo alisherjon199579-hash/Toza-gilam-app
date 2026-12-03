@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'uz.tozagilam.hotspot'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'uz.tozagilam.hotspot'
+        minSdk 21
+        targetSdk 33
+        versionCode 1
+        versionName "1.0"
+    }
+
+    signingConfigs {
+        shared {
+            storeFile file('kuryer.p12')
+            storeType 'pkcs12'
+            storePassword 'tozagilam'
+            keyAlias 'kuryer'
+            keyPassword 'tozagilam'
+        }
+    }
+
+    buildTypes {
+        debug { signingConfig signingConfigs.shared }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+    }
+}
