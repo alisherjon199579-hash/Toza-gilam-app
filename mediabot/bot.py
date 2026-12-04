@@ -9,6 +9,7 @@ import re
 import time
 import uuid
 import shutil
+import sqlite3
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -20,9 +21,66 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 if not BOT_TOKEN:
     raise SystemExit("BOT_TOKEN environment o'zgaruvchisi sozlanmagan")
 
+ADMIN_ID = os.environ.get("ADMIN_ID", "").strip()
+
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 TMP_ROOT = "/tmp/mediabot"
+DB_PATH = "/opt/mediabot/users.db"
 MAX_BYTES = 49 * 1024 * 1024  # Telegram bot API fayl yuborish chegarasi atrofida xavfsiz zaxira bilan
+
+db_lock = threading.Lock()
+
+
+def init_db():
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS users (
+                chat_id INTEGER PRIMARY KEY,
+                username TEXT,
+                first_name TEXT,
+                first_seen INTEGER
+            )"""
+        )
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS downloads (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id INTEGER,
+                kind TEXT,
+                ts INTEGER
+            )"""
+        )
+
+
+def record_user(message):
+    chat = message.get("chat", {})
+    chat_id = chat.get("id")
+    if chat_id is None:
+        return
+    with db_lock, sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO users (chat_id, username, first_name, first_seen) VALUES (?, ?, ?, ?)",
+            (chat_id, chat.get("username", ""), chat.get("first_name", ""), int(time.time())),
+        )
+
+
+def record_download(chat_id, kind):
+    with db_lock, sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            "INSERT INTO downloads (chat_id, kind, ts) VALUES (?, ?, ?)",
+            (chat_id, kind, int(time.time())),
+        )
+
+
+def get_stats():
+    with db_lock, sqlite3.connect(DB_PATH) as conn:
+        total_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        total_downloads = conn.execute("SELECT COUNT(*) FROM downloads").fetchone()[0]
+        today_start = int(time.time()) - 24 * 3600
+        today_users = conn.execute(
+            "SELECT COUNT(*) FROM users WHERE first_seen >= ?", (today_start,)
+        ).fetchone()[0]
+    return total_users, total_downloads, today_users
 
 URL_RE = re.compile(
     r"(https?://(?:www\.)?(?:instagram\.com|youtu\.be|(?:m\.|music\.)?youtube\.com)\S+)",
@@ -80,6 +138,26 @@ def edit_message(chat_id, message_id, text):
 def handle_text(message):
     chat_id = message["chat"]["id"]
     text = message.get("text", "") or ""
+    record_user(message)
+
+    if text.strip() == "/stats":
+        if ADMIN_ID and str(chat_id) == ADMIN_ID:
+            total_users, total_downloads, today_users = get_stats()
+            send_message(
+                chat_id,
+                f"Jami foydalanuvchilar: {total_users}\n"
+                f"Bugun qo'shilganlar: {today_users}\n"
+                f"Jami yuklab olishlar: {total_downloads}",
+            )
+        return
+
+    if text.strip() in ("/start", "/help"):
+        send_message(
+            chat_id,
+            "Assalomu alaykum! Instagram yoki YouTube havolasini yuboring — video yoki MP3 qilib beraman.",
+        )
+        return
+
     m = URL_RE.search(text)
     if not m:
         send_message(
@@ -180,6 +258,7 @@ def process_request(req_id, kind, chat_id, status_message_id):
         else:
             api_file("sendAudio", "audio", path, chat_id=chat_id, title=title[:64])
 
+        record_download(chat_id, kind)
         edit_message(chat_id, status_message_id, "Tayyor ✅")
     except Exception as e:
         log.exception("Yuklab olishda xato")
@@ -203,6 +282,7 @@ def handle_callback(callback_query):
 
 def main_loop():
     os.makedirs(TMP_ROOT, exist_ok=True)
+    init_db()
     offset = 0
     log.info("Bot ishga tushdi (uzun so'rov rejimida)")
     while True:
