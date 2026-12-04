@@ -94,6 +94,10 @@ log = logging.getLogger("mediabot")
 pending = {}
 pending_lock = threading.Lock()
 
+# admin reklama yuborish kutilayotgan chat_id'lar
+broadcast_pending = set()
+broadcast_lock = threading.Lock()
+
 executor = ThreadPoolExecutor(max_workers=4)
 
 
@@ -135,13 +139,51 @@ def edit_message(chat_id, message_id, text):
     return api("editMessageText", chat_id=chat_id, message_id=message_id, text=text)
 
 
-def handle_text(message):
+def get_all_user_ids(exclude=None):
+    with db_lock, sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute("SELECT chat_id FROM users").fetchall()
+    ids = [r[0] for r in rows]
+    if exclude is not None:
+        ids = [i for i in ids if str(i) != str(exclude)]
+    return ids
+
+
+def broadcast_message(admin_chat_id, message_id):
+    user_ids = get_all_user_ids(exclude=admin_chat_id)
+    sent = 0
+    failed = 0
+    for uid in user_ids:
+        resp = api("copyMessage", chat_id=uid, from_chat_id=admin_chat_id, message_id=message_id)
+        if resp.get("ok"):
+            sent += 1
+        else:
+            failed += 1
+        time.sleep(0.05)
+    send_message(
+        admin_chat_id,
+        f"Reklama yuborildi.\nQabul qildi: {sent}\nXato: {failed}",
+    )
+
+
+def handle_message(message):
     chat_id = message["chat"]["id"]
+    is_admin = bool(ADMIN_ID) and str(chat_id) == ADMIN_ID
+
+    if is_admin:
+        with broadcast_lock:
+            awaiting = chat_id in broadcast_pending
+        if awaiting:
+            with broadcast_lock:
+                broadcast_pending.discard(chat_id)
+            send_message(chat_id, "Yuborilmoqda, biroz kuting...")
+            executor.submit(broadcast_message, chat_id, message["message_id"])
+            return
+
     text = message.get("text", "") or ""
     record_user(message)
 
     if text.strip() == "/stats":
-        if ADMIN_ID and str(chat_id) == ADMIN_ID:
+        if is_admin:
             total_users, total_downloads, today_users = get_stats()
             send_message(
                 chat_id,
@@ -151,11 +193,25 @@ def handle_text(message):
             )
         return
 
+    if text.strip() == "/reklama":
+        if is_admin:
+            with broadcast_lock:
+                broadcast_pending.add(chat_id)
+            send_message(
+                chat_id,
+                "Reklama uchun matn, rasm yoki video yuboring — men uni barcha foydalanuvchilarga yuboraman.",
+            )
+        return
+
     if text.strip() in ("/start", "/help"):
         send_message(
             chat_id,
             "Assalomu alaykum! Instagram yoki YouTube havolasini yuboring — video yoki MP3 qilib beraman.",
         )
+        return
+
+    if not text:
+        # reklama kutilmayotgan holatda matnsiz (rasm/video) xabarlarga e'tibor bermaymiz
         return
 
     m = URL_RE.search(text)
@@ -290,8 +346,8 @@ def main_loop():
             resp = api("getUpdates", offset=offset, timeout=30)
             for update in resp.get("result", []):
                 offset = update["update_id"] + 1
-                if "message" in update and "text" in update.get("message", {}):
-                    executor.submit(handle_text, update["message"])
+                if "message" in update:
+                    executor.submit(handle_message, update["message"])
                 elif "callback_query" in update:
                     executor.submit(handle_callback, update["callback_query"])
         except Exception as e:
