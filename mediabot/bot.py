@@ -6,6 +6,7 @@ Minimal tashqi bog'liqlik: requests, yt-dlp (pip), ffmpeg (apt, mp3 uchun).
 """
 import os
 import re
+import json
 import time
 import uuid
 import shutil
@@ -128,7 +129,6 @@ def api_file(method, file_field, file_path, **params):
 def send_message(chat_id, text, reply_markup=None, reply_to=None):
     params = {"chat_id": chat_id, "text": text}
     if reply_markup:
-        import json
         params["reply_markup"] = json.dumps(reply_markup)
     if reply_to:
         params["reply_to_message_id"] = reply_to
@@ -336,9 +336,32 @@ def handle_callback(callback_query):
     executor.submit(process_request, req_id, kind, chat_id, message_id)
 
 
+def set_bot_commands():
+    default_commands = [
+        {"command": "start", "description": "Botni ishga tushirish"},
+        {"command": "help", "description": "Yordam"},
+    ]
+    api("setMyCommands", commands=json.dumps(default_commands))
+
+    if ADMIN_ID:
+        admin_commands = default_commands + [
+            {"command": "stats", "description": "Statistika"},
+            {"command": "reklama", "description": "Reklama yuborish"},
+        ]
+        try:
+            api(
+                "setMyCommands",
+                commands=json.dumps(admin_commands),
+                scope=json.dumps({"type": "chat", "chat_id": int(ADMIN_ID)}),
+            )
+        except ValueError:
+            log.error("ADMIN_ID noto'g'ri formatda, admin buyruqlari o'rnatilmadi")
+
+
 def main_loop():
     os.makedirs(TMP_ROOT, exist_ok=True)
     init_db()
+    set_bot_commands()
     offset = 0
     log.info("Bot ishga tushdi (uzun so'rov rejimida)")
     while True:
