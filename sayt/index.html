@@ -195,6 +195,24 @@
     text-decoration: none; font-size: 0.92rem;
   }
 
+  /* ---- Natijalar gallery ---- */
+  section.gallery { padding: 56px 0; }
+  .gallery-group { margin-top: 36px; }
+  .gallery-group:first-child { margin-top: 0; }
+  .gallery-group h3 {
+    font-size: 1.1rem; font-weight: 700; display: flex; align-items: center; gap: 10px; margin-bottom: 16px;
+  }
+  .gallery-group h3 .tag {
+    font-family: var(--font-body); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
+    background: var(--teal); color: var(--paper); padding: 4px 10px; border-radius: 100px;
+  }
+  .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+  .gallery-item {
+    border-radius: 14px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow);
+    background: var(--paper-raised); aspect-ratio: 4/3;
+  }
+  .gallery-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
   /* ---- Order form ---- */
   section.order { padding: 56px 0; background: var(--sand); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
   .order-form { max-width: 560px; background: var(--paper-raised); border: 1px solid var(--line); border-radius: 18px; padding: 26px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px; }
@@ -223,6 +241,7 @@
     <nav class="site-nav">
       <a href="#narxlar">Narxlar</a>
       <a href="#jarayon">Jarayon</a>
+      <a href="#natijalar">Natijalar</a>
       <a href="#buyurtma">Buyurtma</a>
       <a href="#aloqa">Aloqa</a>
     </nav>
@@ -236,7 +255,8 @@
     <h1>Gilamingiz <em>yangidek</em> toza bo'lib qaytadi</h1>
     <p class="lead">Toza Gilam — gilam, adyol, ko'rpa va yostiqlaringizni uyingizdan olib ketib, chuqur yuvib, bepul yetkazib beradigan xizmat. Narxi aniq, muddati aniq.</p>
     <div class="hero-ctas">
-      <a class="btn-primary" href="tel:+998938418900">📞 Qo'ng'iroq qilish</a>
+      <a class="btn-primary" href="#buyurtma">🧺 Buyurtma berish</a>
+      <a class="btn-ghost" href="tel:+998938418900">📞 Qo'ng'iroq qilish</a>
       <a class="btn-ghost" href="https://instagram.com/gilam_yuvish_korxonasii" target="_blank" rel="noopener">Instagram'da ko'rish</a>
     </div>
     <div class="hero-stats">
@@ -355,6 +375,53 @@
       <div class="why-card">
         <div class="icon">💬</div>
         <div><h3>Doimiy aloqa</h3><p>Buyurtmangiz har bir bosqichda Telegram orqali sizga xabar qilib turiladi.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="gallery" id="natijalar">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="eyebrow">Natijalarimiz</div>
+      <h2>Oldin va keyin — haqiqiy ishlarimiz</h2>
+      <p>Har bir xizmat turidan haqiqiy mijozlarimizda bajargan ishlarimiz.</p>
+    </div>
+
+    <div class="gallery-group">
+      <h3>🧶 Gilam yuvish <span class="tag">Gilam</span></h3>
+      <div class="gallery-grid">
+        <div class="gallery-item"><img src="assets/gilam-1.jpg" alt="Gilam yuvishdan oldin va keyin" loading="lazy"></div>
+        <div class="gallery-item"><img src="assets/gilam-2.jpg" alt="Gilam yuvishdan oldin va keyin" loading="lazy"></div>
+        <div class="gallery-item"><img src="assets/gilam-3.jpg" alt="Gilam yuvishdan oldin va keyin" loading="lazy"></div>
+      </div>
+    </div>
+
+    <div class="gallery-group">
+      <h3>🛋️ Mebel (divan) tozalash <span class="tag">Mebel</span></h3>
+      <div class="gallery-grid">
+        <div class="gallery-item"><img src="assets/mebel-1.jpg" alt="Mebel tozalashdan oldin va keyin" loading="lazy"></div>
+        <div class="gallery-item"><img src="assets/mebel-2.webp" alt="Mebel tozalashdan oldin va keyin" loading="lazy"></div>
+        <div class="gallery-item"><img src="assets/mebel-3.jpg" alt="Mebel tozalashdan oldin va keyin" loading="lazy"></div>
+        <div class="gallery-item"><img src="assets/mebel-4.jpg" alt="Mebel tozalashdan oldin va keyin" loading="lazy"></div>
+      </div>
+    </div>
+
+    <div class="gallery-group">
+      <h3>🧱 Bruschatka va plitka yuvish <span class="tag">Bruschatka</span></h3>
+      <div class="gallery-grid">
+        <div class="gallery-item"><img src="assets/bruschatka-1.jpg" alt="Bruschatka yuvishdan oldin va keyin" loading="lazy"></div>
+        <div class="gallery-item"><img src="assets/bruschatka-2.jpg" alt="Bruschatka yuvishdan oldin va keyin" loading="lazy"></div>
+        <div class="gallery-item"><img src="assets/bruschatka-3.jpg" alt="Bruschatka yuvishdan oldin va keyin" loading="lazy"></div>
+        <div class="gallery-item"><img src="assets/bruschatka-4.jpg" alt="Bruschatka yuvishdan oldin va keyin" loading="lazy"></div>
+      </div>
+    </div>
+
+    <div class="gallery-group">
+      <h3>🏠 Fasad va oyna yuvish <span class="tag">Fasad</span></h3>
+      <div class="gallery-grid">
+        <div class="gallery-item"><img src="assets/fasad-1.jpg" alt="Fasad yuvishdan oldin va keyin" loading="lazy"></div>
+        <div class="gallery-item"><img src="assets/fasad-2.jpg" alt="Fasad yuvishdan oldin va keyin" loading="lazy"></div>
       </div>
     </div>
   </div>
