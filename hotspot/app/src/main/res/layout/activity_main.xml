@@ -58,4 +58,21 @@
         android:textColor="#52647A"
         android:visibility="gone" />
 
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="160dp"
+        android:background="#0D1B26"
+        android:padding="4dp">
+
+        <TextView
+            android:id="@+id/debug"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="8dp"
+            android:fontFamily="monospace"
+            android:textSize="11sp"
+            android:textColor="#95A6B8"
+            android:text="Diagnostika: ..." />
+    </ScrollView>
+
 </LinearLayout>

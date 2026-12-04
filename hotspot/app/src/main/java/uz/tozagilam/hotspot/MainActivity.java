@@ -17,6 +17,7 @@ public class MainActivity extends Activity {
     private TextView subtitle;
     private TextView trafficView;
     private TextView empty;
+    private TextView debugView;
     private ListView listView;
     private DeviceAdapter adapter;
     private final DeviceScanner scanner = new DeviceScanner();
@@ -31,6 +32,7 @@ public class MainActivity extends Activity {
         subtitle = findViewById(R.id.subtitle);
         trafficView = findViewById(R.id.traffic);
         empty = findViewById(R.id.empty);
+        debugView = findViewById(R.id.debug);
         listView = findViewById(R.id.list);
 
         adapter = new DeviceAdapter(this, new ArrayList<>());
@@ -55,27 +57,20 @@ public class MainActivity extends Activity {
             if (!scanning) {
                 scanning = true;
                 subtitle.setText("Qidirilmoqda...");
-                scanner.scan((devices, ifaceName, trafficSummary, error) -> handler.post(() -> {
+                scanner.scan((devices, summary, traffic, debug) -> handler.post(() -> {
                     scanning = false;
-                    onScanResult(devices, ifaceName, trafficSummary, error);
+                    onScanResult(devices, summary, traffic, debug);
                 }));
             }
             handler.postDelayed(this, REFRESH_MS);
         }
     };
 
-    private void onScanResult(List<Device> devices, String ifaceName, String trafficSummary, String error) {
+    private void onScanResult(List<Device> devices, String summary, String traffic, String debug) {
         adapter.update(devices);
-
-        if (error != null) {
-            subtitle.setText(error);
-        } else if (devices.isEmpty()) {
-            subtitle.setText("Hotspot (" + ifaceName + ") orqali hech kim topilmadi.");
-        } else {
-            subtitle.setText(devices.size() + " ta qurilma ulangan (" + ifaceName + ")");
-        }
-
-        trafficView.setText(trafficSummary == null ? "" : trafficSummary);
+        subtitle.setText(summary);
+        trafficView.setText(traffic == null ? "" : traffic);
+        debugView.setText(debug);
         empty.setVisibility(devices.isEmpty() ? android.view.View.VISIBLE : android.view.View.GONE);
         listView.setVisibility(devices.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
     }
