@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Toza Gilam — gilam yuvish xizmati</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* Palette: deep "clean water" teal + warm sand neutral + saffron accent.
+     Layout: single-column editorial landing page, hero -> services -> process -> contact. */
+  :root {
+    --ink: #102b2b;
+    --paper: #f6f1e7;
+    --paper-raised: #ffffff;
+    --teal: #0e5f5a;
+    --teal-deep: #093f3c;
+    --sand: #e7dcc4;
+    --saffron: #d98f2b;
+    --saffron-ink: #7a4b10;
+    --line: rgba(16,43,43,0.14);
+    --shadow: 0 18px 40px -22px rgba(9,63,60,0.45);
+    --font-display: "Fraunces", "Iowan Old Style", serif;
+    --font-body: "Manrope", system-ui, sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ink: #eef2ef;
+      --paper: #0c1e1d;
+      --paper-raised: #11302e;
+      --teal: #5fc9bf;
+      --teal-deep: #0c1e1d;
+      --sand: #1c2f29;
+      --saffron: #f0ab4e;
+      --saffron-ink: #f0ab4e;
+      --line: rgba(238,242,239,0.14);
+      --shadow: 0 18px 40px -22px rgba(0,0,0,0.6);
+      color-scheme: dark;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ink: #eef2ef;
+    --paper: #0c1e1d;
+    --paper-raised: #11302e;
+    --teal: #5fc9bf;
+    --teal-deep: #0c1e1d;
+    --sand: #1c2f29;
+    --saffron: #f0ab4e;
+    --saffron-ink: #f0ab4e;
+    --line: rgba(238,242,239,0.14);
+    --shadow: 0 18px 40px -22px rgba(0,0,0,0.6);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-body);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  img { max-width: 100%; display: block; }
+  a { color: inherit; }
+  h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 20px; }
+
+  /* ---- Header ---- */
+  header.site {
+    padding: 18px 0;
+    border-bottom: 1px solid var(--line);
+    position: sticky; top: 0;
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    backdrop-filter: blur(8px);
+    z-index: 10;
+  }
+  header.site .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.05rem; letter-spacing: 0.01em; }
+  .brand .mark {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: linear-gradient(160deg, var(--teal), var(--teal-deep));
+    display: flex; align-items: center; justify-content: center;
+    color: var(--paper); font-family: var(--font-display); font-weight: 700; font-size: 1.1rem;
+    box-shadow: var(--shadow);
+  }
+  nav.site-nav { display: flex; gap: 22px; font-weight: 600; font-size: 0.92rem; }
+  nav.site-nav a { text-decoration: none; opacity: 0.8; }
+  nav.site-nav a:hover { opacity: 1; }
+  .call-btn {
+    background: var(--teal); color: var(--paper); border-radius: 100px;
+    padding: 9px 18px; font-weight: 700; font-size: 0.88rem; text-decoration: none;
+    white-space: nowrap;
+  }
+
+  /* ---- Hero ---- */
+  .hero { padding: 64px 0 52px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-weight: 700; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--saffron-ink); margin-bottom: 18px;
+  }
+  .eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--saffron); }
+  .hero h1 { font-size: clamp(2.1rem, 5.5vw, 3.4rem); font-weight: 600; line-height: 1.08; }
+  .hero h1 em { font-style: italic; color: var(--teal); }
+  .hero p.lead { font-size: 1.1rem; max-width: 56ch; opacity: 0.85; margin-top: 18px; }
+  .hero-ctas { display: flex; gap: 14px; margin-top: 30px; flex-wrap: wrap; }
+  .btn-primary, .btn-ghost {
+    font-weight: 700; font-size: 0.95rem; padding: 13px 24px; border-radius: 100px;
+    text-decoration: none; display: inline-flex; align-items: center; gap: 8px;
+  }
+  .btn-primary { background: var(--saffron); color: #2a1a04; box-shadow: var(--shadow); }
+  .btn-ghost { border: 1.5px solid var(--line); color: var(--ink); }
+
+  .hero-stats { display: flex; gap: 0; margin-top: 44px; border-top: 1px solid var(--line); padding-top: 24px; flex-wrap: wrap; }
+  .stat { flex: 1; min-width: 140px; padding-right: 20px; }
+  .stat b { display: block; font-family: var(--font-display); font-size: 1.7rem; color: var(--teal); }
+  .stat span { font-size: 0.82rem; opacity: 0.75; }
+
+  /* ---- Services ---- */
+  section.services { padding: 56px 0; }
+  .section-head { max-width: 60ch; margin-bottom: 32px; }
+  .section-head .eyebrow { margin-bottom: 10px; }
+  .section-head h2 { font-size: clamp(1.6rem, 4vw, 2.1rem); font-weight: 600; }
+  .section-head p { opacity: 0.78; margin-top: 10px; }
+
+  .price-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px;
+  }
+  .price-card {
+    background: var(--paper-raised); border: 1px solid var(--line); border-radius: 16px;
+    padding: 20px 20px 18px; box-shadow: var(--shadow);
+  }
+  .price-card .icon {
+    width: 40px; height: 40px; border-radius: 10px; background: var(--sand);
+    display: flex; align-items: center; justify-content: center; margin-bottom: 14px;
+    font-size: 1.1rem;
+  }
+  .price-card h3 { font-size: 1.05rem; font-weight: 600; }
+  .price-card .price { margin-top: 8px; font-family: var(--font-display); font-size: 1.4rem; color: var(--teal); font-variant-numeric: tabular-nums; }
+  .price-card .price span { font-family: var(--font-body); font-size: 0.78rem; font-weight: 600; opacity: 0.6; margin-left: 4px; }
+  .price-card .note { font-size: 0.82rem; opacity: 0.7; margin-top: 6px; }
+
+  /* ---- Process ---- */
+  section.process { padding: 56px 0; background: var(--sand); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 24px; counter-reset: step; }
+  .step { position: relative; padding-left: 0; }
+  .step .num {
+    font-family: var(--font-display); font-size: 2.2rem; color: var(--teal); opacity: 0.55; line-height: 1;
+  }
+  .step h3 { font-size: 1rem; font-weight: 700; margin-top: 10px; }
+  .step p { font-size: 0.9rem; opacity: 0.78; margin-top: 6px; }
+
+  /* ---- Why ---- */
+  section.why { padding: 56px 0; }
+  .why-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; }
+  .why-card { display: flex; gap: 14px; }
+  .why-card .icon {
+    flex-shrink: 0; width: 44px; height: 44px; border-radius: 12px;
+    background: var(--teal); color: var(--paper); display: flex; align-items: center; justify-content: center;
+    font-size: 1.2rem;
+  }
+  .why-card h3 { font-size: 1rem; font-weight: 700; }
+  .why-card p { font-size: 0.9rem; opacity: 0.78; margin-top: 4px; }
+
+  /* ---- Contact / CTA ---- */
+  section.contact {
+    padding: 60px 0 70px;
+    background: linear-gradient(170deg, var(--teal-deep), var(--teal));
+    color: #f3f7f4;
+  }
+  section.contact h2 { font-size: clamp(1.7rem, 4.5vw, 2.3rem); font-weight: 600; color: #fff; }
+  section.contact .wrap { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 40px; }
+  @media (max-width: 720px) { section.contact .wrap { grid-template-columns: 1fr; } }
+  section.contact p.lead { opacity: 0.85; margin-top: 14px; max-width: 42ch; }
+  .contact-card {
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 18px; padding: 24px; backdrop-filter: blur(6px);
+  }
+  .contact-row { display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,0.14); }
+  .contact-row:last-child { border-bottom: none; }
+  .contact-row .icon { font-size: 1.15rem; width: 26px; flex-shrink: 0; }
+  .contact-row a { text-decoration: none; font-weight: 700; }
+  .contact-row .label { font-size: 0.78rem; opacity: 0.7; display: block; margin-bottom: 2px; }
+  .contact-cta { margin-top: 20px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .btn-light {
+    background: #fff; color: var(--teal-deep); font-weight: 800; padding: 13px 22px; border-radius: 100px;
+    text-decoration: none; font-size: 0.92rem;
+  }
+  .btn-outline-light {
+    border: 1.5px solid rgba(255,255,255,0.5); color: #fff; font-weight: 700; padding: 12px 22px; border-radius: 100px;
+    text-decoration: none; font-size: 0.92rem;
+  }
+
+  footer.site { padding: 26px 0; text-align: center; font-size: 0.82rem; opacity: 0.6; }
+</style>
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap">
+    <div class="brand"><span class="mark">TG</span> Toza Gilam</div>
+    <nav class="site-nav">
+      <a href="#narxlar">Narxlar</a>
+      <a href="#jarayon">Jarayon</a>
+      <a href="#aloqa">Aloqa</a>
+    </nav>
+    <a class="call-btn" href="tel:+998938418900">+998 93 841 89 00</a>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap">
+    <div class="eyebrow">Gijduvon tumani, Sarvarida</div>
+    <h1>Gilamingiz <em>yangidek</em> toza bo'lib qaytadi</h1>
+    <p class="lead">Toza Gilam — gilam, adyol, ko'rpa va yostiqlaringizni uyingizdan olib ketib, chuqur yuvib, bepul yetkazib beradigan xizmat. Narxi aniq, muddati aniq.</p>
+    <div class="hero-ctas">
+      <a class="btn-primary" href="tel:+998938418900">📞 Qo'ng'iroq qilish</a>
+      <a class="btn-ghost" href="https://instagram.com/gilam_yuvish_korxonasii" target="_blank" rel="noopener">Instagram'da ko'rish</a>
+    </div>
+    <div class="hero-stats">
+      <div class="stat"><b>6–7 kun</b><span>buyurtma tayyor bo'lish muddati</span></div>
+      <div class="stat"><b>Bepul</b><span>olib ketish va yetkazib berish</span></div>
+      <div class="stat"><b>08:00–21:00</b><span>har kuni ish vaqti</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="services" id="narxlar">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="eyebrow">Narxlar</div>
+      <h2>Har bir buyum uchun aniq narx</h2>
+      <p>Qo'ng'iroq qilganingizda yoki kuryer kelganida narx o'zgarmaydi — pastdagi jadval bo'yicha hisoblanadi.</p>
+    </div>
+    <div class="price-grid">
+      <div class="price-card">
+        <div class="icon">🧶</div>
+        <h3>Gilam</h3>
+        <div class="price">12 000 <span>so'm / m²</span></div>
+      </div>
+      <div class="price-card">
+        <div class="icon">🛏️</div>
+        <h3>Adyol</h3>
+        <div class="price">60 000 <span>so'm / dona</span></div>
+      </div>
+      <div class="price-card">
+        <div class="icon">🧣</div>
+        <h3>Ko'rpa</h3>
+        <div class="price">70 000 <span>so'm / dona</span></div>
+      </div>
+      <div class="price-card">
+        <div class="icon">🛌</div>
+        <h3>Ko'rpacha</h3>
+        <div class="price">40 000 <span>so'm dan</span></div>
+        <div class="note">2 m — 40 000 · 2.5 m — 45 000 · 3 m — 50 000</div>
+      </div>
+      <div class="price-card">
+        <div class="icon">🧵</div>
+        <h3>Yostiq</h3>
+        <div class="price">30 000 <span>so'm / dona</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="process" id="jarayon">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="eyebrow">Qanday ishlaydi</div>
+      <h2>Qo'ng'iroqdan yetkazib berishgacha</h2>
+    </div>
+    <div class="steps">
+      <div class="step"><div class="num">01</div><h3>Qo'ng'iroq qiling</h3><p>Telefon qiling yoki Instagram orqali yozing — manzilingizni va nechta buyum ekanini aytasiz.</p></div>
+      <div class="step"><div class="num">02</div><h3>Bepul olib ketamiz</h3><p>Kuryerimiz belgilangan vaqtda uyingizga kelib, gilam/ko'rpalaringizni olib ketadi.</p></div>
+      <div class="step"><div class="num">03</div><h3>Chuqur yuvamiz</h3><p>Har bir buyum alohida tozalanadi, quritiladi va qadoqlanadi.</p></div>
+      <div class="step"><div class="num">04</div><h3>6–7 kunda qaytaramiz</h3><p>Tayyor bo'lgach, bepul o'zimiz uyingizgacha yetkazib beramiz.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="why">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="eyebrow">Nega Toza Gilam</div>
+      <h2>Mijozlarimiz nega qaytib keladi</h2>
+    </div>
+    <div class="why-grid">
+      <div class="why-card">
+        <div class="icon">✓</div>
+        <div><h3>Aniq narx, yashirin to'lov yo'q</h3><p>Har bir buyum uchun narx oldindan ma'lum, hisob-kitob kuryer oldida bo'ladi.</p></div>
+      </div>
+      <div class="why-card">
+        <div class="icon">🚚</div>
+        <div><h3>Bepul olib ketish va yetkazish</h3><p>Shaharning istalgan nuqtasiga qo'shimcha to'lovsiz boramiz.</p></div>
+      </div>
+      <div class="why-card">
+        <div class="icon">⏱</div>
+        <div><h3>6–7 kunda tayyor</h3><p>Muddatga aniq rioya qilamiz, kechikish bo'lsa oldindan xabar beramiz.</p></div>
+      </div>
+      <div class="why-card">
+        <div class="icon">💬</div>
+        <div><h3>Doimiy aloqa</h3><p>Buyurtmangiz har bir bosqichda Telegram orqali sizga xabar qilib turiladi.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="contact" id="aloqa">
+  <div class="wrap">
+    <div>
+      <div class="eyebrow" style="color:#ffe3b0">Aloqa</div>
+      <h2>Bugun qo'ng'iroq qiling, ertaga gilamingiz yo'lda</h2>
+      <p class="lead">Savolingiz bormi yoki buyurtma bermoqchimisiz — eng qulay yo'l orqali yozing.</p>
+      <div class="contact-cta">
+        <a class="btn-light" href="tel:+998938418900">📞 +998 93 841 89 00</a>
+        <a class="btn-outline-light" href="https://instagram.com/gilam_yuvish_korxonasii" target="_blank" rel="noopener">Instagram</a>
+      </div>
+    </div>
+    <div class="contact-card">
+      <div class="contact-row">
+        <div class="icon">📍</div>
+        <div><span class="label">Manzil</span><div>Gijduvon tumani, Sarvarida</div></div>
+      </div>
+      <div class="contact-row">
+        <div class="icon">🕒</div>
+        <div><span class="label">Ish vaqti</span><div>Har kuni 08:00 – 21:00</div></div>
+      </div>
+      <div class="contact-row">
+        <div class="icon">📞</div>
+        <div><span class="label">Telefon</span><a href="tel:+998938418900">+998 93 841 89 00</a></div>
+      </div>
+      <div class="contact-row">
+        <div class="icon">📷</div>
+        <div><span class="label">Instagram</span><a href="https://instagram.com/gilam_yuvish_korxonasii" target="_blank" rel="noopener">gilam_yuvish_korxonasii</a></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer class="site">
+  <div class="wrap">© Toza Gilam — gilam yuvish xizmati</div>
+</footer>
+
+</body>
+</html>
