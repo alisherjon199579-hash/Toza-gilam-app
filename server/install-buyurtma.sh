@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BASE="https://raw.githubusercontent.com/alisherjon199579-hash/Toza-gilam-app/GITREF"
+BASE="https://raw.githubusercontent.com/alisherjon199579-hash/Toza-gilam-app/cecd85931c2db641e16b3a1cabcf5cee402b4642"
 ENVFILE="/etc/toza-gilam-sayt/buyurtma.env"
 SCRIPTPATH="/opt/toza-gilam-sayt/buyurtma_server.py"
 CADDYFILE="/etc/caddy/Caddyfile"
