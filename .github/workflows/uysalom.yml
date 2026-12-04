@@ -1,0 +1,59 @@
+name: Uy Salom dasturi
+
+on:
+  push:
+    paths:
+      - 'uysalom/**'
+      - '.github/workflows/uysalom.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: FaceNet modelini yuklab olish
+        run: |
+          mkdir -p uysalom/app/src/main/assets
+          curl -fL "https://raw.githubusercontent.com/shubham0204/OnDevice-Face-Recognition-Android/e8d51c97aff6edd2c3d10acc6850617b3385d499/app/src/main/assets/facenet.tflite" \
+            -o uysalom/app/src/main/assets/facenet.tflite
+          size=$(stat -c%s uysalom/app/src/main/assets/facenet.tflite)
+          echo "facenet.tflite hajmi: $size bayt"
+          if [ "$size" -lt 5000000 ]; then
+            echo "::error::Model fayli juda kichik ($size bayt) — yuklab olish noto'g'ri bo'lishi mumkin."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: APK yig'ish
+        run: gradle -p uysalom assembleDebug --no-daemon
+
+      - name: Faylni tayyorlash
+        run: cp uysalom/app/build/outputs/apk/debug/app-debug.apk uysalom.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uysalom-apk
+          path: uysalom.apk
+
+      - name: Yuklab olish sahifasiga qo'yish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete uysalom --yes --cleanup-tag || true
+          gh release create uysalom uysalom.apk \
+            --target "$GITHUB_SHA" \
+            --title "Uy Salom" \
+            --notes "Kamera orqali uy a'zosini taniydi va ismi bilan ovozli salomlashadi. facenet.tflite modeli (Apache-2.0, https://github.com/shubham0204/OnDevice-Face-Recognition-Android) build vaqtida yuklab olinadi."
