@@ -195,6 +195,23 @@
     text-decoration: none; font-size: 0.92rem;
   }
 
+  /* ---- Order form ---- */
+  section.order { padding: 56px 0; background: var(--sand); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .order-form { max-width: 560px; background: var(--paper-raised); border: 1px solid var(--line); border-radius: 18px; padding: 26px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px; }
+  .form-row { display: flex; gap: 16px; flex-wrap: wrap; }
+  .form-row label { flex: 1; min-width: 180px; }
+  .order-form label { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; font-weight: 700; opacity: 0.85; }
+  .order-form input, .order-form textarea {
+    font-family: var(--font-body); font-size: 0.95rem; padding: 11px 13px; border-radius: 10px;
+    border: 1.5px solid var(--line); background: var(--paper); color: var(--ink); resize: vertical;
+  }
+  .order-form input:focus, .order-form textarea:focus { outline: 2px solid var(--teal); outline-offset: 1px; }
+  .order-form button { border: none; cursor: pointer; align-self: flex-start; font-family: var(--font-body); }
+  .order-form button:disabled { opacity: 0.6; cursor: default; }
+  .order-status { font-size: 0.88rem; font-weight: 700; min-height: 1.2em; }
+  .order-status.ok { color: var(--teal); }
+  .order-status.err { color: #b3331a; }
+
   footer.site { padding: 26px 0; text-align: center; font-size: 0.82rem; opacity: 0.6; }
 </style>
 </head>
@@ -206,6 +223,7 @@
     <nav class="site-nav">
       <a href="#narxlar">Narxlar</a>
       <a href="#jarayon">Jarayon</a>
+      <a href="#buyurtma">Buyurtma</a>
       <a href="#aloqa">Aloqa</a>
     </nav>
     <a class="call-btn" href="tel:+998938418900">+998 93 841 89 00</a>
@@ -222,8 +240,9 @@
       <a class="btn-ghost" href="https://instagram.com/gilam_yuvish_korxonasii" target="_blank" rel="noopener">Instagram'da ko'rish</a>
     </div>
     <div class="hero-stats">
+      <div class="stat"><b>3 yil</b><span>tajriba bilan xizmat ko'rsatamiz</span></div>
+      <div class="stat"><b>5000+</b><span>mamnun mijoz</span></div>
       <div class="stat"><b>6–7 kun</b><span>buyurtma tayyor bo'lish muddati</span></div>
-      <div class="stat"><b>Bepul</b><span>olib ketish va yetkazib berish</span></div>
       <div class="stat"><b>08:00–21:00</b><span>har kuni ish vaqti</span></div>
     </div>
   </div>
@@ -341,6 +360,26 @@
   </div>
 </section>
 
+<section class="order" id="buyurtma">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="eyebrow">Buyurtma</div>
+      <h2>Qo'ng'iroq kutmang — shu yerdan buyurtma bering</h2>
+      <p>Ma'lumotlaringizni qoldiring, 15 daqiqa ichida o'zimiz qo'ng'iroq qilamiz.</p>
+    </div>
+    <form class="order-form" id="orderForm">
+      <div class="form-row">
+        <label>Ismingiz<input type="text" name="ism" required placeholder="Masalan: Aziz"></label>
+        <label>Telefon raqamingiz<input type="tel" name="telefon" required placeholder="+998 __ ___ __ __"></label>
+      </div>
+      <label>Manzilingiz<input type="text" name="manzil" placeholder="Tuman, mahalla, ko'cha"></label>
+      <label>Nima yuvdirmoqchisiz?<textarea name="izoh" rows="3" placeholder="Masalan: 2 ta gilam, 1 ta ko'rpa"></textarea></label>
+      <button type="submit" class="btn-primary" id="orderSubmit">Buyurtma berish</button>
+      <div class="order-status" id="orderStatus"></div>
+    </form>
+  </div>
+</section>
+
 <section class="contact" id="aloqa">
   <div class="wrap">
     <div>
@@ -377,5 +416,48 @@
   <div class="wrap">© Toza Gilam — gilam yuvish xizmati</div>
 </footer>
 
+<script>
+  document.getElementById('orderForm').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var form = e.target;
+    var btn = document.getElementById('orderSubmit');
+    var status = document.getElementById('orderStatus');
+    var data = {
+      ism: form.ism.value.trim(),
+      telefon: form.telefon.value.trim(),
+      manzil: form.manzil.value.trim(),
+      izoh: form.izoh.value.trim()
+    };
+    if (!data.ism || !data.telefon) {
+      status.textContent = "Iltimos, ism va telefon raqamingizni kiriting.";
+      status.className = "order-status err";
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = "Yuborilmoqda...";
+    status.textContent = "";
+    status.className = "order-status";
+    try {
+      var res = await fetch('/api/buyurtma', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      var json = await res.json();
+      if (json.ok) {
+        status.textContent = "Rahmat! Tez orada siz bilan bog'lanamiz.";
+        status.className = "order-status ok";
+        form.reset();
+      } else {
+        throw new Error('server error');
+      }
+    } catch (err) {
+      status.textContent = "Yuborilmadi. Iltimos, +998 93 841 89 00 raqamiga qo'ng'iroq qiling.";
+      status.className = "order-status err";
+    }
+    btn.disabled = false;
+    btn.textContent = "Buyurtma berish";
+  });
+</script>
 </body>
 </html>
