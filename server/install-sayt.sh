@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BASE="https://raw.githubusercontent.com/alisherjon199579-hash/Toza-gilam-app/GITREF"
+BASE="https://raw.githubusercontent.com/alisherjon199579-hash/Toza-gilam-app/878b36d315d5792075e87d5a3326e5803bf37517"
 DOMAIN="toza-gilam.uz"
 WEBROOT="/var/www/toza-gilam-sayt"
 
