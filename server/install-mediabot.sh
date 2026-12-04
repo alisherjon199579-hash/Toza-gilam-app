@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BASE="https://raw.githubusercontent.com/alisherjon199579-hash/Toza-gilam-app/GITREF"
+BASE="https://raw.githubusercontent.com/alisherjon199579-hash/Toza-gilam-app/7a86e0fbaf9a631409ec1d6030460325d82875da"
 ENVFILE="/etc/mediabot/mediabot.env"
 APPDIR="/opt/mediabot"
 
