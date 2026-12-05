@@ -52,9 +52,9 @@
   .btn.secondary{background:#fff;color:var(--teal);border:1.5px solid var(--teal);}
   .btn:active{opacity:.85;}
   label{font-size:12px;color:var(--muted);display:block;margin:10px 0 4px;}
-  input, select{width:100%;padding:10px 11px;border:1.5px solid var(--border);border-radius:9px;font-size:14px;
+  input{width:100%;padding:10px 11px;border:1.5px solid var(--border);border-radius:9px;font-size:14px;
         background:#fff;color:var(--text);}
-  input:focus, select:focus{outline:none;border-color:var(--teal);}
+  input:focus{outline:none;border-color:var(--teal);}
   .hidden{display:none !important;}
   .meal{background:var(--card);border-radius:12px;padding:12px 14px;margin-bottom:8px;
         display:flex;justify-content:space-between;align-items:center;box-shadow:0 1px 3px rgba(0,0,0,.05);}
@@ -69,23 +69,17 @@
   .week-table th, .week-table td{border-bottom:1px solid var(--border);padding:6px 4px;text-align:left;vertical-align:top;}
   .week-table th{color:var(--muted);font-weight:600;}
 
-  .pantry-item{display:flex;justify-content:space-between;align-items:flex-start;padding:9px 0;gap:8px;}
+  .pantry-item{display:flex;justify-content:space-between;align-items:center;padding:8px 0;gap:8px;}
   .pantry-item + .pantry-item{border-top:1px solid var(--border);}
-  .pantry-item .pinfo{flex:1;min-width:0;}
-  .pantry-item .pname{font-size:14px;font-weight:600;display:block;}
-  .pantry-item.out .pname{color:var(--muted);}
-  .pantry-item .pstat{font-size:12px;margin-top:3px;}
-  .pstat.ok{color:#15803d;}
-  .pstat.bad{color:#b91c1c;font-weight:700;}
-  .pstat.muted2{color:var(--muted);}
-  .pactions{display:flex;align-items:center;gap:2px;flex:0 0 auto;}
-  .stockbtn{border:none;border-radius:999px;padding:7px 12px;font-size:12.5px;font-weight:700;cursor:pointer;
-            white-space:nowrap;background:#eef2f1;color:var(--text);}
-  .stockbtn.zero{background:#fef2f2;color:#b91c1c;}
-  .pdel{background:none;border:none;color:#9ca3af;font-size:16px;cursor:pointer;padding:2px 4px;margin-left:2px;}
+  .pantry-item .pname{font-size:14px;flex:1;}
+  .pantry-item.out .pname{color:var(--muted);text-decoration:line-through;}
+  .pill{border:none;border-radius:999px;padding:6px 14px;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;}
+  .pill-on{background:#ecfdf5;color:#15803d;}
+  .pill-off{background:#fef2f2;color:#b91c1c;}
+  .pdel{background:none;border:none;color:#9ca3af;font-size:16px;cursor:pointer;padding:2px 4px;margin-left:4px;}
   .out-alert{border:1.5px solid #fecaca;background:#fff1f2;color:#b91c1c;}
   .out-alert .t{font-weight:700;margin-bottom:6px;}
-  .out-alert .row2{display:flex;justify-content:space-between;font-size:13.5px;padding:3px 0;}
+  .out-alert .row2{font-size:13.5px;padding:2px 0;}
   .toast-box{position:fixed;left:0;right:0;bottom:18px;display:flex;flex-direction:column;align-items:center;gap:8px;
              pointer-events:none;z-index:50;}
   .toast-item{background:#1f2937;color:#fff;font-size:13px;padding:10px 16px;border-radius:10px;
@@ -94,7 +88,6 @@
   .cat-title .t{font-weight:700;font-size:15px;}
   .cat-title button{background:none;border:none;color:#9ca3af;font-size:15px;cursor:pointer;}
   .muted{color:var(--muted);font-size:13px;}
-  .inlineform{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);}
 </style>
 <main>
 
@@ -129,7 +122,7 @@
   </div>
 
   <div id="omborSection" class="hidden">
-    <div class="note">Har mahsulotning ombordagi miqdorini kiriting. Dastur o'zi haftalik taom rejasiga qarab qancha kerakligini hisoblab, yetishmasa "Bozor ro'yxati"da ko'rsatadi. Haqiqiy telefon bildirishnomasi faqat Android ilova (APK) qurilgandan keyin ishlaydi.</div>
+    <div class="note">Har mahsulot yonida "Bor" / "Yo'q" belgisi bor. Mahsulot tugaganda ustiga bosib "Yo'q" qiling — ro'yxat yuqorisida "Bozor ro'yxati"da, haftalik rejaga qarab qancha kerakligi bilan chiqadi. Haqiqiy telefon bildirishnomasi faqat Android ilova (APK) qurilgandan keyin ishlaydi.</div>
     <div id="shopCard"></div>
     <div id="omborCats"></div>
     <div class="card">
@@ -150,7 +143,6 @@
   var K_OMBOR = "taomrejasi_ombor_v1";
   var DAYS = ["Dushanba","Seshanba","Chorshanba","Payshanba","Juma","Shanba","Yakshanba"];
   var DAYS_SHORT = ["Dush","Sesh","Chor","Pay","Jum","Shan","Yak"];
-  var UNITS = ["kg","g","litr","ml","dona","banka","bosh","pachka","quti","bog'"];
 
   var plan = {}; // { "Dushanba": [{id,time,name}], ... }
   var activeDay = DAYS[0];
@@ -195,8 +187,9 @@
     ]
   };
 
-  // Har bir taom uchun, 3-4 kishilik oilaga, bir martalik tayyorlashda ketadigan mahsulot miqdori
-  // (Ombor bo'limidagi mahsulot nomi va birligiga mos holda).
+  // Har bir taom uchun, 3-4 kishilik oilaga, bir martalik tayyorlashda ketadigan mahsulot miqdori.
+  // Mahsulot Omborda "Yo'q" deb belgilanganda, shu ro'yxat asosida haftaga qancha kerakligi
+  // avtomatik hisoblab, "Bozor ro'yxati"da ko'rsatiladi.
   var RECIPE_INGREDIENTS = {
     "Choy, non, tuxum qovurdoq": [["Tuxum",4],["Non",4],["Qora choy",8],["Shakar",0.03],["Paxta yoki kungaboqar yog'i",0.03]],
     "Tuxum qovurdoq, choy, non": [["Tuxum",4],["Non",4],["Qora choy",8],["Shakar",0.03],["Paxta yoki kungaboqar yog'i",0.03]],
@@ -220,80 +213,79 @@
 
   var OMBOR_DEFAULT = [
     {name:"Non va un mahsulotlari", items:[
-      {name:"Non", unit:"dona", stock:18},
-      {name:"Un", unit:"kg", stock:3},
-      {name:"Makaron", unit:"kg", stock:1},
-      {name:"Lag'mon xamiri", unit:"kg", stock:1},
-      {name:"Patir", unit:"dona", stock:2}
+      {name:"Non", unit:"dona"},
+      {name:"Un", unit:"kg"},
+      {name:"Makaron", unit:"kg"},
+      {name:"Lag'mon xamiri", unit:"kg"},
+      {name:"Patir", unit:"dona"}
     ]},
     {name:"Choy va shirinliklar", items:[
-      {name:"Qora choy", unit:"g", stock:200},
-      {name:"Ko'k choy", unit:"g", stock:100},
-      {name:"Shakar", unit:"kg", stock:2},
-      {name:"Novvot", unit:"g", stock:500},
-      {name:"Asal", unit:"g", stock:300},
-      {name:"Murabbo", unit:"banka", stock:1},
-      {name:"Pechenye", unit:"kg", stock:1}
+      {name:"Qora choy", unit:"g"},
+      {name:"Ko'k choy", unit:"g"},
+      {name:"Shakar", unit:"kg"},
+      {name:"Novvot", unit:"g"},
+      {name:"Asal", unit:"g"},
+      {name:"Murabbo", unit:"banka"},
+      {name:"Pechenye", unit:"kg"}
     ]},
     {name:"Ziravorlar va qo'shimchalar", items:[
-      {name:"Tuz", unit:"kg", stock:1},
-      {name:"Zira", unit:"g", stock:100},
-      {name:"Qora murch", unit:"g", stock:50},
-      {name:"Qizil qalampir", unit:"g", stock:50},
-      {name:"Paprika", unit:"g", stock:50},
-      {name:"Zarchava", unit:"g", stock:50},
-      {name:"Kashnich urug'i", unit:"g", stock:50},
-      {name:"Osh uchun ziravor", unit:"quti", stock:1},
-      {name:"Lavr yaprog'i", unit:"pachka", stock:1},
-      {name:"Sarimsoq", unit:"bosh", stock:3},
-      {name:"Kunjut", unit:"g", stock:100}
+      {name:"Tuz", unit:"kg"},
+      {name:"Zira", unit:"g"},
+      {name:"Qora murch", unit:"g"},
+      {name:"Qizil qalampir", unit:"g"},
+      {name:"Paprika", unit:"g"},
+      {name:"Zarchava", unit:"g"},
+      {name:"Kashnich urug'i", unit:"g"},
+      {name:"Osh uchun ziravor", unit:"quti"},
+      {name:"Lavr yaprog'i", unit:"pachka"},
+      {name:"Sarimsoq", unit:"bosh"},
+      {name:"Kunjut", unit:"g"}
     ]},
     {name:"Yog' va souslar", items:[
-      {name:"Paxta yoki kungaboqar yog'i", unit:"litr", stock:3},
-      {name:"Tomat pastasi", unit:"banka", stock:1},
-      {name:"Mayonez", unit:"g", stock:500},
-      {name:"Ketchup", unit:"dona", stock:1},
-      {name:"Sirka", unit:"dona", stock:1}
+      {name:"Paxta yoki kungaboqar yog'i", unit:"litr"},
+      {name:"Tomat pastasi", unit:"banka"},
+      {name:"Mayonez", unit:"g"},
+      {name:"Ketchup", unit:"dona"},
+      {name:"Sirka", unit:"dona"}
     ]},
     {name:"Go'sht va sut mahsulotlari", items:[
-      {name:"Mol go'shti", unit:"kg", stock:3},
-      {name:"Tovuq", unit:"kg", stock:2},
-      {name:"Tuxum", unit:"dona", stock:30},
-      {name:"Sut", unit:"litr", stock:3},
-      {name:"Qatiq", unit:"litr", stock:2},
-      {name:"Suzma va qaymoq", unit:"kg", stock:1},
-      {name:"Pishloq", unit:"g", stock:300}
+      {name:"Mol go'shti", unit:"kg"},
+      {name:"Tovuq", unit:"kg"},
+      {name:"Tuxum", unit:"dona"},
+      {name:"Sut", unit:"litr"},
+      {name:"Qatiq", unit:"litr"},
+      {name:"Suzma va qaymoq", unit:"kg"},
+      {name:"Pishloq", unit:"g"}
     ]},
     {name:"Sabzavot va mevalar", items:[
-      {name:"Kartoshka", unit:"kg", stock:5},
-      {name:"Sabzi", unit:"kg", stock:3},
-      {name:"Piyoz", unit:"kg", stock:3},
-      {name:"Pomidor", unit:"kg", stock:2},
-      {name:"Bodring", unit:"kg", stock:1.5},
-      {name:"Bolg'or qalampiri", unit:"kg", stock:1},
-      {name:"Ko'kat", unit:"bog'", stock:5},
-      {name:"Limon", unit:"dona", stock:4},
-      {name:"Olma va boshqa mevalar", unit:"kg", stock:3}
+      {name:"Kartoshka", unit:"kg"},
+      {name:"Sabzi", unit:"kg"},
+      {name:"Piyoz", unit:"kg"},
+      {name:"Pomidor", unit:"kg"},
+      {name:"Bodring", unit:"kg"},
+      {name:"Bolg'or qalampiri", unit:"kg"},
+      {name:"Ko'kat", unit:"bog'"},
+      {name:"Limon", unit:"dona"},
+      {name:"Olma va boshqa mevalar", unit:"kg"}
     ]},
     {name:"Dukkakli va boshqa mahsulotlar", items:[
-      {name:"Guruch", unit:"kg", stock:2},
-      {name:"Mosh", unit:"g", stock:500},
-      {name:"No'xat", unit:"g", stock:500},
-      {name:"Loviya", unit:"g", stock:500},
-      {name:"Yorma", unit:"g", stock:500},
-      {name:"Sariyog'", unit:"g", stock:500}
+      {name:"Guruch", unit:"kg"},
+      {name:"Mosh", unit:"g"},
+      {name:"No'xat", unit:"g"},
+      {name:"Loviya", unit:"g"},
+      {name:"Yorma", unit:"g"},
+      {name:"Sariyog'", unit:"g"}
     ]}
   ];
 
-  // Nom bo'yicha standart birlik/miqdorni topish uchun (eski ma'lumotni ko'chirishda kerak)
-  var DEFAULT_LOOKUP = {};
+  // Nom bo'yicha o'lchov birligini topish uchun (bozor ro'yxatida miqdorni ko'rsatish uchun)
+  var UNIT_LOOKUP = {};
   OMBOR_DEFAULT.forEach(function(cat){
-    cat.items.forEach(function(it){ DEFAULT_LOOKUP[it.name] = { unit: it.unit, stock: it.stock }; });
+    cat.items.forEach(function(it){ UNIT_LOOKUP[it.name] = it.unit; });
   });
 
   var ombor = [];
   var omborOpenCat = null;
-  var omborEditItem = null; // {catId, itemId}
 
   function uid(){ return Date.now() + Math.random().toString(36).slice(2,7); }
   function fmt(n){
@@ -332,32 +324,33 @@
     if(ombRaw === null){
       ombor = OMBOR_DEFAULT.map(function(cat){
         return { id: uid(), name: cat.name, items: cat.items.map(function(it){
-          return { id: uid(), name: it.name, unit: it.unit, stock: it.stock };
+          return { id: uid(), name: it.name, bor: true };
         }) };
       });
       saveOmbor();
     } else {
       try{ ombor = JSON.parse(ombRaw) || []; }catch(e){ ombor = []; }
-      // bir martalik ko'chirish: eski "bor"(true/false) holatidan miqdor (stock+unit) tizimiga
-      if(!localStorage.getItem("taomrejasi_ombor_qty_migration_v1")){
+      // bir martalik qaytarish: miqdor (stock/unit) tizimidan yana oddiy bor/yo'q holatiga
+      if(!localStorage.getItem("taomrejasi_ombor_revert_v1")){
         ombor.forEach(function(cat){
           (cat.items || []).forEach(function(it){
-            if(it.stock === undefined || it.unit === undefined){
-              var def = DEFAULT_LOOKUP[it.name];
-              if(def){
-                it.unit = def.unit;
-                it.stock = (it.bor === false) ? 0 : def.stock;
-              } else {
-                it.unit = "dona";
-                it.stock = (it.bor === false) ? 0 : 1;
-              }
-              delete it.bor;
+            if(it.stock !== undefined){
+              it.bor = it.stock > 0;
+              delete it.stock;
+              delete it.unit;
+            } else if(it.bor === undefined){
+              it.bor = true;
             }
           });
         });
-        try{ localStorage.setItem("taomrejasi_ombor_qty_migration_v1", "1"); }catch(e){}
+        try{ localStorage.setItem("taomrejasi_ombor_revert_v1", "1"); }catch(e){}
         saveOmbor();
       }
+      ombor.forEach(function(cat){
+        (cat.items || []).forEach(function(it){
+          if(it.bor === undefined) it.bor = true;
+        });
+      });
     }
   }
   function saveSafe(){
@@ -400,18 +393,20 @@
     return needs;
   }
 
+  // "Yo'q" deb belgilangan har mahsulot uchun bozor ro'yxati qatorini tuzadi:
+  // agar u haftalik retseptlarda ishlatilsa — necha kg/dona kerakligi bilan,
+  // aks holda — oddiy "tugagan" deb.
   function buildShoppingList(){
     var needs = computeWeeklyNeeds();
     var list = [];
     ombor.forEach(function(cat){
       cat.items.forEach(function(it){
+        if(it.bor) return;
         var need = needs[it.name];
         if(need !== undefined){
-          var short = need - it.stock;
-          if(short > 0.0001){
-            list.push(it.name + ": " + fmt(short) + " " + it.unit + " kerak");
-          }
-        } else if(it.stock <= 0){
+          var unit = it.unit || UNIT_LOOKUP[it.name] || "";
+          list.push(it.name + ": " + fmt(need) + (unit ? " " + unit : "") + " kerak");
+        } else {
           list.push(it.name + " (tugagan)");
         }
       });
@@ -471,20 +466,15 @@
   }
 
   function renderOmbor(){
-    var needs = computeWeeklyNeeds();
     var shopping = buildShoppingList();
-
+    shopCardEl.innerHTML = "";
     if(shopping.length > 0){
-      shopCardEl.innerHTML = "";
       var alertCard = el("div","card out-alert");
-      var head = el("div","t","🛒 Bozor ro'yxati (" + shopping.length + ")");
-      alertCard.appendChild(head);
+      alertCard.appendChild(el("div","t","🛒 Bozor ro'yxati (" + shopping.length + ")"));
       shopping.forEach(function(t){
         alertCard.appendChild(el("div","row2", escapeHtml(t)));
       });
       shopCardEl.appendChild(alertCard);
-    } else {
-      shopCardEl.innerHTML = "";
     }
 
     omborCatsEl.innerHTML = "";
@@ -502,95 +492,48 @@
 
       var list = el("div","");
       cat.items.forEach(function(it){
-        var need = needs[it.name];
-        var row = el("div","pantry-item" + (it.stock <= 0 ? " out" : ""));
-        var info = el("div","pinfo");
-        info.appendChild(el("span","pname", escapeHtml(it.name)));
-        var statusText = "", statusCls = "muted2";
-        if(need !== undefined){
-          var left = it.stock - need;
-          if(left < -0.0001){
-            statusText = "Kerak (hafta): " + fmt(need) + " " + it.unit + " · Yetmaydi: " + fmt(-left) + " " + it.unit;
-            statusCls = "bad";
-          } else {
-            statusText = "Kerak (hafta): " + fmt(need) + " " + it.unit + " · Yetarli (ortadi: " + fmt(left) + ")";
-            statusCls = "ok";
-          }
-        } else if(it.stock <= 0){
-          statusText = "Tugagan";
-          statusCls = "bad";
-        }
-        if(statusText) info.appendChild(el("div","pstat " + statusCls, statusText));
-        row.appendChild(info);
+        var row = el("div","pantry-item" + (it.bor ? "" : " out"));
+        var nameEl = el("span","pname", escapeHtml(it.name));
+        row.appendChild(nameEl);
 
-        var actions = el("div","pactions");
-        var stockBtn = el("button","stockbtn" + (it.stock <= 0 ? " zero" : ""), "✎ " + fmt(it.stock) + " " + it.unit);
-        stockBtn.addEventListener("click", function(){
-          omborEditItem = (omborEditItem && omborEditItem.itemId === it.id) ? null : { catId: cat.id, itemId: it.id };
+        var toggle = el("button","pill " + (it.bor ? "pill-on" : "pill-off"), it.bor ? "Bor" : "Yo'q");
+        toggle.addEventListener("click", function(){
+          it.bor = !it.bor;
+          saveOmbor();
+          if(!it.bor){
+            showToast(cat.name + ": \"" + it.name + "\" tugadi — qolmadi!");
+          }
           renderOmbor();
         });
-        actions.appendChild(stockBtn);
+        row.appendChild(toggle);
 
         var delBtn = document.createElement("button"); delBtn.className = "pdel"; delBtn.textContent = "✕";
         delBtn.addEventListener("click", function(){
           cat.items = cat.items.filter(function(x){ return x.id !== it.id; });
           saveOmbor(); renderOmbor();
         });
-        actions.appendChild(delBtn);
-        row.appendChild(actions);
+        row.appendChild(delBtn);
         list.appendChild(row);
-
-        if(omborEditItem && omborEditItem.itemId === it.id){
-          var editRow = el("div","inlineform");
-          editRow.innerHTML = '<label>' + escapeHtml(it.name) + ' — necha ' + escapeHtml(it.unit) + ' bor?</label>' +
-            '<input type="number" step="0.01" min="0" id="stockInp_' + it.id + '" value="' + it.stock + '">';
-          var row2 = el("div","row"); row2.style.marginTop = "10px";
-          var cancelBtn = el("button","btn secondary","Bekor qilish");
-          var saveBtn = el("button","btn","Saqlash");
-          cancelBtn.addEventListener("click", function(){ omborEditItem = null; renderOmbor(); });
-          saveBtn.addEventListener("click", function(){
-            var inp = document.getElementById("stockInp_" + it.id);
-            var v = parseFloat(inp.value);
-            if(isNaN(v) || v < 0) v = 0;
-            var wasOut = it.stock <= 0;
-            it.stock = v;
-            saveOmbor();
-            if(wasOut && v > 0){ showToast(it.name + " ombordagi miqdori yangilandi."); }
-            if(!wasOut && v <= 0){ showToast(cat.name + ": \"" + it.name + "\" tugadi — qolmadi!"); }
-            omborEditItem = null;
-            renderOmbor();
-          });
-          row2.appendChild(cancelBtn); row2.appendChild(saveBtn);
-          editRow.appendChild(row2);
-          list.appendChild(editRow);
-        }
       });
       if(cat.items.length === 0) list.appendChild(el("div","muted","Hali mahsulot yo'q."));
       card.appendChild(list);
 
       var isOpen = omborOpenCat === cat.id;
       if(isOpen){
-        var form = el("div","inlineform");
-        var unitOptions = UNITS.map(function(u){ return '<option value="' + u + '">' + u + '</option>'; }).join("");
+        var form = el("div","");
+        form.style.marginTop = "10px";
         form.innerHTML =
           '<label>Mahsulot nomi</label><input type="text" id="pf_name">' +
-          '<label>O\'lchov birligi</label><select id="pf_unit">' + unitOptions + '</select>' +
-          '<label>Hozir necha bor?</label><input type="number" step="0.01" min="0" id="pf_stock" value="0">';
+          '<div class="row" style="margin-top:10px;"><button class="btn secondary" id="pf_cancel">Bekor qilish</button><button class="btn" id="pf_save">Saqlash</button></div>';
         card.appendChild(form);
-        var rowBtns = el("div","row"); rowBtns.style.marginTop = "10px";
-        var cancelAdd = el("button","btn secondary","Bekor qilish");
-        var saveAdd = el("button","btn","Saqlash");
-        rowBtns.appendChild(cancelAdd); rowBtns.appendChild(saveAdd);
-        form.appendChild(rowBtns);
         var nameInp = form.querySelector("#pf_name");
-        cancelAdd.addEventListener("click", function(){ omborOpenCat = null; renderOmbor(); });
-        saveAdd.addEventListener("click", function(){
+        form.querySelector("#pf_cancel").addEventListener("click", function(){
+          omborOpenCat = null; renderOmbor();
+        });
+        form.querySelector("#pf_save").addEventListener("click", function(){
           var nm = nameInp.value.trim();
           if(!nm){ nameInp.focus(); return; }
-          var unit = form.querySelector("#pf_unit").value;
-          var stock = parseFloat(form.querySelector("#pf_stock").value);
-          if(isNaN(stock) || stock < 0) stock = 0;
-          cat.items.push({ id: uid(), name: nm, unit: unit, stock: stock });
+          cat.items.push({ id: uid(), name: nm, bor: true });
           saveOmbor();
           omborOpenCat = null;
           renderOmbor();
