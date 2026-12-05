@@ -1,0 +1,1050 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Uy kassasi</title>
+<style>
+  :root{
+    --teal:#0f766e; --bg:#f4f7f6; --card:#ffffff;
+    --text:#1f2937; --muted:#6b7280; --border:#e5e7eb;
+    --green:#15803d; --red:#b91c1c; --amber:#b45309;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+  header{background:var(--teal);color:#fff;padding:16px 16px;position:relative;}
+  header .toprow{display:flex;align-items:center;justify-content:space-between;}
+  header h1{margin:0;font-size:18px;font-weight:600;display:flex;align-items:center;gap:8px;}
+  header .back{background:rgba(255,255,255,.18);border:none;color:#fff;border-radius:8px;
+               width:32px;height:32px;font-size:18px;cursor:pointer;}
+  header .gear{background:rgba(255,255,255,.18);border:none;color:#fff;border-radius:8px;
+               width:32px;height:32px;font-size:16px;cursor:pointer;}
+  header .bal-label{font-size:12px;opacity:.85;margin-top:10px;}
+  header .bal-grid{display:flex;gap:18px;margin-top:2px;flex-wrap:wrap;}
+  header .bal{font-size:22px;font-weight:700;}
+  header .bal small{font-size:11px;font-weight:500;opacity:.8;display:block;margin-bottom:1px;}
+</style>
+<header>
+  <div class="toprow">
+    <h1 id="screenTitle"><button class="back hidden" id="backBtn">‹</button><span id="screenTitleText">Uy kassasi</span></h1>
+    <button class="gear" id="gearBtn">⚙</button>
+  </div>
+  <div id="headerBalanceWrap">
+    <div class="bal-label">Joriy qoldiq</div>
+    <div class="bal-grid">
+      <div class="bal"><small>So'm</small><span id="headerBalanceUZS">0</span></div>
+      <div class="bal"><small>USD</small><span id="headerBalanceUSD">0</span></div>
+    </div>
+  </div>
+</header>
+
+<style>
+  main{max-width:480px;margin:0 auto;padding:16px 14px 32px;}
+  .card{background:var(--card);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.06);}
+  .row{display:flex;gap:10px;}
+  .row > *{flex:1;}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--teal);color:#fff;
+       border:none;border-radius:10px;padding:11px 14px;font-size:14px;font-weight:600;cursor:pointer;}
+  .btn.secondary{background:#fff;color:var(--teal);border:1.5px solid var(--teal);}
+  .btn.small{padding:6px 10px;font-size:12px;border-radius:8px;}
+  .btn:active{opacity:.85;}
+  label{font-size:12px;color:var(--muted);display:block;margin:10px 0 4px;}
+  input,select{width:100%;padding:10px 11px;border:1.5px solid var(--border);border-radius:9px;font-size:14px;
+               background:#fff;color:var(--text);}
+  input:focus,select:focus{outline:none;border-color:var(--teal);}
+  .hidden{display:none !important;}
+  .seg{display:flex;background:#eef2f1;border-radius:9px;padding:3px;gap:3px;}
+  .seg button{flex:1;border:none;background:transparent;border-radius:7px;padding:8px 0;font-size:13px;
+              font-weight:600;color:var(--muted);cursor:pointer;}
+  .seg button.active{background:var(--teal);color:#fff;}
+  .kpi-row{display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:14px;}
+  .kpi-row + .kpi-row{border-top:1px solid var(--border);}
+  .muted{color:var(--muted);font-size:13px;}
+  .empty-msg{text-align:center;color:var(--muted);font-size:13px;padding:30px 0;}
+
+  /* ---- home grid ---- */
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .gcard{background:var(--card);border-radius:14px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);cursor:pointer;}
+  .gcard .icon{font-size:24px;margin-bottom:6px;}
+  .gcard .title{font-weight:700;font-size:15px;margin-bottom:4px;}
+  .gcard .desc{font-size:12px;color:var(--muted);line-height:1.35;}
+
+  /* ---- list rows (entries, debts, bills) ---- */
+  .entry{background:var(--card);border-radius:12px;padding:12px 14px;margin-bottom:8px;
+         display:flex;justify-content:space-between;align-items:center;box-shadow:0 1px 3px rgba(0,0,0,.05);}
+  .entry .left{min-width:0;}
+  .entry .date{font-size:11px;color:var(--muted);}
+  .entry .desc{font-size:14px;font-weight:600;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .entry .cat{font-size:11px;color:var(--teal);margin-top:2px;}
+  .entry .amt{font-weight:700;white-space:nowrap;margin-left:10px;}
+  .entry .amt.pos{color:var(--green);}
+  .entry .amt.neg{color:var(--red);}
+  .entry .del{background:none;border:none;color:#9ca3af;font-size:18px;padding:0 0 0 10px;cursor:pointer;}
+  .entry.paid{opacity:.55;}
+
+  .cat-row{margin-bottom:10px;}
+  .cat-row .top{display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;}
+  .cat-row .bar-bg{background:#eef2f1;border-radius:5px;height:7px;overflow:hidden;}
+  .cat-row .bar{background:var(--teal);height:100%;border-radius:5px;}
+
+  .goal-progress-bg{background:#eef2f1;border-radius:6px;height:10px;overflow:hidden;margin:8px 0 4px;}
+  .goal-progress{background:var(--green);height:100%;border-radius:6px;}
+
+  .pill{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:3px 9px;}
+  .pill.given{background:#ecfdf5;color:var(--green);}
+  .pill.taken{background:#fef2f2;color:var(--red);}
+
+  .week-table{width:100%;border-collapse:collapse;font-size:12.5px;}
+  .week-table th, .week-table td{border-bottom:1px solid var(--border);padding:6px 4px;text-align:left;vertical-align:top;}
+  .week-table th{color:var(--muted);font-weight:600;}
+
+  /* ---- lock screen ---- */
+  .lock-overlay{position:fixed;inset:0;background:var(--bg);z-index:999;display:flex;flex-direction:column;overflow:auto;}
+  .lock-overlay.hidden{display:none;}
+  .lock-head{background:var(--teal);color:#fff;padding:26px 16px 20px;text-align:center;}
+  .lock-head .big{font-size:20px;font-weight:700;}
+  .lock-head .sub{font-size:13px;opacity:.9;margin-top:6px;}
+  .lock-body{max-width:420px;margin:0 auto;padding:18px 16px;width:100%;}
+  .user-list{display:flex;flex-direction:column;gap:10px;}
+  .user-item{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:12px;padding:12px 14px;
+             box-shadow:0 1px 3px rgba(0,0,0,.06);cursor:pointer;}
+  .user-item .avatar{width:38px;height:38px;border-radius:50%;background:var(--teal);color:#fff;font-weight:700;
+             display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;}
+  .user-item .uname{font-weight:600;font-size:15px;}
+  .pin-error{color:var(--red);font-size:13px;margin-top:8px;}
+  .user-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0;gap:8px;}
+  .user-row + .user-row{border-top:1px solid var(--border);}
+</style>
+<main id="main"></main>
+<div class="lock-overlay" id="lockOverlay">
+  <div class="lock-head">
+    <div class="big">Uy kassasi</div>
+    <div class="sub" id="lockSub">Yuklanmoqda…</div>
+  </div>
+  <div class="lock-body" id="lockBody"></div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ============================================================ DATA
+  var INCOME_CATEGORIES = ["Oylik/Ish haqi","Qo'shimcha daromad","Boshqa"];
+  var EXPENSE_CATEGORIES = ["Oziq-ovqat","Kommunal","Transport","Kiyim-kechak","Ta'lim","Sog'liqni saqlash","Ko'ngilochar","Boshqa"];
+  var OYLAR = ["Yanvar","Fevral","Mart","Aprel","May","Iyun","Iyul","Avgust","Sentabr","Oktabr","Noyabr","Dekabr"];
+  var OYLAR_QISQA = ["Yan","Fev","Mar","Apr","May","Iyun","Iyul","Avg","Sen","Okt","Noy","Dek"];
+
+  var K_ENTRIES = "uykassa_entries_v2";
+  var K_INITIAL = "uykassa_initial_v2";
+  var K_SAVINGS = "uykassa_savings_v1";
+  var K_DEBTS = "uykassa_debts_v1";
+  var K_BILLS = "uykassa_bills_v1";
+  var K_USERS = "uykassa_users_v1";
+  var K_SPENDERS = "uykassa_spenders_v1";
+  var S_SESSION = "uykassa_session_user";
+
+  var entries = [], initialBalance = {UZS:0, USD:0}, savings = [], debts = [], bills = [], users = [], spenders = [];
+
+  function loadAll(){
+    try{ entries = JSON.parse(localStorage.getItem(K_ENTRIES) || "[]"); }catch(e){ entries = []; }
+    entries.forEach(function(e){ if(!e.currency) e.currency = "UZS"; });
+    try{ initialBalance = JSON.parse(localStorage.getItem(K_INITIAL) || "null") || {UZS:0,USD:0}; }catch(e){ initialBalance = {UZS:0,USD:0}; }
+    try{ savings = JSON.parse(localStorage.getItem(K_SAVINGS) || "[]"); }catch(e){ savings = []; }
+    try{ debts = JSON.parse(localStorage.getItem(K_DEBTS) || "[]"); }catch(e){ debts = []; }
+    try{ bills = JSON.parse(localStorage.getItem(K_BILLS) || "[]"); }catch(e){ bills = []; }
+    try{ users = JSON.parse(localStorage.getItem(K_USERS) || "[]"); }catch(e){ users = []; }
+    var spRaw = localStorage.getItem(K_SPENDERS);
+    if(spRaw === null){
+      spenders = ["Dadam","Xotinim","O'zim"];
+      saveSpenders();
+    } else {
+      try{ spenders = JSON.parse(spRaw) || []; }catch(e){ spenders = []; }
+    }
+  }
+  function saveEntries(){ try{ localStorage.setItem(K_ENTRIES, JSON.stringify(entries)); }catch(e){} }
+  function saveInitial(){ try{ localStorage.setItem(K_INITIAL, JSON.stringify(initialBalance)); }catch(e){} }
+  function saveSavings(){ try{ localStorage.setItem(K_SAVINGS, JSON.stringify(savings)); }catch(e){} }
+  function saveDebts(){ try{ localStorage.setItem(K_DEBTS, JSON.stringify(debts)); }catch(e){} }
+  function saveBills(){ try{ localStorage.setItem(K_BILLS, JSON.stringify(bills)); }catch(e){} }
+  function saveUsers(){ try{ localStorage.setItem(K_USERS, JSON.stringify(users)); }catch(e){} }
+  function saveSpenders(){ try{ localStorage.setItem(K_SPENDERS, JSON.stringify(spenders)); }catch(e){} }
+  function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+
+  // ============================================================ HELPERS
+  function fmt(n, cur){
+    n = n || 0;
+    if(cur === "USD") return n.toLocaleString("en-US", {minimumFractionDigits:0, maximumFractionDigits:2});
+    return Math.round(n).toLocaleString("ru-RU");
+  }
+  function curLabel(cur){ return cur === "USD" ? "USD" : "so'm"; }
+  function todayStr(){
+    var d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+  }
+  function monthKey(d){ return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0"); }
+  function monthRange(d){
+    var y = d.getFullYear(), m = d.getMonth();
+    var start = y + "-" + String(m+1).padStart(2,"0") + "-01";
+    var lastDay = new Date(y, m+1, 0).getDate();
+    var end = y + "-" + String(m+1).padStart(2,"0") + "-" + String(lastDay).padStart(2,"0");
+    return [start, end];
+  }
+  function totalBalance(cur){
+    var t = initialBalance[cur] || 0;
+    entries.forEach(function(e){ if(e.currency === cur) t += (e.income||0) - (e.expense||0); });
+    return t;
+  }
+  function escapeHtml(s){
+    return String(s==null?"":s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function el(tag, cls, html){
+    var e = document.createElement(tag);
+    if(cls) e.className = cls;
+    if(html !== undefined) e.innerHTML = html;
+    return e;
+  }
+
+  // ============================================================ ROUTER
+  var screen = "home";
+  var screenParam = null;
+  var reportDate = new Date();
+  var reportCurrency = "UZS";
+  var reportSub = "oylik";
+  var dailyDate = todayStr();
+  var yearDate = new Date();
+  var billsMonth = new Date();
+
+  var mainEl = document.getElementById("main");
+  var backBtn = document.getElementById("backBtn");
+  var gearBtn = document.getElementById("gearBtn");
+  var screenTitleText = document.getElementById("screenTitleText");
+  var headerBalanceWrap = document.getElementById("headerBalanceWrap");
+
+  // ============================================================ LOCK / USERS
+  var lockOverlay = document.getElementById("lockOverlay");
+  var lockBody = document.getElementById("lockBody");
+  var lockSub = document.getElementById("lockSub");
+  var loggedInUserId = null;
+  var lockSelectedId = null;
+
+  function showLock(){ lockOverlay.classList.remove("hidden"); renderLock(); }
+  function hideLock(){ lockOverlay.classList.add("hidden"); }
+
+  function renderLock(){
+    lockBody.innerHTML = "";
+    if(users.length === 0){ renderLockSetup(); return; }
+    if(!lockSelectedId){ renderLockUserList(); return; }
+    renderLockPin();
+  }
+
+  function renderLockSetup(){
+    lockSub.textContent = "Birinchi foydalanuvchini yarating";
+    var card = el("div","card");
+    card.innerHTML =
+      '<label>Ismingiz</label><input type="text" id="lk_name" placeholder="masalan: Jonibek">' +
+      '<label>PIN kod (4-6 raqam)</label><input type="password" inputmode="numeric" maxlength="6" id="lk_pin1">' +
+      '<label>PIN kodni takrorlang</label><input type="password" inputmode="numeric" maxlength="6" id="lk_pin2">' +
+      '<div class="pin-error hidden" id="lk_err"></div>' +
+      '<div class="row" style="margin-top:14px;"><button class="btn" id="lk_create">Yaratish</button></div>';
+    lockBody.appendChild(card);
+    document.getElementById("lk_create").addEventListener("click", function(){
+      var name = document.getElementById("lk_name").value.trim();
+      var p1 = document.getElementById("lk_pin1").value.trim();
+      var p2 = document.getElementById("lk_pin2").value.trim();
+      var err = document.getElementById("lk_err");
+      if(!name){ err.textContent = "Ismingizni kiriting."; err.classList.remove("hidden"); return; }
+      if(p1.length < 4 || !/^\d+$/.test(p1)){ err.textContent = "PIN kamida 4 ta raqam bo'lsin."; err.classList.remove("hidden"); return; }
+      if(p1 !== p2){ err.textContent = "PIN kodlar mos emas."; err.classList.remove("hidden"); return; }
+      var u = {id: uid(), name: name, pin: p1};
+      users.push(u); saveUsers();
+      loggedInUserId = u.id;
+      try{ sessionStorage.setItem(S_SESSION, u.id); }catch(e){}
+      screen = "home"; hideLock(); render();
+    });
+  }
+
+  function renderLockUserList(){
+    lockSub.textContent = "Kirish uchun ismingizni tanlang";
+    var list = el("div","user-list");
+    users.forEach(function(u){
+      var item = el("div","user-item",
+        '<div class="avatar">'+escapeHtml(u.name.charAt(0).toUpperCase())+'</div><div class="uname">'+escapeHtml(u.name)+'</div>');
+      item.addEventListener("click", function(){ lockSelectedId = u.id; renderLock(); });
+      list.appendChild(item);
+    });
+    lockBody.appendChild(list);
+  }
+
+  function renderLockPin(){
+    var u = users.filter(function(x){ return x.id === lockSelectedId; })[0];
+    if(!u){ lockSelectedId = null; renderLock(); return; }
+    lockSub.textContent = u.name + ", PIN kodni kiriting";
+    var card = el("div","card");
+    card.innerHTML =
+      '<label>PIN kod</label><input type="password" inputmode="numeric" maxlength="6" id="lk_pin_try">' +
+      '<div class="pin-error hidden" id="lk_try_err"></div>' +
+      '<div class="row" style="margin-top:14px;"><button class="btn secondary" id="lk_back">Orqaga</button><button class="btn" id="lk_enter">Kirish</button></div>';
+    lockBody.appendChild(card);
+    document.getElementById("lk_back").addEventListener("click", function(){ lockSelectedId = null; renderLock(); });
+    function tryEnter(){
+      var val = document.getElementById("lk_pin_try").value.trim();
+      if(val === u.pin){
+        loggedInUserId = u.id;
+        try{ sessionStorage.setItem(S_SESSION, u.id); }catch(e){}
+        lockSelectedId = null;
+        screen = "home"; hideLock(); render();
+      } else {
+        var err = document.getElementById("lk_try_err");
+        err.textContent = "PIN noto'g'ri."; err.classList.remove("hidden");
+        document.getElementById("lk_pin_try").value = "";
+      }
+    }
+    document.getElementById("lk_enter").addEventListener("click", tryEnter);
+    document.getElementById("lk_pin_try").addEventListener("keydown", function(e){ if(e.key === "Enter") tryEnter(); });
+    document.getElementById("lk_pin_try").focus();
+  }
+
+  var TITLES = {
+    home:"Uy kassasi", kirimlar:"Kirimlar", chiqimlar:"Chiqimlar", jamgarma:"Jamg'arma",
+    jamgarma_detail:"Maqsad", qarzlar:"Qarzlar", tolovlar:"To'lovlar", hisobotlar:"Hisobotlar", settings:"Sozlamalar"
+  };
+
+  function go(s, param){
+    screen = s; screenParam = param || null;
+    render();
+  }
+  backBtn.addEventListener("click", function(){ go("home"); });
+  gearBtn.addEventListener("click", function(){ go("settings"); });
+
+  function renderHeaderBalance(){
+    document.getElementById("headerBalanceUZS").textContent = fmt(totalBalance("UZS"),"UZS") + " so'm";
+    document.getElementById("headerBalanceUSD").textContent = fmt(totalBalance("USD"),"USD") + " USD";
+  }
+
+  function render(){
+    screenTitleText.textContent = TITLES[screen] || "Uy kassasi";
+    backBtn.classList.toggle("hidden", screen === "home");
+    headerBalanceWrap.classList.toggle("hidden", screen !== "home");
+    renderHeaderBalance();
+    mainEl.innerHTML = "";
+    if(screen === "home") renderHome();
+    else if(screen === "kirimlar") renderIncomeExpense("income");
+    else if(screen === "chiqimlar") renderIncomeExpense("expense");
+    else if(screen === "jamgarma") renderSavings();
+    else if(screen === "jamgarma_detail") renderSavingsDetail(screenParam);
+    else if(screen === "qarzlar") renderDebts();
+    else if(screen === "tolovlar") renderBills();
+    else if(screen === "hisobotlar") renderReports();
+    else if(screen === "settings") renderSettings();
+  }
+
+  // ============================================================ HOME
+  var HOME_CARDS = [
+    {id:"kirimlar", icon:"💰", title:"Kirimlar", desc:"Oylik, ish haqi, qo'shimcha daromad"},
+    {id:"chiqimlar", icon:"🛒", title:"Chiqimlar", desc:"Oziq-ovqat, kommunal, transport"},
+    {id:"jamgarma", icon:"🐷", title:"Jamg'arma", desc:"Maqsad uchun pul yig'ish"},
+    {id:"qarzlar", icon:"🤝", title:"Qarzlar", desc:"Bergan va olgan qarzlar"},
+    {id:"tolovlar", icon:"📅", title:"To'lovlar", desc:"Kredit, gaz, svet, internet"},
+    {id:"hisobotlar", icon:"📊", title:"Hisobotlar", desc:"Kunlik, oylik, yillik statistika"}
+  ];
+  function renderHome(){
+    var title = el("div", "", "<div style=\"font-weight:700;font-size:15px;margin-bottom:10px;\">Asosiy bo'limlar</div>");
+    mainEl.appendChild(title);
+    var grid = el("div","grid");
+    HOME_CARDS.forEach(function(c){
+      var card = el("div","gcard",
+        '<div class="icon">'+c.icon+'</div><div class="title">'+c.title+'</div><div class="desc">'+c.desc+'</div>');
+      card.addEventListener("click", function(){ go(c.id); });
+      grid.appendChild(card);
+    });
+    mainEl.appendChild(grid);
+  }
+
+  // ============================================================ SETTINGS (boshlang'ich qoldiq)
+  function renderSettings(){
+    var card = el("div","card");
+    card.innerHTML =
+      '<label>Boshlang\'ich qoldiq — So\'m</label><input type="number" id="s_uzs">' +
+      '<label>Boshlang\'ich qoldiq — USD</label><input type="number" id="s_usd" step="any">' +
+      '<div class="row" style="margin-top:14px;"><button class="btn" id="s_save">Saqlash</button></div>';
+    mainEl.appendChild(card);
+    document.getElementById("s_uzs").value = initialBalance.UZS || "";
+    document.getElementById("s_usd").value = initialBalance.USD || "";
+    document.getElementById("s_save").addEventListener("click", function(){
+      initialBalance.UZS = parseFloat(document.getElementById("s_uzs").value) || 0;
+      initialBalance.USD = parseFloat(document.getElementById("s_usd").value) || 0;
+      saveInitial();
+      go("home");
+    });
+
+    // ---- Foydalanuvchilar ----
+    var uCard = el("div","card");
+    uCard.appendChild(el("div","",'<div style="font-weight:700;margin-bottom:8px;">Foydalanuvchilar</div>'));
+    var uList = el("div","");
+    users.forEach(function(u){
+      var row = el("div","user-row");
+      row.appendChild(el("span","", escapeHtml(u.name) + (u.id === loggedInUserId ? ' <span class="muted">(siz)</span>' : "")));
+      if(users.length > 1){
+        var delBtn = el("button","btn small secondary","O'chirish");
+        delBtn.addEventListener("click", function(){
+          if(u.id === loggedInUserId){ alert("O'zingizni o'chira olmaysiz. Avval boshqa odam kirsin."); return; }
+          if(!confirm(u.name + "ni o'chirasizmi?")) return;
+          users = users.filter(function(x){ return x.id !== u.id; });
+          saveUsers();
+          go("settings");
+        });
+        row.appendChild(delBtn);
+      }
+      uList.appendChild(row);
+    });
+    uCard.appendChild(uList);
+
+    var addUserBtn = el("button","btn secondary","+ Yangi odam qo'shish");
+    addUserBtn.style.marginTop = "10px";
+    var addUserForm = el("div","hidden");
+    addUserForm.innerHTML =
+      '<label>Ismi</label><input type="text" id="nu_name">' +
+      '<label>PIN kod (4-6 raqam)</label><input type="password" inputmode="numeric" maxlength="6" id="nu_pin1">' +
+      '<label>PIN kodni takrorlang</label><input type="password" inputmode="numeric" maxlength="6" id="nu_pin2">' +
+      '<div class="pin-error hidden" id="nu_err"></div>' +
+      '<div class="row" style="margin-top:10px;"><button class="btn" id="nu_save">Saqlash</button></div>';
+    addUserBtn.addEventListener("click", function(){
+      addUserForm.classList.remove("hidden");
+      addUserBtn.classList.add("hidden");
+    });
+    uCard.appendChild(addUserBtn);
+    uCard.appendChild(addUserForm);
+    mainEl.appendChild(uCard);
+
+    addUserForm.querySelector("#nu_save").addEventListener("click", function(){
+      var name = document.getElementById("nu_name").value.trim();
+      var p1 = document.getElementById("nu_pin1").value.trim();
+      var p2 = document.getElementById("nu_pin2").value.trim();
+      var err = document.getElementById("nu_err");
+      if(!name){ err.textContent = "Ismni kiriting."; err.classList.remove("hidden"); return; }
+      if(p1.length < 4 || !/^\d+$/.test(p1)){ err.textContent = "PIN kamida 4 ta raqam bo'lsin."; err.classList.remove("hidden"); return; }
+      if(p1 !== p2){ err.textContent = "PIN kodlar mos emas."; err.classList.remove("hidden"); return; }
+      users.push({id: uid(), name: name, pin: p1});
+      saveUsers();
+      go("settings");
+    });
+
+    // ---- Puldan kim foydalanadi (chiqim uchun) ----
+    var spCard = el("div","card");
+    spCard.appendChild(el("div","",'<div style="font-weight:700;margin-bottom:8px;">Puldan kim foydalanadi</div><div class="muted" style="margin-bottom:8px;">Chiqim qo\'shganda "Kim ishlatdi" shu ro\'yxatdan tanlanadi.</div>'));
+    var spList = el("div","");
+    spenders.forEach(function(name, idx){
+      var row = el("div","user-row");
+      row.appendChild(el("span","", escapeHtml(name)));
+      var delBtn = el("button","btn small secondary","O'chirish");
+      delBtn.addEventListener("click", function(){
+        if(!confirm(name + "ni ro'yxatdan o'chirasizmi?")) return;
+        spenders.splice(idx, 1);
+        saveSpenders();
+        go("settings");
+      });
+      row.appendChild(delBtn);
+      spList.appendChild(row);
+    });
+    if(spenders.length === 0) spList.appendChild(el("div","muted","Hali hech kim qo'shilmagan."));
+    spCard.appendChild(spList);
+
+    var addSpWrap = el("div","row");
+    addSpWrap.style.marginTop = "10px";
+    var spInput = el("input",""); spInput.type = "text"; spInput.placeholder = "masalan: Akam";
+    var addSpBtn = el("button","btn small","+ Qo'shish");
+    addSpWrap.appendChild(spInput); addSpWrap.appendChild(addSpBtn);
+    spCard.appendChild(addSpWrap);
+    addSpBtn.addEventListener("click", function(){
+      var name = spInput.value.trim();
+      if(!name) return;
+      spenders.push(name);
+      saveSpenders();
+      go("settings");
+    });
+    mainEl.appendChild(spCard);
+
+    var logoutWrap = el("div","card");
+    var logoutBtn = el("button","btn secondary","Chiqish");
+    logoutWrap.appendChild(logoutBtn);
+    mainEl.appendChild(logoutWrap);
+    logoutBtn.addEventListener("click", function(){
+      loggedInUserId = null;
+      try{ sessionStorage.removeItem(S_SESSION); }catch(e){}
+      lockSelectedId = null;
+      showLock();
+    });
+  }
+
+  // ============================================================ KIRIMLAR / CHIQIMLAR
+  function renderIncomeExpense(mode){
+    var isIncome = mode === "income";
+    var cats = isIncome ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+    var list = entries.filter(function(e){ return isIncome ? e.income > 0 : e.expense > 0; });
+
+    var totUZS = 0, totUSD = 0;
+    list.forEach(function(e){
+      var v = isIncome ? e.income : e.expense;
+      if(e.currency === "USD") totUSD += v; else totUZS += v;
+    });
+    var sumCard = el("div","card",
+      '<div class="kpi-row"><span>Jami (so\'m)</span><b style="color:'+(isIncome?"var(--green)":"var(--red)")+'">'+fmt(totUZS,"UZS")+'</b></div>' +
+      '<div class="kpi-row"><span>Jami (USD)</span><b style="color:'+(isIncome?"var(--green)":"var(--red)")+'">'+fmt(totUSD,"USD")+'</b></div>');
+    mainEl.appendChild(sumCard);
+
+    var addBtn = el("button","btn","+ " + (isIncome?"Kirim":"Chiqim") + " qo'shish");
+    var addWrap = el("div","card"); addWrap.appendChild(addBtn);
+    mainEl.appendChild(addWrap);
+
+    var form = el("div","card hidden");
+    form.innerHTML =
+      '<label>Sana</label><input type="date" id="ie_date">' +
+      '<label>Tavsif</label><input type="text" id="ie_desc" placeholder="masalan: '+(isIncome?"dekabr oyligi":"bozor")+'">' +
+      '<label>Toifa</label><select id="ie_cat"></select>' +
+      (isIncome ? "" : '<label>Kim ishlatdi</label><select id="ie_spender"></select>') +
+      '<label>Valyuta</label><div class="seg" id="ie_cur_seg"><button type="button" data-cur="UZS" class="active">So\'m</button><button type="button" data-cur="USD">USD</button></div>' +
+      '<label>Summa</label><input type="number" id="ie_amt" placeholder="0" min="0" step="any">' +
+      '<div class="row" style="margin-top:14px;"><button class="btn secondary" id="ie_cancel">Bekor qilish</button><button class="btn" id="ie_save">Saqlash</button></div>';
+    mainEl.appendChild(form);
+    var catSel = form.querySelector("#ie_cat");
+    cats.forEach(function(c){ var o=document.createElement("option"); o.value=c; o.textContent=c; catSel.appendChild(o); });
+    var spenderSel = form.querySelector("#ie_spender");
+    if(spenderSel){
+      spenders.forEach(function(s){ var o=document.createElement("option"); o.value=s; o.textContent=s; spenderSel.appendChild(o); });
+      if(spenders.length === 0){
+        var noneOpt = document.createElement("option"); noneOpt.value=""; noneOpt.textContent="(hali kiritilmagan)"; spenderSel.appendChild(noneOpt);
+      }
+    }
+    var ieCur = "UZS";
+    form.querySelectorAll("#ie_cur_seg button").forEach(function(b){
+      b.addEventListener("click", function(){
+        form.querySelectorAll("#ie_cur_seg button").forEach(function(x){x.classList.remove("active");});
+        b.classList.add("active"); ieCur = b.getAttribute("data-cur");
+      });
+    });
+
+    addBtn.addEventListener("click", function(){
+      form.querySelector("#ie_date").value = todayStr();
+      form.querySelector("#ie_desc").value = "";
+      form.querySelector("#ie_amt").value = "";
+      form.classList.remove("hidden");
+    });
+    form.querySelector("#ie_cancel").addEventListener("click", function(){ form.classList.add("hidden"); });
+    form.querySelector("#ie_save").addEventListener("click", function(){
+      var amt = parseFloat(form.querySelector("#ie_amt").value) || 0;
+      if(amt <= 0){ form.querySelector("#ie_amt").focus(); return; }
+      var rec = {
+        id: Date.now(),
+        date: form.querySelector("#ie_date").value || todayStr(),
+        desc: form.querySelector("#ie_desc").value.trim(),
+        category: catSel.value,
+        currency: ieCur,
+        income: isIncome ? amt : 0,
+        expense: isIncome ? 0 : amt
+      };
+      if(!isIncome && spenderSel) rec.spender = spenderSel.value || "";
+      entries.push(rec);
+      saveEntries();
+      render();
+    });
+
+    var listWrap = el("div","");
+    mainEl.appendChild(listWrap);
+    var sorted = list.slice().sort(function(a,b){ if(a.date!==b.date) return a.date<b.date?1:-1; return b.id-a.id; });
+    if(sorted.length === 0){
+      listWrap.appendChild(el("div","empty-msg","Hali yozuv yo'q."));
+    } else {
+      sorted.forEach(function(e){
+        var amt = isIncome ? e.income : e.expense;
+        var catLine = escapeHtml(e.category) + (!isIncome && e.spender ? " • " + escapeHtml(e.spender) : "");
+        var row = el("div","entry",
+          '<div class="left"><div class="date">'+e.date+'</div>' +
+          '<div class="desc">'+escapeHtml(e.desc || e.category)+'</div>' +
+          '<div class="cat">'+catLine+'</div></div>' +
+          '<div class="amt '+(isIncome?"pos":"neg")+'">'+(isIncome?"+":"−")+fmt(amt,e.currency)+' '+curLabel(e.currency)+'</div>');
+        var del = el("button","del","✕");
+        del.addEventListener("click", function(){
+          entries = entries.filter(function(x){ return x.id !== e.id; });
+          saveEntries(); render();
+        });
+        row.appendChild(del);
+        listWrap.appendChild(row);
+      });
+    }
+  }
+
+  // ============================================================ JAMG'ARMA (savings)
+  function goalSaved(g){
+    var t = 0;
+    (g.contributions||[]).forEach(function(c){ t += c.amount; });
+    return t;
+  }
+  function renderSavings(){
+    var addBtn = el("button","btn","+ Yangi maqsad");
+    var addWrap = el("div","card"); addWrap.appendChild(addBtn);
+    mainEl.appendChild(addWrap);
+
+    var form = el("div","card hidden");
+    form.innerHTML =
+      '<label>Maqsad nomi</label><input type="text" id="g_name" placeholder="masalan: mashina uchun">' +
+      '<label>Kerakli summa</label><input type="number" id="g_target" placeholder="0" min="0">' +
+      '<label>Valyuta</label><div class="seg" id="g_cur_seg"><button type="button" data-cur="UZS" class="active">So\'m</button><button type="button" data-cur="USD">USD</button></div>' +
+      '<div class="row" style="margin-top:14px;"><button class="btn secondary" id="g_cancel">Bekor qilish</button><button class="btn" id="g_save">Saqlash</button></div>';
+    mainEl.appendChild(form);
+    var gCur = "UZS";
+    form.querySelectorAll("#g_cur_seg button").forEach(function(b){
+      b.addEventListener("click", function(){
+        form.querySelectorAll("#g_cur_seg button").forEach(function(x){x.classList.remove("active");});
+        b.classList.add("active"); gCur = b.getAttribute("data-cur");
+      });
+    });
+    addBtn.addEventListener("click", function(){
+      form.querySelector("#g_name").value = "";
+      form.querySelector("#g_target").value = "";
+      form.classList.remove("hidden");
+    });
+    form.querySelector("#g_cancel").addEventListener("click", function(){ form.classList.add("hidden"); });
+    form.querySelector("#g_save").addEventListener("click", function(){
+      var name = form.querySelector("#g_name").value.trim();
+      var target = parseFloat(form.querySelector("#g_target").value) || 0;
+      if(!name || target <= 0){ return; }
+      savings.push({id:Date.now(), name:name, target:target, currency:gCur, contributions:[]});
+      saveSavings(); render();
+    });
+
+    if(savings.length === 0){
+      mainEl.appendChild(el("div","empty-msg","Hali maqsad yo'q. \"+ Yangi maqsad\" tugmasini bosing."));
+      return;
+    }
+    savings.forEach(function(g){
+      var saved = goalSaved(g);
+      var pct = g.target > 0 ? Math.min(100, Math.round(saved/g.target*100)) : 0;
+      var card = el("div","card",
+        '<div style="font-weight:700;">'+escapeHtml(g.name)+'</div>' +
+        '<div class="goal-progress-bg"><div class="goal-progress" style="width:'+pct+'%"></div></div>' +
+        '<div class="muted">'+fmt(saved,g.currency)+' / '+fmt(g.target,g.currency)+' '+curLabel(g.currency)+' ('+pct+'%)</div>');
+      card.style.cursor = "pointer";
+      card.addEventListener("click", function(){ go("jamgarma_detail", g.id); });
+      mainEl.appendChild(card);
+    });
+  }
+
+  function renderSavingsDetail(goalId){
+    var g = savings.filter(function(x){ return x.id === goalId; })[0];
+    if(!g){ go("jamgarma"); return; }
+    var saved = goalSaved(g);
+    var pct = g.target > 0 ? Math.min(100, Math.round(saved/g.target*100)) : 0;
+    var top = el("div","card",
+      '<div style="font-weight:700;font-size:16px;">'+escapeHtml(g.name)+'</div>' +
+      '<div class="goal-progress-bg"><div class="goal-progress" style="width:'+pct+'%"></div></div>' +
+      '<div class="muted">'+fmt(saved,g.currency)+' / '+fmt(g.target,g.currency)+' '+curLabel(g.currency)+' ('+pct+'%)</div>');
+    mainEl.appendChild(top);
+
+    var addBtn = el("button","btn","+ Pul qo'shish");
+    var delGoalBtn = el("button","btn secondary","Maqsadni o'chirish");
+    var row = el("div","card"); row.appendChild(addBtn); row.appendChild(delGoalBtn);
+    row.style.display="flex"; row.style.gap="10px";
+    mainEl.appendChild(row);
+    delGoalBtn.addEventListener("click", function(){
+      savings = savings.filter(function(x){ return x.id !== g.id; });
+      saveSavings(); go("jamgarma");
+    });
+
+    var form = el("div","card hidden");
+    form.innerHTML =
+      '<label>Sana</label><input type="date" id="c_date">' +
+      '<label>Summa (+ qo\'shish, − uchun manfiy son)</label><input type="number" id="c_amt" placeholder="0">' +
+      '<div class="row" style="margin-top:14px;"><button class="btn secondary" id="c_cancel">Bekor qilish</button><button class="btn" id="c_save">Saqlash</button></div>';
+    mainEl.appendChild(form);
+    addBtn.addEventListener("click", function(){
+      form.querySelector("#c_date").value = todayStr();
+      form.querySelector("#c_amt").value = "";
+      form.classList.remove("hidden");
+    });
+    form.querySelector("#c_cancel").addEventListener("click", function(){ form.classList.add("hidden"); });
+    form.querySelector("#c_save").addEventListener("click", function(){
+      var amt = parseFloat(form.querySelector("#c_amt").value);
+      if(!amt){ return; }
+      g.contributions = g.contributions || [];
+      g.contributions.push({id:Date.now(), date: form.querySelector("#c_date").value || todayStr(), amount:amt});
+      saveSavings(); render();
+    });
+
+    var listWrap = el("div","");
+    mainEl.appendChild(listWrap);
+    var contribs = (g.contributions||[]).slice().sort(function(a,b){ return a.date<b.date?1:-1; });
+    if(contribs.length === 0){
+      listWrap.appendChild(el("div","empty-msg","Hali qo'shilgan pul yo'q."));
+    } else {
+      contribs.forEach(function(c){
+        var r = el("div","entry",
+          '<div class="left"><div class="date">'+c.date+'</div></div>' +
+          '<div class="amt '+(c.amount>=0?"pos":"neg")+'">'+(c.amount>=0?"+":"")+fmt(c.amount,g.currency)+' '+curLabel(g.currency)+'</div>');
+        var del = el("button","del","✕");
+        del.addEventListener("click", function(){
+          g.contributions = g.contributions.filter(function(x){ return x.id !== c.id; });
+          saveSavings(); render();
+        });
+        r.appendChild(del);
+        listWrap.appendChild(r);
+      });
+    }
+  }
+
+  // ============================================================ QARZLAR (debts)
+  function renderDebts(){
+    var addBtn = el("button","btn","+ Yangi qarz");
+    var addWrap = el("div","card"); addWrap.appendChild(addBtn);
+    mainEl.appendChild(addWrap);
+
+    var form = el("div","card hidden");
+    form.innerHTML =
+      '<label>Turi</label><div class="seg" id="d_type_seg"><button type="button" data-t="given" class="active">Men berdim</button><button type="button" data-t="taken">Men oldim</button></div>' +
+      '<label>Kim bilan</label><input type="text" id="d_person" placeholder="ism">' +
+      '<label>Sana</label><input type="date" id="d_date">' +
+      '<label>Valyuta</label><div class="seg" id="d_cur_seg"><button type="button" data-cur="UZS" class="active">So\'m</button><button type="button" data-cur="USD">USD</button></div>' +
+      '<label>Summa</label><input type="number" id="d_amt" placeholder="0" min="0">' +
+      '<label>Izoh (ixtiyoriy)</label><input type="text" id="d_note">' +
+      '<div class="row" style="margin-top:14px;"><button class="btn secondary" id="d_cancel">Bekor qilish</button><button class="btn" id="d_save">Saqlash</button></div>';
+    mainEl.appendChild(form);
+    var dType = "given", dCur = "UZS";
+    form.querySelectorAll("#d_type_seg button").forEach(function(b){
+      b.addEventListener("click", function(){
+        form.querySelectorAll("#d_type_seg button").forEach(function(x){x.classList.remove("active");});
+        b.classList.add("active"); dType = b.getAttribute("data-t");
+      });
+    });
+    form.querySelectorAll("#d_cur_seg button").forEach(function(b){
+      b.addEventListener("click", function(){
+        form.querySelectorAll("#d_cur_seg button").forEach(function(x){x.classList.remove("active");});
+        b.classList.add("active"); dCur = b.getAttribute("data-cur");
+      });
+    });
+    addBtn.addEventListener("click", function(){
+      form.querySelector("#d_person").value = "";
+      form.querySelector("#d_date").value = todayStr();
+      form.querySelector("#d_amt").value = "";
+      form.querySelector("#d_note").value = "";
+      form.classList.remove("hidden");
+    });
+    form.querySelector("#d_cancel").addEventListener("click", function(){ form.classList.add("hidden"); });
+    form.querySelector("#d_save").addEventListener("click", function(){
+      var person = form.querySelector("#d_person").value.trim();
+      var amt = parseFloat(form.querySelector("#d_amt").value) || 0;
+      if(!person || amt <= 0){ return; }
+      debts.push({
+        id:Date.now(), type:dType, person:person, amount:amt, currency:dCur,
+        date: form.querySelector("#d_date").value || todayStr(),
+        note: form.querySelector("#d_note").value.trim(), paid:false
+      });
+      saveDebts(); render();
+    });
+
+    // totals
+    var givenUnpaid = {UZS:0, USD:0}, takenUnpaid = {UZS:0, USD:0};
+    debts.forEach(function(d){
+      if(d.paid) return;
+      if(d.type === "given") givenUnpaid[d.currency] += d.amount; else takenUnpaid[d.currency] += d.amount;
+    });
+    var tot = el("div","card",
+      '<div style="font-weight:700;font-size:13px;color:var(--muted);margin-bottom:4px;">Menga qarzdor (olinmagan)</div>' +
+      '<div class="kpi-row"><span>So\'m</span><b style="color:var(--green)">'+fmt(givenUnpaid.UZS,"UZS")+'</b></div>' +
+      '<div class="kpi-row"><span>USD</span><b style="color:var(--green)">'+fmt(givenUnpaid.USD,"USD")+'</b></div>' +
+      '<div style="font-weight:700;font-size:13px;color:var(--muted);margin:12px 0 4px;">Men qarzdorman (to\'lanmagan)</div>' +
+      '<div class="kpi-row"><span>So\'m</span><b style="color:var(--red)">'+fmt(takenUnpaid.UZS,"UZS")+'</b></div>' +
+      '<div class="kpi-row"><span>USD</span><b style="color:var(--red)">'+fmt(takenUnpaid.USD,"USD")+'</b></div>');
+    mainEl.appendChild(tot);
+
+    var listWrap = el("div","");
+    mainEl.appendChild(listWrap);
+    var sorted = debts.slice().sort(function(a,b){ if(a.paid!==b.paid) return a.paid?1:-1; return a.date<b.date?1:-1; });
+    if(sorted.length === 0){
+      listWrap.appendChild(el("div","empty-msg","Hali qarz yozilmagan."));
+    } else {
+      sorted.forEach(function(d){
+        var row = el("div","entry" + (d.paid?" paid":""),
+          '<div class="left"><span class="pill '+(d.type==="given"?"given":"taken")+'">'+(d.type==="given"?"Bergan":"Olgan")+'</span>' +
+          '<div class="desc" style="margin-top:4px;">'+escapeHtml(d.person)+(d.note?(" — "+escapeHtml(d.note)):"")+'</div>' +
+          '<div class="date">'+d.date+(d.paid?" · to'langan":"")+'</div></div>' +
+          '<div class="amt '+(d.type==="given"?"pos":"neg")+'">'+fmt(d.amount,d.currency)+' '+curLabel(d.currency)+'</div>');
+        var btnWrap = el("div","");
+        var toggle = el("button","btn small secondary", d.paid ? "Qaytarish" : "To'landi");
+        toggle.addEventListener("click", function(){ d.paid = !d.paid; saveDebts(); render(); });
+        var del = el("button","del","✕");
+        del.addEventListener("click", function(){
+          debts = debts.filter(function(x){ return x.id !== d.id; });
+          saveDebts(); render();
+        });
+        btnWrap.style.display="flex"; btnWrap.style.flexDirection="column"; btnWrap.style.gap="6px"; btnWrap.style.marginLeft="8px";
+        btnWrap.appendChild(toggle); btnWrap.appendChild(del);
+        row.appendChild(btnWrap);
+        listWrap.appendChild(row);
+      });
+    }
+  }
+
+  // ============================================================ TO'LOVLAR (recurring bills)
+  function renderBills(){
+    var mk = monthKey(billsMonth);
+    var nav = el("div","card",
+      '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+      '<button class="btn secondary small" id="bm_prev">‹</button>' +
+      '<div style="font-weight:700;">'+OYLAR[billsMonth.getMonth()]+' '+billsMonth.getFullYear()+'</div>' +
+      '<button class="btn secondary small" id="bm_next">›</button></div>');
+    mainEl.appendChild(nav);
+    nav.querySelector("#bm_prev").addEventListener("click", function(){ billsMonth.setMonth(billsMonth.getMonth()-1); render(); });
+    nav.querySelector("#bm_next").addEventListener("click", function(){ billsMonth.setMonth(billsMonth.getMonth()+1); render(); });
+
+    var addBtn = el("button","btn","+ Yangi to'lov turi");
+    var addWrap = el("div","card"); addWrap.appendChild(addBtn);
+    mainEl.appendChild(addWrap);
+
+    var form = el("div","card hidden");
+    form.innerHTML =
+      '<label>Nomi</label><input type="text" id="b_name" placeholder="masalan: Kredit, Gaz, Svet, Internet">' +
+      '<label>Valyuta</label><div class="seg" id="b_cur_seg"><button type="button" data-cur="UZS" class="active">So\'m</button><button type="button" data-cur="USD">USD</button></div>' +
+      '<label>Oylik summa</label><input type="number" id="b_amt" placeholder="0" min="0">' +
+      '<label>Oyning nechanchi kuni to\'lanadi</label><input type="number" id="b_day" placeholder="masalan: 10" min="1" max="31">' +
+      '<div class="row" style="margin-top:14px;"><button class="btn secondary" id="b_cancel">Bekor qilish</button><button class="btn" id="b_save">Saqlash</button></div>';
+    mainEl.appendChild(form);
+    var bCur = "UZS";
+    form.querySelectorAll("#b_cur_seg button").forEach(function(b){
+      b.addEventListener("click", function(){
+        form.querySelectorAll("#b_cur_seg button").forEach(function(x){x.classList.remove("active");});
+        b.classList.add("active"); bCur = b.getAttribute("data-cur");
+      });
+    });
+    addBtn.addEventListener("click", function(){
+      form.querySelector("#b_name").value = "";
+      form.querySelector("#b_amt").value = "";
+      form.querySelector("#b_day").value = "";
+      form.classList.remove("hidden");
+    });
+    form.querySelector("#b_cancel").addEventListener("click", function(){ form.classList.add("hidden"); });
+    form.querySelector("#b_save").addEventListener("click", function(){
+      var name = form.querySelector("#b_name").value.trim();
+      var amt = parseFloat(form.querySelector("#b_amt").value) || 0;
+      var day = parseInt(form.querySelector("#b_day").value) || 1;
+      if(!name || amt <= 0){ return; }
+      bills.push({id:Date.now(), name:name, amount:amt, currency:bCur, dueDay:day, paidMonths:{}});
+      saveBills(); render();
+    });
+
+    if(bills.length === 0){
+      mainEl.appendChild(el("div","empty-msg","Hali to'lov turi qo'shilmagan."));
+      return;
+    }
+    bills.forEach(function(b){
+      var paid = !!(b.paidMonths && b.paidMonths[mk]);
+      var row = el("div","entry" + (paid?" paid":""),
+        '<div class="left"><div class="desc">'+escapeHtml(b.name)+'</div>' +
+        '<div class="date">har oy '+b.dueDay+'-kunigacha</div></div>' +
+        '<div class="amt neg">'+fmt(b.amount,b.currency)+' '+curLabel(b.currency)+'</div>');
+      var btnWrap = el("div","");
+      btnWrap.style.display="flex"; btnWrap.style.flexDirection="column"; btnWrap.style.gap="6px"; btnWrap.style.marginLeft="8px";
+      var toggle = el("button","btn small " + (paid?"secondary":""), paid ? "To'langan ✓" : "To'landi deb belgilash");
+      toggle.addEventListener("click", function(){
+        b.paidMonths = b.paidMonths || {};
+        b.paidMonths[mk] = !paid;
+        saveBills(); render();
+      });
+      var del = el("button","del","✕");
+      del.addEventListener("click", function(){
+        bills = bills.filter(function(x){ return x.id !== b.id; });
+        saveBills(); render();
+      });
+      btnWrap.appendChild(toggle); btnWrap.appendChild(del);
+      row.appendChild(btnWrap);
+      mainEl.appendChild(row);
+    });
+  }
+
+  // ============================================================ HISOBOTLAR (reports)
+  function renderReports(){
+    var seg = el("div","seg",
+      '<button type="button" data-s="kunlik">Kunlik</button>' +
+      '<button type="button" data-s="oylik" class="active">Oylik</button>' +
+      '<button type="button" data-s="yillik">Yillik</button>');
+    mainEl.appendChild(seg);
+    seg.querySelectorAll("button").forEach(function(b){
+      b.classList.toggle("active", b.getAttribute("data-s") === reportSub);
+      b.addEventListener("click", function(){
+        reportSub = b.getAttribute("data-s");
+        render();
+      });
+    });
+
+    var curSeg = el("div","seg","<button type=\"button\" data-cur=\"UZS\">So'm</button><button type=\"button\" data-cur=\"USD\">USD</button>");
+    curSeg.style.marginTop = "10px";
+    mainEl.appendChild(curSeg);
+    curSeg.querySelectorAll("button").forEach(function(b){
+      b.classList.toggle("active", b.getAttribute("data-cur") === reportCurrency);
+      b.addEventListener("click", function(){ reportCurrency = b.getAttribute("data-cur"); render(); });
+    });
+
+    var wrap = el("div",""); wrap.style.marginTop = "14px";
+    mainEl.appendChild(wrap);
+    if(reportSub === "kunlik") renderDaily(wrap);
+    else if(reportSub === "oylik") renderMonthly(wrap);
+    else renderYearly(wrap);
+  }
+
+  function categoryBreakdown(list, cur){
+    var byCat = {};
+    list.forEach(function(e){
+      if(e.currency !== cur) return;
+      if(!byCat[e.category]) byCat[e.category] = {income:0, expense:0};
+      byCat[e.category].income += e.income||0;
+      byCat[e.category].expense += e.expense||0;
+    });
+    var rows = Object.keys(byCat).map(function(k){ return {name:k, income:byCat[k].income, expense:byCat[k].expense}; });
+    rows.sort(function(a,b){ return b.expense - a.expense; });
+    return rows;
+  }
+  function renderCategoryCard(wrap, rows, cur, totalExpense){
+    var card = el("div","card","<div style=\"font-weight:700;margin-bottom:8px;\">Toifalar bo'yicha</div>");
+    var listDiv = el("div","");
+    if(rows.length === 0){
+      listDiv.appendChild(el("div","muted","Bu davrda yozuv yo'q."));
+    } else {
+      var maxExpense = Math.max.apply(null, rows.map(function(r){return r.expense;}).concat([1]));
+      rows.forEach(function(r){
+        if(r.income===0 && r.expense===0) return;
+        var pct = totalExpense>0 ? Math.round(r.expense/totalExpense*100) : 0;
+        var barPct = Math.round(r.expense/maxExpense*100);
+        listDiv.appendChild(el("div","cat-row",
+          '<div class="top"><span>'+escapeHtml(r.name)+'</span><span>kirim '+fmt(r.income,cur)+' · chiqim '+fmt(r.expense,cur)+(r.expense>0?' ('+pct+'%)':'')+'</span></div>' +
+          '<div class="bar-bg"><div class="bar" style="width:'+barPct+'%"></div></div>'));
+      });
+    }
+    card.appendChild(listDiv);
+    wrap.appendChild(card);
+  }
+
+  function renderDaily(wrap){
+    var nav = el("div","card",
+      '<div style="display:flex;align-items:center;gap:10px;"><input type="date" id="dd_date" style="flex:1;"></div>');
+    wrap.appendChild(nav);
+    nav.querySelector("#dd_date").value = dailyDate;
+    nav.querySelector("#dd_date").addEventListener("change", function(e){ dailyDate = e.target.value; render(); });
+
+    var cur = reportCurrency;
+    var list = entries.filter(function(e){ return e.date === dailyDate && e.currency === cur; });
+    var inc = 0, exp = 0;
+    list.forEach(function(e){ inc += e.income||0; exp += e.expense||0; });
+    var kpi = el("div","card",
+      '<div class="kpi-row"><span>Kirim</span><b style="color:var(--green)">'+fmt(inc,cur)+' '+curLabel(cur)+'</b></div>' +
+      '<div class="kpi-row"><span>Chiqim</span><b style="color:var(--red)">'+fmt(exp,cur)+' '+curLabel(cur)+'</b></div>' +
+      '<div class="kpi-row"><span>Sof natija</span><b>'+fmt(inc-exp,cur)+' '+curLabel(cur)+'</b></div>');
+    wrap.appendChild(kpi);
+
+    var listWrap = el("div","");
+    wrap.appendChild(listWrap);
+    if(list.length === 0){
+      listWrap.appendChild(el("div","empty-msg","Bu kunda yozuv yo'q."));
+    } else {
+      list.forEach(function(e){
+        var isIncome = e.income > 0;
+        listWrap.appendChild(el("div","entry",
+          '<div class="left"><div class="desc">'+escapeHtml(e.desc||e.category)+'</div><div class="cat">'+escapeHtml(e.category)+'</div></div>' +
+          '<div class="amt '+(isIncome?"pos":"neg")+'">'+(isIncome?"+":"−")+fmt(isIncome?e.income:e.expense,cur)+' '+curLabel(cur)+'</div>'));
+      });
+    }
+  }
+
+  function renderMonthly(wrap){
+    var navRow = el("div","card",
+      '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+      '<button class="btn secondary small" id="mm_prev">‹</button>' +
+      '<div style="font-weight:700;">'+OYLAR[reportDate.getMonth()]+' '+reportDate.getFullYear()+'</div>' +
+      '<button class="btn secondary small" id="mm_next">›</button></div>');
+    wrap.appendChild(navRow);
+    navRow.querySelector("#mm_prev").addEventListener("click", function(){ reportDate.setMonth(reportDate.getMonth()-1); render(); });
+    navRow.querySelector("#mm_next").addEventListener("click", function(){ reportDate.setMonth(reportDate.getMonth()+1); render(); });
+
+    var cur = reportCurrency;
+    var range = monthRange(reportDate);
+    var list = entries.filter(function(e){ return e.currency===cur && e.date>=range[0] && e.date<=range[1]; });
+    var inc=0, exp=0;
+    list.forEach(function(e){ inc += e.income||0; exp += e.expense||0; });
+    var kpi = el("div","card",
+      '<div class="kpi-row"><span>Joriy umumiy qoldiq</span><b>'+fmt(totalBalance(cur),cur)+' '+curLabel(cur)+'</b></div>' +
+      '<div class="kpi-row"><span>Shu oy jami kirim</span><b style="color:var(--green)">'+fmt(inc,cur)+' '+curLabel(cur)+'</b></div>' +
+      '<div class="kpi-row"><span>Shu oy jami chiqim</span><b style="color:var(--red)">'+fmt(exp,cur)+' '+curLabel(cur)+'</b></div>' +
+      '<div class="kpi-row"><span>Shu oy sof natija</span><b>'+fmt(inc-exp,cur)+' '+curLabel(cur)+'</b></div>');
+    wrap.appendChild(kpi);
+
+    renderCategoryCard(wrap, categoryBreakdown(list, cur), cur, exp);
+  }
+
+  function renderYearly(wrap){
+    var navRow = el("div","card",
+      '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+      '<button class="btn secondary small" id="yy_prev">‹</button>' +
+      '<div style="font-weight:700;">'+yearDate.getFullYear()+'</div>' +
+      '<button class="btn secondary small" id="yy_next">›</button></div>');
+    wrap.appendChild(navRow);
+    navRow.querySelector("#yy_prev").addEventListener("click", function(){ yearDate.setFullYear(yearDate.getFullYear()-1); render(); });
+    navRow.querySelector("#yy_next").addEventListener("click", function(){ yearDate.setFullYear(yearDate.getFullYear()+1); render(); });
+
+    var cur = reportCurrency;
+    var y = yearDate.getFullYear();
+    var monthTotals = [];
+    var yearInc = 0, yearExp = 0;
+    for(var m=0; m<12; m++){
+      var from = y + "-" + String(m+1).padStart(2,"0") + "-01";
+      var lastDay = new Date(y, m+1, 0).getDate();
+      var to = y + "-" + String(m+1).padStart(2,"0") + "-" + String(lastDay).padStart(2,"0");
+      var inc=0, exp=0;
+      entries.forEach(function(e){
+        if(e.currency===cur && e.date>=from && e.date<=to){ inc += e.income||0; exp += e.expense||0; }
+      });
+      yearInc += inc; yearExp += exp;
+      monthTotals.push({m:m, inc:inc, exp:exp});
+    }
+    var kpi = el("div","card",
+      '<div class="kpi-row"><span>Yillik jami kirim</span><b style="color:var(--green)">'+fmt(yearInc,cur)+' '+curLabel(cur)+'</b></div>' +
+      '<div class="kpi-row"><span>Yillik jami chiqim</span><b style="color:var(--red)">'+fmt(yearExp,cur)+' '+curLabel(cur)+'</b></div>' +
+      '<div class="kpi-row"><span>Yillik sof natija</span><b>'+fmt(yearInc-yearExp,cur)+' '+curLabel(cur)+'</b></div>');
+    wrap.appendChild(kpi);
+
+    var tableCard = el("div","card","<div style=\"font-weight:700;margin-bottom:8px;\">Oylar kesimida</div>");
+    var table = el("table","week-table");
+    var thead = el("tr","","<th>Oy</th><th>Kirim</th><th>Chiqim</th>");
+    table.appendChild(thead);
+    monthTotals.forEach(function(mt){
+      if(mt.inc===0 && mt.exp===0) return;
+      var tr = el("tr","","<td>"+OYLAR_QISQA[mt.m]+"</td><td style='color:var(--green)'>"+fmt(mt.inc,cur)+"</td><td style='color:var(--red)'>"+fmt(mt.exp,cur)+"</td>");
+      table.appendChild(tr);
+    });
+    if(table.children.length === 1){
+      tableCard.appendChild(el("div","muted","Bu yilda hali yozuv yo'q."));
+    } else {
+      tableCard.appendChild(table);
+    }
+    wrap.appendChild(tableCard);
+  }
+
+  // ============================================================ INIT
+  loadAll();
+  var savedSession = null;
+  try{ savedSession = sessionStorage.getItem(S_SESSION); }catch(e){}
+  if(users.length > 0 && savedSession && users.some(function(u){ return u.id === savedSession; })){
+    loggedInUserId = savedSession;
+    hideLock();
+  } else {
+    showLock();
+  }
+  render();
+})();
+</script>
+</body>
+</html>
