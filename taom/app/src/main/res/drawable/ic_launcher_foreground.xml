@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Likop (plate) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,70 m-26,0 a26,26 0 1,0 52,0 a26,26 0 1,0 -52,0" />
+    <path
+        android:fillColor="#F3F4F6"
+        android:pathData="M54,70 m-19,0 a19,19 0 1,0 38,0 a19,19 0 1,0 -38,0" />
+    <!-- Ovqat (osh/taom) -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M54,70 m-14,0 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0" />
+    <!-- Bug (steam) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M42,38 C40,33 46,31 44,26" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,36 C52,31 58,29 56,24" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M66,38 C64,33 70,31 68,26" />
+</vector>

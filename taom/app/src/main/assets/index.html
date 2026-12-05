@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Taom rejasi</title>
+<style>
+  :root{
+    --teal:#0f766e; --bg:#f4f7f6; --card:#ffffff;
+    --text:#1f2937; --muted:#6b7280; --border:#e5e7eb; --amber:#b45309;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::as{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+  header{background:var(--teal);color:#fff;padding:18px 16px 16px;}
+  header h1{margin:0;font-size:18px;font-weight:600;}
+  header p{margin:4px 0 0;font-size:12px;opacity:.85;}
+  .daybar{display:flex;overflow-x:auto;gap:6px;padding:12px 14px;background:var(--card);
+          border-bottom:1px solid var(--border);-webkit-overflow-scrolling:touch;}
+  .daybar::-webkit-scrollbar{display:none;}
+  .daybar button{flex:0 0 auto;border:none;background:#eef2f1;color:var(--text);border-radius:9px;
+                  padding:9px 14px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;}
+  .daybar button.active{background:var(--teal);color:#fff;}
+  .daybar button .cnt{display:inline-block;margin-left:5px;font-size:11px;opacity:.75;}
+  .modebar{display:flex;gap:8px;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--border);}
+  .modebar button{flex:1;border:none;background:#eef2f1;color:var(--text);border-radius:9px;
+                   padding:10px 0;font-size:13.5px;font-weight:700;cursor:pointer;}
+  .modebar button.active{background:var(--teal);color:#fff;}
+</style>
+<header>
+  <h1>Taom rejasi</h1>
+  <p>Haftalik takrorlanuvchi reja — har hafta shu tartibda qaytadi</p>
+</header>
+<div class="modebar" id="modeBar">
+  <button type="button" data-mode="reja" class="active">📅 Reja</button>
+  <button type="button" data-mode="ombor">🧺 Ombor</button>
+</div>
+<div class="daybar" id="dayBar"></div>
+
+<style>
+  main{max-width:480px;margin:0 auto;padding:14px 14px 32px;}
+  .card{background:var(--card);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.06);}
+  .row{display:flex;gap:10px;}
+  .row > *{flex:1;}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--teal);color:#fff;
+       border:none;border-radius:10px;padding:11px 14px;font-size:14px;font-weight:600;cursor:pointer;}
+  .btn.secondary{background:#fff;color:var(--teal);border:1.5px solid var(--teal);}
+  .btn:active{opacity:.85;}
+  label{font-size:12px;color:var(--muted);display:block;margin:10px 0 4px;}
+  input{width:100%;padding:10px 11px;border:1.5px solid var(--border);border-radius:9px;font-size:14px;
+        background:#fff;color:var(--text);}
+  input:focus{outline:none;border-color:var(--teal);}
+  .hidden{display:none !important;}
+  .meal{background:var(--card);border-radius:12px;padding:12px 14px;margin-bottom:8px;
+        display:flex;justify-content:space-between;align-items:center;box-shadow:0 1px 3px rgba(0,0,0,.05);}
+  .meal .time{background:#fff7ed;color:var(--amber);font-weight:700;font-size:13px;border-radius:8px;
+              padding:4px 9px;white-space:nowrap;margin-right:12px;}
+  .meal .name{flex:1;font-size:14px;font-weight:600;}
+  .meal .del{background:none;border:none;color:#9ca3af;font-size:18px;padding:0 0 0 10px;cursor:pointer;}
+  .empty-msg{text-align:center;color:var(--muted);font-size:13px;padding:30px 0;}
+  .note{background:#fff7ed;border:1px solid #fde68a;color:#92400e;font-size:12.5px;border-radius:10px;
+        padding:10px 12px;margin-bottom:14px;line-height:1.5;}
+  .week-table{width:100%;border-collapse:collapse;font-size:12.5px;}
+  .week-table th, .week-table td{border-bottom:1px solid var(--border);padding:6px 4px;text-align:left;vertical-align:top;}
+  .week-table th{color:var(--muted);font-weight:600;}
+
+  .pantry-item{display:flex;justify-content:space-between;align-items:center;padding:8px 0;gap:8px;}
+  .pantry-item + .pantry-item{border-top:1px solid var(--border);}
+  .pantry-item .pname{font-size:14px;flex:1;}
+  .pantry-item.out .pname{color:var(--muted);text-decoration:line-through;}
+  .pill{border:none;border-radius:999px;padding:6px 14px;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;}
+  .pill-on{background:#ecfdf5;color:#15803d;}
+  .pill-off{background:#fef2f2;color:#b91c1c;}
+  .pdel{background:none;border:none;color:#9ca3af;font-size:16px;cursor:pointer;padding:2px 4px;margin-left:4px;}
+  .out-alert{border:1.5px solid #fecaca;background:#fff1f2;color:#b91c1c;}
+  .toast-box{position:fixed;left:0;right:0;bottom:18px;display:flex;flex-direction:column;align-items:center;gap:8px;
+             pointer-events:none;z-index:50;}
+  .toast-item{background:#1f2937;color:#fff;font-size:13px;padding:10px 16px;border-radius:10px;
+              box-shadow:0 4px 14px rgba(0,0,0,.2);max-width:88vw;}
+  .cat-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;}
+  .cat-title .t{font-weight:700;font-size:15px;}
+  .cat-title button{background:none;border:none;color:#9ca3af;font-size:15px;cursor:pointer;}
+  .muted{color:var(--muted);font-size:13px;}
+</style>
+<main>
+
+  <div id="rejaSection">
+    <div class="note">Eslatma: bu sahifada rejani tuzamiz va ko'ramiz. Haqiqiy telefon bildirishnomasi (ovqat vaqti kelganda signal berish) faqat Android ilova (APK) qurilgandan keyin ishlaydi.</div>
+
+    <div class="card">
+      <div id="dayTitle" style="font-weight:700;font-size:15px;margin-bottom:10px;">—</div>
+      <div class="row">
+        <button class="btn" id="openAddBtn">+ Taom qo'shish</button>
+        <button class="btn secondary" id="toggleWeekBtn">Hafta ko'rinishi</button>
+      </div>
+    </div>
+
+    <div id="addForm" class="card hidden">
+      <label>Vaqt</label>
+      <input type="time" id="f_time" value="08:00">
+      <label>Taom nomi</label>
+      <input type="text" id="f_name" placeholder="masalan: osh, lag'mon, sho'rva">
+      <div class="row" style="margin-top:14px;">
+        <button class="btn secondary" id="cancelAddBtn">Bekor qilish</button>
+        <button class="btn" id="saveMealBtn">Saqlash</button>
+      </div>
+    </div>
+
+    <div id="mealList"></div>
+
+    <div id="weekView" class="card hidden">
+      <div style="font-weight:700;margin-bottom:10px;">Hafta bo'yicha reja</div>
+      <table class="week-table" id="weekTable"></table>
+    </div>
+  </div>
+
+  <div id="omborSection" class="hidden">
+    <div class="note">Har mahsulot yonida "Bor" / "Yo'q" belgisi bor. Mahsulot tugaganda ustiga bosib "Yo'q" qiling — ro'yxat yuqorisida "Tugagan mahsulotlar" qatorida chiqadi. Haqiqiy telefon bildirishnomasi faqat Android ilova (APK) qurilgandan keyin ishlaydi.</div>
+    <div id="omborCats"></div>
+    <div class="card">
+      <label>Yangi toifa nomi</label>
+      <input type="text" id="newCatName" placeholder="masalan: Konserva mahsulotlari">
+      <div class="row" style="margin-top:10px;">
+        <button class="btn secondary" id="addCatBtn">+ Yangi toifa qo'shish</button>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+(function(){
+  "use strict";
+  var KEY = "taomrejasi_v1";
+  var K_OMBOR = "taomrejasi_ombor_v1";
+  var DAYS = ["Dushanba","Seshanba","Chorshanba","Payshanba","Juma","Shanba","Yakshanba"];
+  var DAYS_SHORT = ["Dush","Sesh","Chor","Pay","Jum","Shan","Yak"];
+
+  var plan = {}; // { "Dushanba": [{id,time,name}], ... }
+  var activeDay = DAYS[0];
+  var weekMode = false;
+  var mode = "reja";
+
+  var PLAN_DEFAULT = {
+    "Dushanba": [
+      {time:"07:30", name:"Choy, non, tuxum qovurdoq"},
+      {time:"10:00", name:"Mastava"},
+      {time:"15:00", name:"Kartoshka qovurdoq"}
+    ],
+    "Seshanba": [
+      {time:"07:30", name:"Suzma, non, choy"},
+      {time:"10:00", name:"Osh (palov)"},
+      {time:"15:00", name:"Sabzavotli sho'rva"}
+    ],
+    "Chorshanba": [
+      {time:"07:30", name:"Qaymoq, asal, non, choy"},
+      {time:"10:00", name:"Lag'mon"},
+      {time:"15:00", name:"Tuxum qovurdoq"}
+    ],
+    "Payshanba": [
+      {time:"07:30", name:"Choy, non, murabbo"},
+      {time:"10:00", name:"Manti"},
+      {time:"15:00", name:"Sutli guruch bo'tqasi"}
+    ],
+    "Juma": [
+      {time:"07:30", name:"Qatiq, non, choy"},
+      {time:"10:00", name:"Chuchvara"},
+      {time:"15:00", name:"Go'shtli qovurdoq"}
+    ],
+    "Shanba": [
+      {time:"07:30", name:"Tuxum qovurdoq, choy, non"},
+      {time:"10:00", name:"Osh (palov)"},
+      {time:"15:00", name:"Mastava"}
+    ],
+    "Yakshanba": [
+      {time:"07:30", name:"Qaymoq, asal, non, choy"},
+      {time:"10:00", name:"Norin"},
+      {time:"15:00", name:"Sabzavotli qovurdoq"}
+    ]
+  };
+
+  var OMBOR_DEFAULT = [
+    {name:"Non va un mahsulotlari", items:[
+      {name:"Non", qty:"14-21 dona"},
+      {name:"Un", qty:"3 kg"},
+      {name:"Makaron", qty:"1 kg"},
+      {name:"Lag'mon xamiri", qty:"1 kg"},
+      {name:"Patir", qty:"2 dona"}
+    ]},
+    {name:"Choy va shirinliklar", items:[
+      {name:"Qora choy", qty:"200 g"},
+      {name:"Ko'k choy", qty:"100 g"},
+      {name:"Shakar", qty:"2 kg"},
+      {name:"Novvot", qty:"500 g"},
+      {name:"Asal", qty:"300 g"},
+      {name:"Murabbo", qty:"1 banka"},
+      {name:"Pechenye", qty:"1 kg"}
+    ]},
+    {name:"Ziravorlar va qo'shimchalar", items:[
+      {name:"Tuz", qty:"1 kg"},
+      {name:"Zira", qty:"100 g"},
+      {name:"Qora murch", qty:"50 g"},
+      {name:"Qizil qalampir", qty:"50 g"},
+      {name:"Paprika", qty:"50 g"},
+      {name:"Zarchava", qty:"50 g"},
+      {name:"Kashnich urug'i", qty:"50 g"},
+      {name:"Osh uchun ziravor", qty:"1 quti"},
+      {name:"Lavr yaprog'i", qty:"1 pachka"},
+      {name:"Sarimsoq", qty:"3 bosh"},
+      {name:"Kunjut", qty:"100 g"}
+    ]},
+    {name:"Yog' va souslar", items:[
+      {name:"Paxta yoki kungaboqar yog'i", qty:"3 litr"},
+      {name:"Tomat pastasi", qty:"1 banka"},
+      {name:"Mayonez", qty:"500 g"},
+      {name:"Ketchup", qty:"1 dona"},
+      {name:"Sirka", qty:"1 dona"}
+    ]},
+    {name:"Go'sht va sut mahsulotlari", items:[
+      {name:"Mol go'shti", qty:"3 kg"},
+      {name:"Tovuq", qty:"2 kg"},
+      {name:"Tuxum", qty:"30 dona"},
+      {name:"Sut", qty:"3 litr"},
+      {name:"Qatiq", qty:"2 litr"},
+      {name:"Suzma va qaymoq", qty:"1 kg"},
+      {name:"Pishloq", qty:"300 g"}
+    ]},
+    {name:"Sabzavot va mevalar", items:[
+      {name:"Kartoshka", qty:"5 kg"},
+      {name:"Sabzi", qty:"3 kg"},
+      {name:"Piyoz", qty:"3 kg"},
+      {name:"Pomidor", qty:"2 kg"},
+      {name:"Bodring", qty:"1.5 kg"},
+      {name:"Bolg'or qalampiri", qty:"1 kg"},
+      {name:"Ko'kat", qty:"5 bog'"},
+      {name:"Limon", qty:"4 dona"},
+      {name:"Olma va boshqa mevalar", qty:"3 kg"}
+    ]},
+    {name:"Dukkakli va boshqa mahsulotlar", items:[
+      {name:"Guruch", qty:"2 kg"},
+      {name:"Mosh", qty:"500 g"},
+      {name:"No'xat", qty:"500 g"},
+      {name:"Loviya", qty:"500 g"},
+      {name:"Yorma", qty:"500 g"},
+      {name:"Sariyog'", qty:"500 g"}
+    ]}
+  ];
+
+  var ombor = [];
+  var omborOpenCat = null;
+
+  function uid(){ return Date.now() + Math.random().toString(36).slice(2,7); }
+
+  function loadSafe(){
+    var raw = localStorage.getItem(KEY);
+    if(raw === null){
+      plan = {};
+      DAYS.forEach(function(d){
+        plan[d] = (PLAN_DEFAULT[d] || []).map(function(m){
+          return { id: uid(), time: m.time, name: m.name };
+        });
+      });
+      saveSafe();
+    } else {
+      try{ plan = JSON.parse(raw) || {}; }catch(e){ plan = {}; }
+      // bir martalik ko'chirish: tushlik/obed 13:00->10:00, kechki ovqat/ujin 19:30->15:00
+      if(!localStorage.getItem("taomrejasi_time_migration_v1")){
+        DAYS.forEach(function(d){
+          (plan[d] || []).forEach(function(m){
+            if(m.time === "13:00") m.time = "10:00";
+            else if(m.time === "19:30") m.time = "15:00";
+          });
+        });
+        try{ localStorage.setItem("taomrejasi_time_migration_v1", "1"); }catch(e){}
+        saveSafe();
+      }
+    }
+    DAYS.forEach(function(d){ if(!plan[d]) plan[d] = []; });
+
+    var ombRaw = localStorage.getItem(K_OMBOR);
+    if(ombRaw === null){
+      ombor = OMBOR_DEFAULT.map(function(cat){
+        return { id: uid(), name: cat.name, items: cat.items.map(function(it){
+          return { id: uid(), name: it.name, bor: true };
+        }) };
+      });
+      saveOmbor();
+    } else {
+      try{ ombor = JSON.parse(ombRaw) || []; }catch(e){ ombor = []; }
+      // eski versiyada "qty" (miqdor) maydoni bor edi — endi faqat bor/yo'q holati ishlatiladi
+      ombor.forEach(function(cat){
+        (cat.items || []).forEach(function(it){
+          if(it.bor === undefined) it.bor = true;
+        });
+      });
+    }
+  }
+  function syncToNative(){
+    try{
+      if(window.AndroidBridge){
+        window.AndroidBridge.savePlan(JSON.stringify(plan));
+        window.AndroidBridge.saveOmbor(JSON.stringify(ombor));
+      }
+    }catch(e){}
+  }
+  function saveSafe(){
+    try{ localStorage.setItem(KEY, JSON.stringify(plan)); }catch(e){}
+    syncToNative();
+  }
+  function saveOmbor(){
+    try{ localStorage.setItem(K_OMBOR, JSON.stringify(ombor)); }catch(e){}
+    syncToNative();
+  }
+  function el(tag, cls, html){
+    var e = document.createElement(tag);
+    if(cls) e.className = cls;
+    if(html !== undefined) e.innerHTML = html;
+    return e;
+  }
+
+  var dayBar = document.getElementById("dayBar");
+  var dayTitle = document.getElementById("dayTitle");
+  var mealList = document.getElementById("mealList");
+  var weekView = document.getElementById("weekView");
+  var weekTable = document.getElementById("weekTable");
+  var openAddBtn = document.getElementById("openAddBtn");
+  var toggleWeekBtn = document.getElementById("toggleWeekBtn");
+  var addForm = document.getElementById("addForm");
+  var cancelAddBtn = document.getElementById("cancelAddBtn");
+  var saveMealBtn = document.getElementById("saveMealBtn");
+  var f_time = document.getElementById("f_time");
+  var f_name = document.getElementById("f_name");
+  var modeBar = document.getElementById("modeBar");
+  var rejaSection = document.getElementById("rejaSection");
+  var omborSection = document.getElementById("omborSection");
+  var omborCatsEl = document.getElementById("omborCats");
+  var newCatNameInp = document.getElementById("newCatName");
+  var addCatBtn = document.getElementById("addCatBtn");
+
+  modeBar.querySelectorAll("button").forEach(function(b){
+    b.addEventListener("click", function(){
+      mode = b.getAttribute("data-mode");
+      modeBar.querySelectorAll("button").forEach(function(x){ x.classList.toggle("active", x === b); });
+      dayBar.classList.toggle("hidden", mode !== "reja");
+      rejaSection.classList.toggle("hidden", mode !== "reja");
+      omborSection.classList.toggle("hidden", mode !== "ombor");
+      if(mode === "ombor") renderOmbor();
+    });
+  });
+
+  addCatBtn.addEventListener("click", function(){
+    var nm = newCatNameInp.value.trim();
+    if(!nm) return;
+    ombor.push({ id: uid(), name: nm, items: [] });
+    saveOmbor();
+    newCatNameInp.value = "";
+    renderOmbor();
+  });
+
+  function showToast(msg){
+    var t = document.getElementById("toastBox");
+    if(!t){
+      t = el("div","toast-box"); t.id = "toastBox";
+      document.body.appendChild(t);
+    }
+    var item = el("div","toast-item", escapeHtml(msg));
+    t.appendChild(item);
+    setTimeout(function(){ item.remove(); }, 4000);
+  }
+
+  function renderOmbor(){
+    omborCatsEl.innerHTML = "";
+
+    // tugagan mahsulotlar — yuqorida alohida ko'rinadi
+    var outItems = [];
+    ombor.forEach(function(cat){
+      cat.items.forEach(function(it){
+        if(!it.bor) outItems.push(cat.name + " — " + it.name);
+      });
+    });
+    if(outItems.length > 0){
+      var alertCard = el("div","card out-alert");
+      alertCard.innerHTML = '<div style="font-weight:700;margin-bottom:6px;">⚠ Tugagan mahsulotlar (' + outItems.length + ')</div>' +
+        outItems.map(function(t){ return '<div style="font-size:13.5px;">' + escapeHtml(t) + '</div>'; }).join("");
+      omborCatsEl.appendChild(alertCard);
+    }
+
+    ombor.forEach(function(cat){
+      var card = el("div","card");
+      var title = el("div","cat-title",'<div class="t">' + escapeHtml(cat.name) + '</div>');
+      var delCatBtn = document.createElement("button");
+      delCatBtn.textContent = "🗑";
+      delCatBtn.addEventListener("click", function(){
+        if(!confirm("\"" + cat.name + "\" toifasini butun mahsulotlari bilan o'chirasizmi?")) return;
+        ombor = ombor.filter(function(c){ return c.id !== cat.id; });
+        saveOmbor(); renderOmbor();
+      });
+      title.appendChild(delCatBtn);
+      card.appendChild(title);
+
+      var list = el("div","");
+      cat.items.forEach(function(it){
+        var row = el("div","pantry-item" + (it.bor ? "" : " out"));
+        var nameEl = el("span","pname", escapeHtml(it.name));
+        row.appendChild(nameEl);
+
+        var toggle = el("button","pill " + (it.bor ? "pill-on" : "pill-off"), it.bor ? "Bor" : "Yo'q");
+        toggle.addEventListener("click", function(){
+          it.bor = !it.bor;
+          saveOmbor();
+          if(!it.bor){
+            showToast(cat.name + ": \"" + it.name + "\" tugadi — qolmadi!");
+          }
+          renderOmbor();
+        });
+        row.appendChild(toggle);
+
+        var delBtn = document.createElement("button"); delBtn.className = "pdel"; delBtn.textContent = "✕";
+        delBtn.addEventListener("click", function(){
+          cat.items = cat.items.filter(function(x){ return x.id !== it.id; });
+          saveOmbor(); renderOmbor();
+        });
+        row.appendChild(delBtn);
+        list.appendChild(row);
+      });
+      if(cat.items.length === 0) list.appendChild(el("div","muted","Hali mahsulot yo'q."));
+      card.appendChild(list);
+
+      var isOpen = omborOpenCat === cat.id;
+      if(isOpen){
+        var form = el("div","");
+        form.style.marginTop = "10px";
+        form.innerHTML =
+          '<label>Mahsulot nomi</label><input type="text" id="pf_name">' +
+          '<div class="row" style="margin-top:10px;"><button class="btn secondary" id="pf_cancel">Bekor qilish</button><button class="btn" id="pf_save">Saqlash</button></div>';
+        card.appendChild(form);
+        var nameInp = form.querySelector("#pf_name");
+        form.querySelector("#pf_cancel").addEventListener("click", function(){
+          omborOpenCat = null; renderOmbor();
+        });
+        form.querySelector("#pf_save").addEventListener("click", function(){
+          var nm = nameInp.value.trim();
+          if(!nm){ nameInp.focus(); return; }
+          cat.items.push({ id: uid(), name: nm, bor: true });
+          saveOmbor();
+          omborOpenCat = null;
+          renderOmbor();
+        });
+      } else {
+        var addItemBtn = el("button","btn secondary","+ Mahsulot qo'shish");
+        addItemBtn.style.marginTop = "6px";
+        addItemBtn.addEventListener("click", function(){
+          omborOpenCat = cat.id; renderOmbor();
+        });
+        card.appendChild(addItemBtn);
+      }
+
+      omborCatsEl.appendChild(card);
+    });
+  }
+
+  DAYS.forEach(function(d, i){
+    var b = document.createElement("button");
+    b.innerHTML = DAYS_SHORT[i] + '<span class="cnt" id="cnt_' + i + '"></span>';
+    b.addEventListener("click", function(){
+      activeDay = d;
+      weekMode = false;
+      renderAll();
+    });
+    b.setAttribute("data-day", d);
+    dayBar.appendChild(b);
+  });
+
+  var editingMealId = null;
+
+  openAddBtn.addEventListener("click", function(){
+    editingMealId = null;
+    f_time.value = "08:00";
+    f_name.value = "";
+    addForm.classList.remove("hidden");
+  });
+  cancelAddBtn.addEventListener("click", function(){ editingMealId = null; addForm.classList.add("hidden"); });
+  saveMealBtn.addEventListener("click", function(){
+    var name = f_name.value.trim();
+    if(!name){ f_name.focus(); return; }
+    if(editingMealId){
+      var existing = plan[activeDay].filter(function(x){ return x.id === editingMealId; })[0];
+      if(existing){ existing.time = f_time.value || "08:00"; existing.name = name; }
+      editingMealId = null;
+    } else {
+      plan[activeDay].push({ id: Date.now(), time: f_time.value || "08:00", name: name });
+    }
+    saveSafe();
+    addForm.classList.add("hidden");
+    renderAll();
+  });
+
+  toggleWeekBtn.addEventListener("click", function(){
+    weekMode = !weekMode;
+    renderAll();
+  });
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+
+  function renderDayButtons(){
+    var btns = dayBar.querySelectorAll("button");
+    btns.forEach(function(b){
+      var d = b.getAttribute("data-day");
+      b.classList.toggle("active", !weekMode && d === activeDay);
+    });
+    DAYS.forEach(function(d, i){
+      var el = document.getElementById("cnt_" + i);
+      var n = plan[d].length;
+      el.textContent = n > 0 ? ("(" + n + ")") : "";
+    });
+  }
+
+  function renderDay(){
+    dayTitle.textContent = activeDay;
+    toggleWeekBtn.textContent = "Hafta ko'rinishi";
+    var list = plan[activeDay].slice().sort(function(a,b){ return a.time < b.time ? -1 : 1; });
+    mealList.innerHTML = "";
+    if(list.length === 0){
+      var p = document.createElement("div");
+      p.className = "empty-msg";
+      p.textContent = "Bu kunga hali taom qo'shilmagan.";
+      mealList.appendChild(p);
+      return;
+    }
+    list.forEach(function(m){
+      var row = document.createElement("div");
+      row.className = "meal";
+      row.innerHTML =
+        '<div class="time">' + m.time + '</div>' +
+        '<div class="name">' + escapeHtml(m.name) + '</div>';
+      var edit = document.createElement("button");
+      edit.className = "del";
+      edit.textContent = "✎";
+      edit.addEventListener("click", function(){
+        editingMealId = m.id;
+        f_time.value = m.time;
+        f_name.value = m.name;
+        addForm.classList.remove("hidden");
+      });
+      row.appendChild(edit);
+      var del = document.createElement("button");
+      del.className = "del";
+      del.textContent = "✕";
+      del.addEventListener("click", function(){
+        plan[activeDay] = plan[activeDay].filter(function(x){ return x.id !== m.id; });
+        saveSafe();
+        renderAll();
+      });
+      row.appendChild(del);
+      mealList.appendChild(row);
+    });
+  }
+
+  function renderWeek(){
+    dayTitle.textContent = "Butun hafta";
+    toggleWeekBtn.textContent = "Kun ko'rinishi";
+    mealList.innerHTML = "";
+    weekTable.innerHTML = "";
+    var thead = document.createElement("tr");
+    ["Kun","Taomlar (vaqti bilan)"].forEach(function(h){
+      var th = document.createElement("th");
+      th.textContent = h;
+      thead.appendChild(th);
+    });
+    weekTable.appendChild(thead);
+    DAYS.forEach(function(d){
+      var tr = document.createElement("tr");
+      var tdDay = document.createElement("td");
+      tdDay.textContent = d;
+      tdDay.style.fontWeight = "600";
+      tdDay.style.whiteSpace = "nowrap";
+      var tdMeals = document.createElement("td");
+      var list = plan[d].slice().sort(function(a,b){ return a.time < b.time ? -1 : 1; });
+      if(list.length === 0){
+        tdMeals.innerHTML = '<span style="color:var(--muted)">—</span>';
+      } else {
+        tdMeals.innerHTML = list.map(function(m){
+          return '<div>' + m.time + ' — ' + escapeHtml(m.name) + '</div>';
+        }).join("");
+      }
+      tr.appendChild(tdDay);
+      tr.appendChild(tdMeals);
+      weekTable.appendChild(tr);
+    });
+  }
+
+  function renderAll(){
+    renderDayButtons();
+    addForm.classList.add("hidden");
+    editingMealId = null;
+    if(weekMode){
+      mealList.classList.add("hidden");
+      weekView.classList.remove("hidden");
+      renderWeek();
+    } else {
+      mealList.classList.remove("hidden");
+      weekView.classList.add("hidden");
+      renderDay();
+    }
+  }
+
+  loadSafe();
+  renderAll();
+  syncToNative();
+})();
+</script>
+</body>
+</html>
