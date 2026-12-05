@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Uy (home) siluyeti -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,28 L80,52 L71,52 L71,80 L37,80 L37,52 L28,52 Z" />
+    <path
+        android:fillColor="#0F766E"
+        android:pathData="M45,80 L63,80 L63,66 L45,66 Z" />
+    <!-- Tanga (pul) belgisi -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M75,65 m-14,0 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0" />
+    <path
+        android:fillColor="#FFFBEB"
+        android:pathData="M75,65 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M71,59 L79,59 L79,62 L76.2,62 L76.2,71 L73.8,71 L73.8,62 L71,62 Z" />
+</vector>
