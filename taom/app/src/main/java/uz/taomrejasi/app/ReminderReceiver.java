@@ -37,22 +37,14 @@ public class ReminderReceiver extends BroadcastReceiver {
             }catch(Exception ignored){}
         }
 
-        List<String> outOfStock = new ArrayList<>();
-        String omborJson = DataStore.getOmbor(ctx);
-        if(omborJson != null){
+        List<String> shoppingList = new ArrayList<>();
+        String shoppingJson = DataStore.getShopping(ctx);
+        if(shoppingJson != null){
             try{
-                JSONArray cats = new JSONArray(omborJson);
-                for(int c = 0; c < cats.length(); c++){
-                    JSONObject cat = cats.optJSONObject(c);
-                    if(cat == null) continue;
-                    JSONArray items = cat.optJSONArray("items");
-                    if(items == null) continue;
-                    for(int i = 0; i < items.length(); i++){
-                        JSONObject it = items.optJSONObject(i);
-                        if(it != null && !it.optBoolean("bor", true)){
-                            outOfStock.add(it.optString("name"));
-                        }
-                    }
+                JSONArray arr = new JSONArray(shoppingJson);
+                for(int i = 0; i < arr.length(); i++){
+                    String s = arr.optString(i, null);
+                    if(s != null) shoppingList.add(s);
                 }
             }catch(Exception ignored){}
         }
@@ -63,8 +55,8 @@ public class ReminderReceiver extends BroadcastReceiver {
         } else {
             text.append(TextUtils.join(", ", meals));
         }
-        if(!outOfStock.isEmpty()){
-            text.append("\n\nBozordan kerak: ").append(TextUtils.join(", ", outOfStock));
+        if(!shoppingList.isEmpty()){
+            text.append("\n\nBozordan kerak:\n").append(TextUtils.join("\n", shoppingList));
         }
 
         NotificationHelper.show(ctx, notifId, "Taom rejasi — " + mealTime, text.toString());

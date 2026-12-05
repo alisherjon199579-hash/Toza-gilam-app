@@ -55,5 +55,10 @@ public class MainActivity extends Activity {
         public void saveOmbor(String json){
             DataStore.saveOmbor(activity, json);
         }
+
+        @JavascriptInterface
+        public void saveShopping(String json){
+            DataStore.saveShopping(activity, json);
+        }
     }
 }
