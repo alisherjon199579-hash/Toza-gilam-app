@@ -14,9 +14,11 @@ Ishga tushirish:  python3 kundalik.py
 Portni/ma'lumotlar joyini o'zgartirish uchun KUNDALIK_PORT / KUNDALIK_DATA muhit o'zgaruvchilaridan foydalaning.
 """
 import base64
+import csv
 import hashlib
 import hmac
 import http.server
+import io
 import json
 import os
 import re
@@ -34,6 +36,8 @@ os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(DATA_DIR, 'kundalik.db')
 LIBRARY_DIR = os.path.join(DATA_DIR, 'library')
 os.makedirs(LIBRARY_DIR, exist_ok=True)
+VIDEO_DIR = os.path.join(DATA_DIR, 'videos')
+os.makedirs(VIDEO_DIR, exist_ok=True)
 PORT = int(os.environ.get('KUNDALIK_PORT', '8092'))
 TZ = timezone(timedelta(hours=5))
 LOCK = threading.Lock()
@@ -160,6 +164,26 @@ def db():
         uploaded_by TEXT,
         created_at INTEGER
     )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS videos(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        class_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        url TEXT,
+        filename TEXT,
+        stored_name TEXT,
+        size INTEGER,
+        uploaded_by TEXT,
+        created_at INTEGER
+    )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS messages(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        class_id INTEGER NOT NULL,
+        sender_name TEXT NOT NULL,
+        sender_role TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at INTEGER
+    )''')
     c.execute('CREATE INDEX IF NOT EXISTS grades_sd ON grades(student_id, date)')
     c.execute('CREATE INDEX IF NOT EXISTS hw_class_date ON homework(class_id, date)')
     c.execute('CREATE INDEX IF NOT EXISTS ann_class ON announcements(class_id)')
@@ -168,6 +192,8 @@ def db():
     c.execute('CREATE INDEX IF NOT EXISTS examq_exam ON exam_questions(exam_id)')
     c.execute('CREATE INDEX IF NOT EXISTS examsub_exam ON exam_submissions(exam_id)')
     c.execute('CREATE INDEX IF NOT EXISTS library_class ON library_files(class_id)')
+    c.execute('CREATE INDEX IF NOT EXISTS videos_class ON videos(class_id)')
+    c.execute('CREATE INDEX IF NOT EXISTS messages_class ON messages(class_id, id)')
     if not c.execute('SELECT 1 FROM subjects LIMIT 1').fetchone():
         for s in DEFAULT_SUBJECTS:
             c.execute('INSERT OR IGNORE INTO subjects(name) VALUES(?)', (s,))
@@ -336,6 +362,104 @@ def student_class_id(c, student_id):
     return row['class_id'] if row else None
 
 
+def _pdf_esc(s):
+    return str(s).replace('\\', r'\\').replace('(', r'\(').replace(')', r'\)')
+
+
+def build_simple_pdf(title, col_headers, rows, col_widths=None):
+    """Stdlib-only (hech qanday tashqi kutubxonasiz) oddiy PDF hosil qilish:
+    sarlavha + monospace jadval, A4, kerak bo'lsa bir nechta sahifaga bo'linadi."""
+    page_w, page_h = 595, 842
+    margin_x, top_y, bottom_y = 40, 800, 40
+    line_h = 14
+    title_size = 14
+    body_size = 9
+
+    if col_widths is None:
+        col_widths = [max(8, len(str(h)) + 2) for h in col_headers]
+
+    def fmt_row(cells):
+        parts = []
+        for i, cell in enumerate(cells):
+            w = col_widths[i] if i < len(col_widths) else 12
+            parts.append(str(cell)[:w].ljust(w))
+        return ' '.join(parts)
+
+    header_line = fmt_row(col_headers)
+    sep_line = '-' * len(header_line)
+    all_lines = [header_line, sep_line] + [fmt_row(r) for r in rows]
+
+    lines_per_first_page = (top_y - 60 - bottom_y) // line_h
+    lines_per_page = (top_y - bottom_y) // line_h
+
+    pages_lines = []
+    idx = 0
+    first = True
+    while idx < len(all_lines) or not pages_lines:
+        cap = lines_per_first_page if first else lines_per_page
+        chunk = all_lines[idx:idx + cap]
+        pages_lines.append((chunk, first))
+        idx += cap
+        first = False
+        if idx >= len(all_lines):
+            break
+
+    objects = []
+
+    def add_obj(content_bytes):
+        objects.append(content_bytes)
+        return len(objects)
+
+    content_obj_nums = []
+    for chunk, is_first in pages_lines:
+        stream_parts = []
+        y = top_y
+        if is_first:
+            stream_parts.append('BT /FB %d Tf %d %d Td (%s) Tj ET' % (title_size, margin_x, y, _pdf_esc(title)))
+            y -= title_size + 10
+        for ln in chunk:
+            stream_parts.append('BT /FC %d Tf %d %d Td (%s) Tj ET' % (body_size, margin_x, y, _pdf_esc(ln)))
+            y -= line_h
+        stream = '\n'.join(stream_parts).encode('latin-1', errors='replace')
+        content_bytes = b'<< /Length %d >>\nstream\n' % len(stream) + stream + b'\nendstream'
+        content_obj_nums.append(add_obj(content_bytes))
+
+    font_courier_num = add_obj(b'<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>')
+    font_helv_bold_num = add_obj(b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>')
+
+    page_obj_nums = []
+    for _ in content_obj_nums:
+        page_obj_nums.append(add_obj(b'PLACEHOLDER_PAGE'))
+
+    pages_root_num = add_obj(b'PLACEHOLDER_PAGES')
+    kids = b' '.join(b'%d 0 R' % n for n in page_obj_nums)
+    objects[pages_root_num - 1] = b'<< /Type /Pages /Kids [ ' + kids + b' ] /Count %d >>' % len(page_obj_nums)
+    for pn, cn in zip(page_obj_nums, content_obj_nums):
+        objects[pn - 1] = (
+            b'<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+            b'/Resources << /Font << /FC %d 0 R /FB %d 0 R >> >> /Contents %d 0 R >>'
+        ) % (pages_root_num, page_w, page_h, font_courier_num, font_helv_bold_num, cn)
+
+    catalog_num = add_obj(b'<< /Type /Catalog /Pages %d 0 R >>' % pages_root_num)
+
+    out = bytearray()
+    out += b'%PDF-1.4\n'
+    offsets = [0] * (len(objects) + 1)
+    for i, obj in enumerate(objects, start=1):
+        offsets[i] = len(out)
+        out += b'%d 0 obj\n' % i
+        out += obj
+        out += b'\nendobj\n'
+    xref_start = len(out)
+    out += b'xref\n0 %d\n' % (len(objects) + 1)
+    out += b'0000000000 65535 f \n'
+    for i in range(1, len(objects) + 1):
+        out += b'%010d 00000 n \n' % offsets[i]
+    out += b'trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF' % (
+        len(objects) + 1, catalog_num, xref_start)
+    return bytes(out)
+
+
 class H(http.server.BaseHTTPRequestHandler):
     server_version = 'Kundalik/2.0'
 
@@ -441,6 +565,18 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_library_download(q)
             if u.path == '/api/home':
                 return self.api_home()
+            if u.path == '/api/videos':
+                return self.api_videos_list()
+            if u.path == '/api/videos/download':
+                return self.api_video_download(q)
+            if u.path == '/api/chat':
+                return self.api_chat_get(q)
+            if u.path == '/api/rating':
+                return self.api_rating(q)
+            if u.path == '/api/report/csv':
+                return self.api_report_csv(q)
+            if u.path == '/api/report/pdf':
+                return self.api_report_pdf(q)
             if u.path == '/ping':
                 return self.send(200, {'ok': True})
         except Exception as e:
@@ -509,6 +645,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_library_upload(b)
             if u.path == '/api/library/delete':
                 return self.api_library_delete(b)
+            if u.path == '/api/videos/add':
+                return self.api_video_add(b)
+            if u.path == '/api/videos/delete':
+                return self.api_video_delete(b)
+            if u.path == '/api/chat/send':
+                return self.api_chat_send(b)
         except ValueError as e:
             return self.send(400, {'error': str(e)})
         except Exception as e:
@@ -1407,6 +1549,291 @@ class H(http.server.BaseHTTPRequestHandler):
         except Exception:
             pass
         return self.send(200, {'ok': True})
+
+    # ---- video darslar ----
+    def api_videos_list(self):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        c = db()
+        class_id = self.my_class_id(me, c)
+        if not class_id:
+            c.close()
+            return self.send(200, {'list': []})
+        rows = c.execute('SELECT id, title, kind, url, filename, size, created_at FROM videos '
+                          'WHERE class_id=? ORDER BY id DESC', (class_id,)).fetchall()
+        c.close()
+        return self.send(200, {'list': [dict(r) for r in rows]})
+
+    def api_video_add(self, b):
+        me = self.auth()
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        c = db()
+        if me['role'] == 'admin':
+            class_id = b.get('class_id')
+            if not class_id:
+                c.close()
+                return self.send(400, {'error': "class_id kerak."})
+            class_id = int(class_id)
+        else:
+            class_id = me['class_id']
+        title = str(b.get('title') or '').strip()
+        url = str(b.get('url') or '').strip()
+        filename = str(b.get('filename') or '').strip()
+        content_b64 = b.get('content_base64') or ''
+        if not title:
+            c.close()
+            return self.send(400, {'error': "Video nomini kiriting."})
+        if not url and not content_b64:
+            c.close()
+            return self.send(400, {'error': "Havola kiriting yoki video fayl yuklang."})
+        stored_name = None
+        size = None
+        kind = 'link'
+        if content_b64:
+            kind = 'file'
+            try:
+                raw = base64.b64decode(content_b64)
+            except Exception:
+                c.close()
+                return self.send(400, {'error': "Fayl noto'g'ri."})
+            if len(raw) > 60_000_000:
+                c.close()
+                return self.send(400, {'error': "Video fayl juda katta (60MB dan oshmasin)."})
+            stored_name = secrets.token_hex(16) + '_' + re.sub(r'[^A-Za-z0-9_.-]', '_', filename or 'video.mp4')[-120:]
+            with open(os.path.join(VIDEO_DIR, stored_name), 'wb') as f:
+                f.write(raw)
+            size = len(raw)
+            url = None
+        c.execute('INSERT INTO videos(class_id, title, kind, url, filename, stored_name, size, uploaded_by, created_at) '
+                  'VALUES(?,?,?,?,?,?,?,?,?)',
+                  (class_id, title, kind, url, filename or None, stored_name, size, me['name'], int(time.time())))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    def api_video_download(self, q):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        vid = q.get('id')
+        c = db()
+        row = c.execute('SELECT * FROM videos WHERE id=?', (vid,)).fetchone()
+        if not row:
+            c.close()
+            return self.send(404, {'error': "Topilmadi."})
+        class_id = self.my_class_id(me, c)
+        c.close()
+        if row['class_id'] != class_id or row['kind'] != 'file':
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        path = os.path.join(VIDEO_DIR, row['stored_name'])
+        try:
+            data = open(path, 'rb').read()
+        except Exception:
+            return self.send(404, {'error': "Fayl topilmadi."})
+        self.send_response(200)
+        self.send_header('Content-Type', 'video/mp4')
+        self.send_header('Content-Length', str(len(data)))
+        safe_name = (row['filename'] or 'video.mp4').replace('"', '')
+        self.send_header('Content-Disposition', 'inline; filename="%s"' % safe_name)
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except Exception:
+            pass
+
+    def api_video_delete(self, b):
+        me = self.auth()
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        vid = b.get('id')
+        c = db()
+        row = c.execute('SELECT * FROM videos WHERE id=?', (vid,)).fetchone()
+        if not row:
+            c.close()
+            return self.send(404, {'error': "Topilmadi."})
+        if me['role'] == 'teacher' and row['class_id'] != me['class_id']:
+            c.close()
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        c.execute('DELETE FROM videos WHERE id=?', (vid,))
+        c.commit()
+        c.close()
+        if row['stored_name']:
+            try:
+                os.remove(os.path.join(VIDEO_DIR, row['stored_name']))
+            except Exception:
+                pass
+        return self.send(200, {'ok': True})
+
+    # ---- chat (sinf guruh chati) ----
+    def api_chat_get(self, q):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        c = db()
+        class_id = self.my_class_id(me, c)
+        if not class_id:
+            c.close()
+            return self.send(200, {'list': []})
+        rows = c.execute('SELECT id, sender_name, sender_role, text, created_at FROM messages '
+                          'WHERE class_id=? ORDER BY id DESC LIMIT 200', (class_id,)).fetchall()
+        c.close()
+        out = [dict(r) for r in rows]
+        out.reverse()
+        return self.send(200, {'list': out})
+
+    def api_chat_send(self, b):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        c = db()
+        class_id = self.my_class_id(me, c)
+        if not class_id:
+            c.close()
+            return self.send(400, {'error': "Sinf topilmadi."})
+        text = str(b.get('text') or '').strip()
+        if not text:
+            c.close()
+            return self.send(400, {'error': "Xabar matnini kiriting."})
+        c.execute('INSERT INTO messages(class_id, sender_name, sender_role, text, created_at) VALUES(?,?,?,?,?)',
+                  (class_id, me['name'], me['role'], text[:2000], int(time.time())))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    # ---- reyting ----
+    def _class_rating_rows(self, c, class_id):
+        students = c.execute('SELECT id, full_name FROM students WHERE class_id=? AND active=1 '
+                              'ORDER BY full_name', (class_id,)).fetchall()
+        out = []
+        for s in students:
+            grades = c.execute('SELECT value FROM grades WHERE student_id=?', (s['id'],)).fetchall()
+            avg_grade = (sum(g['value'] for g in grades) / len(grades)) if grades else 0.0
+            att = c.execute('SELECT status FROM attendance WHERE student_id=?', (s['id'],)).fetchall()
+            if att:
+                score_map = {'keldi': 1.0, 'kech': 0.5, 'kelmadi': 0.0}
+                att_pct = 100.0 * sum(score_map.get(a['status'], 0.0) for a in att) / len(att)
+            else:
+                att_pct = 100.0
+            combined = (avg_grade / 5.0 * 100.0 * 0.6) + (att_pct * 0.4) if avg_grade or grades else att_pct * 0.4
+            out.append({'student_id': s['id'], 'full_name': s['full_name'],
+                        'avg_grade': round(avg_grade, 2), 'attendance_pct': round(att_pct, 1),
+                        'score': round(combined, 1)})
+        out.sort(key=lambda r: r['score'], reverse=True)
+        for i, r in enumerate(out, start=1):
+            r['rank'] = i
+        return out
+
+    def api_rating(self, q):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        c = db()
+        if me['role'] == 'admin':
+            class_id = q.get('class_id')
+            if not class_id:
+                c.close()
+                return self.send(400, {'error': "class_id kerak."})
+            class_id = int(class_id)
+        else:
+            class_id = self.my_class_id(me, c)
+        if not class_id:
+            c.close()
+            return self.send(200, {'list': []})
+        out = self._class_rating_rows(c, class_id)
+        c.close()
+        return self.send(200, {'list': out})
+
+    # ---- hisobot ----
+    def api_report_csv(self, q):
+        me = self.auth()
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        c = db()
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        if me['role'] == 'teacher' or q.get('scope') == 'class':
+            class_id = me['class_id'] if me['role'] == 'teacher' else q.get('class_id')
+            if not class_id:
+                c.close()
+                return self.send(400, {'error': "class_id kerak."})
+            class_id = int(class_id)
+            cls = c.execute('SELECT name FROM classes WHERE id=?', (class_id,)).fetchone()
+            w.writerow(['Sinf hisoboti: ' + (cls['name'] if cls else '')])
+            w.writerow(["O'quvchi", "O'rtacha baho", "Davomat %", 'Reyting o\'rni'])
+            for r in self._class_rating_rows(c, class_id):
+                w.writerow([r['full_name'], r['avg_grade'], r['attendance_pct'], r['rank']])
+            fname = 'sinf_hisoboti.csv'
+        else:
+            w.writerow(["Maktab bo'yicha hisobot"])
+            w.writerow(['Sinf', "O'qituvchi", "O'quvchilar soni", "O'rtacha baho", 'Davomat %'])
+            classes = c.execute('SELECT id, name FROM classes ORDER BY name').fetchall()
+            for cls in classes:
+                rows = self._class_rating_rows(c, cls['id'])
+                teacher = c.execute("SELECT name FROM users WHERE role='teacher' AND class_id=? AND active=1",
+                                    (cls['id'],)).fetchone()
+                n = len(rows)
+                avg_g = round(sum(r['avg_grade'] for r in rows) / n, 2) if n else 0
+                avg_a = round(sum(r['attendance_pct'] for r in rows) / n, 1) if n else 0
+                w.writerow([cls['name'], teacher['name'] if teacher else '', n, avg_g, avg_a])
+            fname = 'maktab_hisoboti.csv'
+        c.close()
+        data = ('﻿' + buf.getvalue()).encode('utf-8')
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/csv; charset=utf-8')
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Content-Disposition', 'attachment; filename="%s"' % fname)
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except Exception:
+            pass
+
+    def api_report_pdf(self, q):
+        me = self.auth()
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        c = db()
+        if me['role'] == 'teacher' or q.get('scope') == 'class':
+            class_id = me['class_id'] if me['role'] == 'teacher' else q.get('class_id')
+            if not class_id:
+                c.close()
+                return self.send(400, {'error': "class_id kerak."})
+            class_id = int(class_id)
+            cls = c.execute('SELECT name FROM classes WHERE id=?', (class_id,)).fetchone()
+            title = 'Sinf hisoboti: ' + (cls['name'] if cls else '')
+            headers = ["O'quvchi", "O'rtacha baho", "Davomat %", "O'rin"]
+            rows = [[r['full_name'], r['avg_grade'], r['attendance_pct'], r['rank']]
+                    for r in self._class_rating_rows(c, class_id)]
+            widths = [26, 14, 12, 6]
+            fname = 'sinf_hisoboti.pdf'
+        else:
+            title = "Maktab bo'yicha hisobot"
+            headers = ['Sinf', "O'qituvchi", "O'quvchilar", "O'rtacha baho", 'Davomat %']
+            rows = []
+            classes = c.execute('SELECT id, name FROM classes ORDER BY name').fetchall()
+            for cls in classes:
+                rr = self._class_rating_rows(c, cls['id'])
+                teacher = c.execute("SELECT name FROM users WHERE role='teacher' AND class_id=? AND active=1",
+                                    (cls['id'],)).fetchone()
+                n = len(rr)
+                avg_g = round(sum(x['avg_grade'] for x in rr) / n, 2) if n else 0
+                avg_a = round(sum(x['attendance_pct'] for x in rr) / n, 1) if n else 0
+                rows.append([cls['name'], teacher['name'] if teacher else '', n, avg_g, avg_a])
+            widths = [16, 20, 10, 12, 10]
+            fname = 'maktab_hisoboti.pdf'
+        c.close()
+        pdf_bytes = build_simple_pdf(title, headers, rows, col_widths=widths)
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/pdf')
+        self.send_header('Content-Length', str(len(pdf_bytes)))
+        self.send_header('Content-Disposition', 'attachment; filename="%s"' % fname)
+        self.end_headers()
+        try:
+            self.wfile.write(pdf_bytes)
+        except Exception:
+            pass
 
     # ---- bosh sahifa ----
     def api_home(self):

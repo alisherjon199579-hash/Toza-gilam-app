@@ -206,6 +206,7 @@
         {id:'bosh_sahifa', ic:'🏠', label:'Bosh sahifa'},
         {id:'teachers', ic:'🧑‍🏫', label:"O'qituvchilar"},
         {id:'schedule', ic:'🗓️', label:'Dars jadvali'},
+        {id:'report', ic:'📊', label:'Hisobot'},
         {id:'settings', ic:'⚙️', label:'Sozlamalar'}
       ];
     }
@@ -219,6 +220,10 @@
         {id:'homework', ic:'📚', label:'Vazifa'},
         {id:'exams', ic:'🧪', label:'Imtihon'},
         {id:'library', ic:'📂', label:'Kutubxona'},
+        {id:'videos', ic:'🎬', label:'Video darslar'},
+        {id:'chat', ic:'💬', label:'Chat'},
+        {id:'rating', ic:'🏆', label:'Reyting'},
+        {id:'report', ic:'📊', label:'Hisobot'},
         {id:'news', ic:'📢', label:'Xabarlar'}
       ];
     }
@@ -231,6 +236,9 @@
       {id:'homework', ic:'📚', label:'Vazifa'},
       {id:'exams', ic:'🧪', label:'Imtihon'},
       {id:'library', ic:'📂', label:'Kutubxona'},
+      {id:'videos', ic:'🎬', label:'Video darslar'},
+      {id:'chat', ic:'💬', label:'Chat'},
+      {id:'rating', ic:'🏆', label:'Reyting'},
       {id:'news', ic:'📢', label:'Xabarlar'}
     ];
   }
@@ -271,7 +279,11 @@
       kundaligim: renderKundaligim,
       schedule: renderSchedule,
       exams: renderExams,
-      library: renderLibrary
+      library: renderLibrary,
+      videos: renderVideos,
+      chat: renderChat,
+      rating: renderRating,
+      report: renderReport
     };
     (renderers[id] || function(){ mainArea.innerHTML = ''; })();
   }
@@ -740,6 +752,205 @@
       mainArea.appendChild(listCard);
     }
     load();
+  }
+
+  // ---------- Video darslar ----------
+  function renderVideos(){
+    var canManage = (ME.role === 'teacher' || ME.role === 'admin');
+    function load(){ api('/api/videos').then(draw); }
+    function draw(d){
+      mainArea.innerHTML = '';
+      if(canManage){
+        var addCard = el('div', 'card');
+        addCard.appendChild(el('div', 'section-title', "Video dars qo'shish"));
+        addCard.appendChild(el('label', '', 'Nomi'));
+        var titleInp = el('input', ''); titleInp.type = 'text'; titleInp.placeholder = 'masalan: Matematika - 5-dars';
+        addCard.appendChild(titleInp);
+        addCard.appendChild(el('label', '', "Youtube/Telegram havolasi (ixtiyoriy)"));
+        var urlInp = el('input', ''); urlInp.type = 'text'; urlInp.placeholder = 'https://...';
+        addCard.appendChild(urlInp);
+        addCard.appendChild(el('div', 'muted', "yoki video fayl yuklang:"));
+        var fileInp = document.createElement('input'); fileInp.type = 'file'; fileInp.accept = 'video/*';
+        addCard.appendChild(fileInp);
+        var addBtn = el('button', 'btn', "Qo'shish"); addBtn.style.width = '100%'; addBtn.style.marginTop = '10px';
+        var addMsg = el('div', '');
+        addBtn.addEventListener('click', function(){
+          var title = titleInp.value.trim();
+          var url = urlInp.value.trim();
+          var file = fileInp.files[0];
+          if(!title){ addMsg.innerHTML = '<div class="err">Nomini kiriting.</div>'; return; }
+          if(!url && !file){ addMsg.innerHTML = '<div class="err">Havola kiriting yoki fayl tanlang.</div>'; return; }
+          if(file && file.size > 60*1024*1024){ addMsg.innerHTML = '<div class="err">Fayl 60MB dan katta bo\'lmasin.</div>'; return; }
+          function send(contentB64, filename){
+            addMsg.innerHTML = '<div class="muted">Yuklanmoqda...</div>';
+            api('/api/videos/add', {method:'POST', body:{title: title, url: url || undefined,
+              content_base64: contentB64 || undefined, filename: filename || undefined}}).then(function(){
+              addMsg.innerHTML = '<div class="ok">Qo\'shildi.</div>';
+              titleInp.value = ''; urlInp.value = ''; fileInp.value = '';
+              setTimeout(load, 1000);
+            }).catch(function(e){ addMsg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+          }
+          if(file){
+            var reader = new FileReader();
+            reader.onload = function(){ send(String(reader.result).split(',')[1] || '', file.name); };
+            reader.readAsDataURL(file);
+          } else {
+            send(null, null);
+          }
+        });
+        addCard.appendChild(addBtn);
+        addCard.appendChild(addMsg);
+        mainArea.appendChild(addCard);
+      }
+      var listCard = el('div', 'card');
+      listCard.appendChild(el('div', 'section-title', "Video darslar (" + (d.list||[]).length + ')'));
+      if((d.list||[]).length === 0) listCard.appendChild(el('div', 'empty-msg', "Hali video qo'shilmagan."));
+      (d.list||[]).forEach(function(v){
+        var wrap = el('div', ''); wrap.style.borderTop = '1px solid var(--border)'; wrap.style.padding = '10px 0';
+        wrap.appendChild(el('div', '', '<b>' + esc(v.title) + '</b>'));
+        var btns = el('div', 'row'); btns.style.marginTop = '8px'; btns.style.gap = '6px';
+        var openBtn = el('a', 'btn secondary', v.kind === 'link' ? 'Havolani ochish' : "Ko'rish");
+        openBtn.href = v.kind === 'link' ? v.url : ('/api/videos/download?id=' + v.id);
+        openBtn.target = '_blank';
+        openBtn.style.textDecoration = 'none'; openBtn.style.textAlign = 'center';
+        btns.appendChild(openBtn);
+        if(canManage){
+          var delBtn = el('button', 'btn danger', "O'chirish");
+          delBtn.addEventListener('click', function(){
+            if(!confirmLike("O'chirilsinmi: " + v.title + '?')) return;
+            api('/api/videos/delete', {method:'POST', body:{id: v.id}}).then(load);
+          });
+          btns.appendChild(delBtn);
+        }
+        wrap.appendChild(btns);
+        listCard.appendChild(wrap);
+      });
+      mainArea.appendChild(listCard);
+    }
+    load();
+  }
+
+  // ---------- Chat (sinf guruh chati) ----------
+  function renderChat(){
+    function load(){ api('/api/chat').then(draw); }
+    function draw(d){
+      mainArea.innerHTML = '';
+      var card = el('div', 'card');
+      card.appendChild(el('div', 'section-title', 'Sinf chati'));
+      var listHolder = el('div', '');
+      listHolder.style.maxHeight = '55vh'; listHolder.style.overflowY = 'auto';
+      if((d.list||[]).length === 0) listHolder.appendChild(el('div', 'empty-msg', "Hali xabar yo'q."));
+      (d.list||[]).forEach(function(m){
+        var row = el('div', ''); row.style.margin = '6px 0';
+        var mine = m.sender_name === ME.name;
+        row.style.textAlign = mine ? 'right' : 'left';
+        var bubble = el('div', '', '<b>' + esc(m.sender_name) + '</b><br>' + esc(m.text));
+        bubble.style.display = 'inline-block'; bubble.style.padding = '8px 10px'; bubble.style.borderRadius = '10px';
+        bubble.style.background = mine ? '#d1fae5' : '#f1f5f9'; bubble.style.maxWidth = '85%'; bubble.style.textAlign = 'left';
+        row.appendChild(bubble);
+        listHolder.appendChild(row);
+      });
+      card.appendChild(listHolder);
+      mainArea.appendChild(card);
+      listHolder.scrollTop = listHolder.scrollHeight;
+
+      var sendCard = el('div', 'card');
+      var txtInp = document.createElement('textarea'); txtInp.rows = 2; txtInp.placeholder = 'Xabar yozing...';
+      sendCard.appendChild(txtInp);
+      var sendBtn = el('button', 'btn', 'Yuborish'); sendBtn.style.width = '100%'; sendBtn.style.marginTop = '8px';
+      var sendMsg = el('div', '');
+      sendBtn.addEventListener('click', function(){
+        var text = txtInp.value.trim();
+        if(!text) return;
+        api('/api/chat/send', {method:'POST', body:{text: text}}).then(function(){
+          txtInp.value = ''; load();
+        }).catch(function(e){ sendMsg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+      });
+      sendCard.appendChild(sendBtn);
+      sendCard.appendChild(sendMsg);
+      mainArea.appendChild(sendCard);
+    }
+    load();
+  }
+
+  // ---------- Reyting ----------
+  function renderRating(){
+    mainArea.innerHTML = '<div class="empty-msg">Yuklanmoqda...</div>';
+    api('/api/rating').then(function(d){
+      mainArea.innerHTML = '';
+      var card = el('div', 'card');
+      card.appendChild(el('div', 'section-title', "O'quvchilar reytingi"));
+      card.appendChild(el('div', 'muted', 'Baho va davomat asosida'));
+      mainArea.appendChild(card);
+      var listCard = el('div', 'card');
+      if((d.list||[]).length === 0) listCard.appendChild(el('div', 'empty-msg', "Ma'lumot yo'q."));
+      (d.list||[]).forEach(function(r){
+        var row = el('div', 'row'); row.style.borderTop = '1px solid var(--border)'; row.style.padding = '8px 0';
+        row.style.alignItems = 'center';
+        var medal = r.rank === 1 ? '🥇' : (r.rank === 2 ? '🥈' : (r.rank === 3 ? '🥉' : (r.rank + '.')));
+        var left = el('div', '', '<b>' + medal + '</b> ' + esc(r.full_name));
+        left.style.flex = '1';
+        row.appendChild(left);
+        row.appendChild(el('div', 'muted', 'baho ' + r.avg_grade + ' · davomat ' + r.attendance_pct + '%'));
+        listCard.appendChild(row);
+      });
+      mainArea.appendChild(listCard);
+    });
+  }
+
+  // ---------- Hisobot ----------
+  function renderReport(){
+    function buttonsFor(target, scopeParams){
+      target.innerHTML = '';
+      var row = el('div', 'row'); row.style.gap = '8px';
+      var csvBtn = el('a', 'btn secondary', 'Excel (CSV) yuklab olish');
+      csvBtn.href = '/api/report/csv' + scopeParams; csvBtn.style.textDecoration = 'none'; csvBtn.style.textAlign = 'center';
+      var pdfBtn = el('a', 'btn secondary', 'PDF yuklab olish');
+      pdfBtn.href = '/api/report/pdf' + scopeParams; pdfBtn.style.textDecoration = 'none'; pdfBtn.style.textAlign = 'center';
+      row.appendChild(csvBtn); row.appendChild(pdfBtn);
+      target.appendChild(row);
+    }
+    mainArea.innerHTML = '';
+    if(ME.role === 'teacher'){
+      var card = el('div', 'card');
+      card.appendChild(el('div', 'section-title', 'Sinf hisoboti'));
+      card.appendChild(el('div', 'muted', "O'quvchilarning o'rtacha bahosi, davomati va reytingi"));
+      var btnsHolder = el('div', ''); btnsHolder.style.marginTop = '10px';
+      card.appendChild(btnsHolder);
+      buttonsFor(btnsHolder, '?scope=class');
+      mainArea.appendChild(card);
+      return;
+    }
+    // admin
+    var schoolCard = el('div', 'card');
+    schoolCard.appendChild(el('div', 'section-title', "Maktab bo'yicha umumiy hisobot"));
+    var schoolBtns = el('div', ''); schoolBtns.style.marginTop = '10px';
+    schoolCard.appendChild(schoolBtns);
+    buttonsFor(schoolBtns, '');
+    mainArea.appendChild(schoolCard);
+
+    api('/api/teachers').then(function(d){
+      var list = d.list || [];
+      var classCard = el('div', 'card');
+      classCard.appendChild(el('div', 'section-title', 'Bitta sinf uchun hisobot'));
+      if(list.length === 0){
+        classCard.appendChild(el('div', 'empty-msg', "Hali sinf yo'q."));
+        mainArea.appendChild(classCard);
+        return;
+      }
+      var sel = el('select', '');
+      list.forEach(function(t){
+        var o = el('option', '', esc(t.class_name) + ' (' + esc(t.name) + ')'); o.value = t.class_id;
+        sel.appendChild(o);
+      });
+      classCard.appendChild(sel);
+      var classBtns = el('div', ''); classBtns.style.marginTop = '10px';
+      classCard.appendChild(classBtns);
+      function refresh(){ buttonsFor(classBtns, '?scope=class&class_id=' + sel.value); }
+      sel.addEventListener('change', refresh);
+      refresh();
+      mainArea.appendChild(classCard);
+    });
   }
 
   // ---------- Davomat (o'qituvchi) ----------
