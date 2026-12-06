@@ -1767,10 +1767,69 @@
   // ---------- O'qituvchilar (boshqaruvchi) ----------
   function renderTeachers(){
     function load(){
-      api('/api/teachers').then(draw);
+      Promise.all([api('/api/teachers'), api('/api/school/stats')]).then(function(r){
+        draw(r[0], r[1]);
+      });
     }
-    function draw(data){
+    function draw(data, stats){
       mainArea.innerHTML = '';
+
+      var classCard = el('div', 'card');
+      classCard.appendChild(el('div', 'section-title', "Yangi sinf qo'shish"));
+      classCard.appendChild(el('label', '', 'Sinf (bosqich)'));
+      var gradeSel = el('select', '');
+      for(var g = 1; g <= 11; g++){
+        var go = el('option', '', g + '-sinf'); go.value = g;
+        gradeSel.appendChild(go);
+      }
+      classCard.appendChild(gradeSel);
+      classCard.appendChild(el('label', '', "Harf (masalan: A, B, V)"));
+      var letterInp = el('input', ''); letterInp.type = 'text'; letterInp.placeholder = 'A';
+      classCard.appendChild(letterInp);
+      var classAddBtn = el('button', 'btn', "+ Sinf qo'shish");
+      classAddBtn.style.marginTop = '10px'; classAddBtn.style.width = '100%';
+      var classResultBox = el('div', '');
+      classAddBtn.addEventListener('click', function(){
+        var letter = letterInp.value.trim();
+        if(!letter){ letterInp.focus(); return; }
+        var className = gradeSel.value + '-' + letter;
+        api('/api/classes/add', {method:'POST', body:{name: className}}).then(function(){
+          classResultBox.innerHTML = '<div class="credbox"><b>' + esc(className) + "</b> sinfi qo'shildi.</div>";
+          letterInp.value = '';
+          setTimeout(load, 1500);
+        }).catch(function(e){ classResultBox.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+      });
+      classCard.appendChild(classAddBtn);
+      classCard.appendChild(classResultBox);
+      mainArea.appendChild(classCard);
+
+      var classesCard = el('div', 'card');
+      var allClasses = (stats && stats.classes) || [];
+      classesCard.appendChild(el('div', 'section-title', "Sinflar ro'yxati (" + allClasses.length + ')'));
+      if(allClasses.length === 0){
+        classesCard.appendChild(el('div', 'empty-msg', "Hali sinf yo'q."));
+      }
+      allClasses.forEach(function(cl){
+        var row = el('div', '');
+        row.style.borderTop = '1px solid var(--border)';
+        row.style.padding = '8px 0';
+        row.appendChild(el('div', '', '<b>' + esc(cl.name) + "</b> sinfi — <span class=\"muted\">" +
+          (cl.teacher_name ? esc(cl.teacher_name) : "o'qituvchi tayinlanmagan") + ' · ' +
+          cl.students_count + " o'quvchi</span>"));
+        if(!cl.teacher_name && !cl.students_count){
+          var clDelBtn = el('button', 'btn danger', "O'chirish");
+          clDelBtn.style.marginTop = '6px'; clDelBtn.style.width = '100%';
+          clDelBtn.addEventListener('click', function(){
+            if(!confirmLike("O'chirilsinmi: " + cl.name + ' sinfi?')) return;
+            api('/api/classes/delete', {method:'POST', body:{class_id: cl.id}}).then(load)
+              .catch(function(e){ alert(e); });
+          });
+          row.appendChild(clDelBtn);
+        }
+        classesCard.appendChild(row);
+      });
+      mainArea.appendChild(classesCard);
+
       var addCard = el('div', 'card');
       addCard.appendChild(el('div', 'section-title', "Yangi o'qituvchi qo'shish"));
       addCard.appendChild(el('label', '', "O'qituvchining to'liq ism-familiyasi"));

@@ -750,6 +750,23 @@ def create_admin_if_missing():
     return True
 
 
+def add_class(class_name):
+    """Direktor/boshqaruvchi: o'qituvchisiz, bo'sh yangi sinf yaratadi (keyinroq o'qituvchi tayinlanishi mumkin)."""
+    c = db()
+    try:
+        cls = c.execute('SELECT id FROM classes WHERE name=?', (class_name,)).fetchone()
+        if cls:
+            raise ValueError("Bu nomdagi sinf allaqachon mavjud.")
+        cur = c.execute('INSERT INTO classes(name) VALUES(?)', (class_name,))
+        c.commit()
+        return {'class_id': cur.lastrowid, 'class_name': class_name}
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
+
+
 def add_teacher(full_name, class_name):
     c = db()
     try:
@@ -1205,6 +1222,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_director_delete(b)
             if u.path == '/api/classes/rename':
                 return self.api_class_rename(b)
+            if u.path == '/api/classes/add':
+                return self.api_class_add(b)
+            if u.path == '/api/classes/delete':
+                return self.api_class_delete(b)
             if u.path == '/api/students/add':
                 return self.api_student_add(b)
             if u.path == '/api/students/delete':
@@ -1573,6 +1594,37 @@ class H(http.server.BaseHTTPRequestHandler):
             c.close()
             return self.send(400, {'error': "Bu nomdagi sinf allaqachon mavjud."})
         c.execute('UPDATE classes SET name=? WHERE id=?', (name, b.get('class_id')))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    def api_class_add(self, b):
+        me = self.auth()
+        if not me or me['role'] not in ADMIN_ROLES:
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        name = str(b.get('name', '')).strip()
+        if not name:
+            return self.send(400, {'error': "Sinf nomini kiriting."})
+        with LOCK:
+            try:
+                info = add_class(name)
+            except ValueError as e:
+                return self.send(400, {'error': str(e)})
+        return self.send(200, info)
+
+    def api_class_delete(self, b):
+        me = self.auth()
+        if not me or me['role'] not in ADMIN_ROLES:
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        class_id = b.get('class_id')
+        c = db()
+        has_teacher = c.execute("SELECT 1 FROM users WHERE class_id=? AND role='teacher' AND active=1",
+                                 (class_id,)).fetchone()
+        has_students = c.execute('SELECT 1 FROM students WHERE class_id=? AND active=1', (class_id,)).fetchone()
+        if has_teacher or has_students:
+            c.close()
+            return self.send(400, {'error': "Bu sinfda o'qituvchi yoki o'quvchi bor, avval ularni o'chiring."})
+        c.execute('DELETE FROM classes WHERE id=?', (class_id,))
         c.commit()
         c.close()
         return self.send(200, {'ok': True})
