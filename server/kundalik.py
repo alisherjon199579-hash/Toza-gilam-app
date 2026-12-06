@@ -1134,6 +1134,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_push_unsubscribe(b)
             if u.path == '/api/payment/submit':
                 return self.api_payment_submit(b)
+            if u.path == '/api/student/photo/set':
+                return self.api_student_photo_set(b)
             if u.path == '/api/payments/approve':
                 return self.api_payment_approve(b)
             if u.path == '/api/payments/reject':
@@ -2779,8 +2781,61 @@ class H(http.server.BaseHTTPRequestHandler):
                     if not taken:
                         pending_exams += 1
             out['pending_exams'] = pending_exams
+            att = c.execute('SELECT status FROM attendance WHERE student_id=?', (me['student_id'],)).fetchall()
+            if att:
+                score_map = {'keldi': 1.0, 'kech': 0.5, 'kelmadi': 0.0}
+                out['attendance_pct'] = round(100.0 * sum(score_map.get(a['status'], 0.0) for a in att) / len(att), 1)
+            else:
+                out['attendance_pct'] = 100.0
+            out['photo'] = get_setting(c, 'photo:%d' % me['student_id'])
         c.close()
         return self.send(200, out)
+
+    def api_student_photo_set(self, b):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        c = db()
+        if me['role'] in ('student', 'parent'):
+            student_id = me['student_id']
+            if not student_id:
+                c.close()
+                return self.send(400, {'error': "O'quvchi topilmagan."})
+        elif me['role'] in ('teacher', 'admin'):
+            student_id = b.get('student_id')
+            if not student_id:
+                c.close()
+                return self.send(400, {'error': "student_id kerak."})
+            student_id = int(student_id)
+            srow = c.execute('SELECT class_id FROM students WHERE id=? AND active=1', (student_id,)).fetchone()
+            if not srow:
+                c.close()
+                return self.send(404, {'error': "O'quvchi topilmadi."})
+            if me['role'] == 'teacher' and srow['class_id'] != me['class_id']:
+                c.close()
+                return self.send(403, {'error': "Ruxsat yo'q."})
+        else:
+            c.close()
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        b64 = b.get('content_base64')
+        mime = str(b.get('mime') or 'image/jpeg')
+        if not b64:
+            c.close()
+            return self.send(400, {'error': "Rasm kerak."})
+        try:
+            raw = base64.b64decode(b64)
+        except Exception:
+            c.close()
+            return self.send(400, {'error': "Rasm formati noto'g'ri."})
+        if len(raw) > 5_000_000:
+            c.close()
+            return self.send(400, {'error': "Rasm hajmi juda katta (5MB dan oshmasin)."})
+        if not mime.startswith('image/'):
+            mime = 'image/jpeg'
+        set_setting(c, 'photo:%d' % student_id, 'data:%s;base64,%s' % (mime, b64))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
 
 
 class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
