@@ -1076,6 +1076,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_app_info()
             if u.path == '/api/schedule':
                 return self.api_schedule_get(q)
+            if u.path == '/api/schedule/pdf':
+                return self.api_schedule_pdf(q)
             if u.path == '/api/diary_today':
                 return self.api_diary_today()
             if u.path == '/api/exams':
@@ -2470,6 +2472,62 @@ class H(http.server.BaseHTTPRequestHandler):
             fname = 'maktab_hisoboti.pdf'
         c.close()
         pdf_bytes = build_simple_pdf(title, headers, rows, col_widths=widths)
+        if q.get('as') == 'json':
+            return self.send(200, {'filename': fname, 'content_base64': base64.b64encode(pdf_bytes).decode('ascii'),
+                                    'mime': 'application/pdf'})
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/pdf')
+        self.send_header('Content-Length', str(len(pdf_bytes)))
+        self.send_header('Content-Disposition', 'attachment; filename="%s"' % fname)
+        self.end_headers()
+        try:
+            self.wfile.write(pdf_bytes)
+        except Exception:
+            pass
+
+    def api_schedule_pdf(self, q):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        c = db()
+        if me['role'] == 'admin':
+            class_id = q.get('class_id')
+            if not class_id:
+                c.close()
+                return self.send(400, {'error': "class_id kerak."})
+            class_id = int(class_id)
+        else:
+            class_id = self.my_class_id(me, c)
+        if not class_id:
+            c.close()
+            return self.send(400, {'error': "Sinf topilmagan."})
+        cls = c.execute('SELECT name FROM classes WHERE id=?', (class_id,)).fetchone()
+        rows = c.execute('''SELECT sc.weekday, sc.period_order, sub.name as subject_name
+                             FROM schedule sc LEFT JOIN subjects sub ON sub.id=sc.subject_id
+                             WHERE sc.class_id=? ORDER BY sc.weekday, sc.period_order''', (class_id,)).fetchall()
+        c.close()
+        by_day = {}
+        max_period = 0
+        for r in rows:
+            by_day.setdefault(r['weekday'], {})[r['period_order']] = r['subject_name'] or ''
+            max_period = max(max_period, r['period_order'])
+        max_period = max(max_period, 1)
+        headers = ['Kun'] + ['%d-dars' % i for i in range(1, max_period + 1)]
+        out_rows = []
+        for wd in range(7):
+            if wd not in by_day:
+                continue
+            day_map = by_day[wd]
+            out_rows.append([WEEKDAY_NAMES[wd]] + [day_map.get(i, '') for i in range(1, max_period + 1)])
+        if not out_rows:
+            out_rows = [['Hali dars jadvali kiritilmagan'] + [''] * max_period]
+        day_w = max([len('Kun')] + [len(r[0]) for r in out_rows]) + 1
+        subj_w = max([len('N-dars')] + [len(cell) for r in out_rows for cell in r[1:]]) + 1
+        subj_w = min(subj_w, max(6, (90 - day_w) // max_period))
+        col_widths = [day_w] + [subj_w] * max_period
+        title = 'Dars jadvali: ' + (cls['name'] if cls else '')
+        pdf_bytes = build_simple_pdf(title, headers, out_rows, col_widths=col_widths)
+        fname = 'dars_jadvali.pdf'
         if q.get('as') == 'json':
             return self.send(200, {'filename': fname, 'content_base64': base64.b64encode(pdf_bytes).decode('ascii'),
                                     'mime': 'application/pdf'})

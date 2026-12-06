@@ -570,6 +570,27 @@
     function draw(list, classId, holder){
       var target = holder || mainArea;
       target.innerHTML = '';
+      var dlBtn = el('button', 'btn secondary', '📄 Jadvalni yuklab olish (PDF)');
+      dlBtn.style.width = '100%'; dlBtn.style.marginBottom = '8px';
+      var dlMsg = el('div', '');
+      dlBtn.addEventListener('click', function(){
+        dlMsg.innerHTML = '<div class="muted">Tayyorlanmoqda...</div>';
+        var dlUrl = '/api/schedule/pdf?as=json' + (classId ? ('&class_id=' + classId) : '');
+        api(dlUrl).then(function(d){
+          var byteChars = atob(d.content_base64);
+          var bytes = new Uint8Array(byteChars.length);
+          for(var i=0; i<byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i);
+          var blob = new Blob([bytes], {type: d.mime || 'application/pdf'});
+          var blobUrl = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = blobUrl; a.download = d.filename || 'dars_jadvali.pdf';
+          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          setTimeout(function(){ URL.revokeObjectURL(blobUrl); }, 2000);
+          dlMsg.innerHTML = '';
+        }).catch(function(e){ dlMsg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+      });
+      target.appendChild(dlBtn);
+      target.appendChild(dlMsg);
       var grid = {};
       list.forEach(function(r){
         grid[r.weekday] = grid[r.weekday] || {};
