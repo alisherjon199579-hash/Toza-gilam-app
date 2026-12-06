@@ -18,7 +18,7 @@ import sys
 import time
 import urllib.request
 
-RAW_BASE = "https://raw.githubusercontent.com/alisherjon199579-hash/Toza-gilam-app/631f218d4d08c3c73f31ad64e2b9ac379a3cdd71/server"
+RAW_BASE = "https://raw.githubusercontent.com/alisherjon199579-hash/Toza-gilam-app/81bd6c8130d6480dc86ab50d98cd22e4f46ca0f2/server"
 
 INSTALL_DIR = os.environ.get("KUNDALIK_DIR", "/opt/kundalik")
 DATA_DIR = os.environ.get("KUNDALIK_DATA", "/var/lib/kundalik")
