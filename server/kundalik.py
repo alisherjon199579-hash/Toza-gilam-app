@@ -1160,6 +1160,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_payment_submit(b)
             if u.path == '/api/student/photo/set':
                 return self.api_student_photo_set(b)
+            if u.path == '/api/me/photo/set':
+                return self.api_me_photo_set(b)
             if u.path == '/api/payments/approve':
                 return self.api_payment_approve(b)
             if u.path == '/api/payments/reject':
@@ -2785,6 +2787,47 @@ class H(http.server.BaseHTTPRequestHandler):
                 (me['class_id'], today())).fetchone()['n']
             out['library_count'] = c.execute(
                 'SELECT COUNT(*) n FROM library_files WHERE class_id=?', (me['class_id'],)).fetchone()['n']
+            crow = c.execute('SELECT name FROM classes WHERE id=?', (me['class_id'],)).fetchone()
+            out['class_name'] = crow['name'] if crow else None
+            out['photo'] = get_setting(c, 'photo:teacher:%d' % me['id'])
+            wd = today_weekday()
+            sch_rows = c.execute('''SELECT sc.period_order, sub.name as subject_name FROM schedule sc
+                                     LEFT JOIN subjects sub ON sub.id=sc.subject_id
+                                     WHERE sc.class_id=? AND sc.weekday=? ORDER BY sc.period_order''',
+                                  (me['class_id'], wd)).fetchall()
+            out['today_lessons'] = [dict(r) for r in sch_rows]
+            att_rows = c.execute('''SELECT a.status FROM attendance a
+                                     JOIN students s ON s.id=a.student_id
+                                     WHERE s.class_id=? AND a.date=?''', (me['class_id'], today())).fetchall()
+            counts = {'keldi': 0, 'kech': 0, 'kelmadi': 0}
+            for r in att_rows:
+                if r['status'] in counts:
+                    counts[r['status']] += 1
+            marked = sum(counts.values())
+            out['attendance_today'] = {
+                'keldi': counts['keldi'], 'kech': counts['kech'], 'kelmadi': counts['kelmadi'],
+                'marked': marked, 'total': out['students_count'],
+                'pct': round(100.0 * (counts['keldi'] + 0.5 * counts['kech']) / marked, 1) if marked else None
+            }
+            # So'nggi faoliyat - haqiqiy ma'lumotlardan (vazifa, baho, e'lon)
+            activity = []
+            for r in c.execute('''SELECT text, created_at FROM homework WHERE class_id=?
+                                   ORDER BY created_at DESC LIMIT 3''', (me['class_id'],)).fetchall():
+                activity.append({'kind': 'homework', 'text': "Uy vazifasi berildi: " + (r['text'] or '')[:60],
+                                  'at': r['created_at'] or 0})
+            for r in c.execute('''SELECT g.created_at, sub.name as subject_name FROM grades g
+                                   JOIN students s ON s.id=g.student_id
+                                   JOIN subjects sub ON sub.id=g.subject_id
+                                   WHERE s.class_id=? ORDER BY g.created_at DESC LIMIT 3''',
+                                (me['class_id'],)).fetchall():
+                activity.append({'kind': 'grade', 'text': "Baho kiritildi: " + (r['subject_name'] or ''),
+                                  'at': r['created_at'] or 0})
+            for r in c.execute('''SELECT text, created_at FROM announcements WHERE class_id=?
+                                   ORDER BY created_at DESC LIMIT 3''', (me['class_id'],)).fetchall():
+                activity.append({'kind': 'news', 'text': "E'lon: " + (r['text'] or '')[:60],
+                                  'at': r['created_at'] or 0})
+            activity.sort(key=lambda a: a['at'], reverse=True)
+            out['recent_activity'] = activity[:5]
         else:
             class_id = student_class_id(c, me['student_id'])
             out['class_name'] = None
@@ -2860,6 +2903,28 @@ class H(http.server.BaseHTTPRequestHandler):
         if not mime.startswith('image/'):
             mime = 'image/jpeg'
         set_setting(c, 'photo:%d' % student_id, 'data:%s;base64,%s' % (mime, b64))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    def api_me_photo_set(self, b):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        b64 = b.get('content_base64')
+        mime = str(b.get('mime') or 'image/jpeg')
+        if not b64:
+            return self.send(400, {'error': "Rasm kerak."})
+        try:
+            raw = base64.b64decode(b64)
+        except Exception:
+            return self.send(400, {'error': "Rasm formati noto'g'ri."})
+        if len(raw) > 5_000_000:
+            return self.send(400, {'error': "Rasm hajmi juda katta (5MB dan oshmasin)."})
+        if not mime.startswith('image/'):
+            mime = 'image/jpeg'
+        c = db()
+        set_setting(c, 'photo:teacher:%d' % me['id'], 'data:%s;base64,%s' % (mime, b64))
         c.commit()
         c.close()
         return self.send(200, {'ok': True})

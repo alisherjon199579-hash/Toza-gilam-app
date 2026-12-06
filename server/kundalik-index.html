@@ -87,6 +87,32 @@
   .menu-row .menu-title{font-weight:700;font-size:14px;}
   .menu-row .menu-sub{font-size:12px;color:var(--muted);margin-top:1px;}
   .menu-row .menu-chev{flex:none;color:var(--muted);font-size:16px;}
+  .qa-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;}
+  .qa-btn{background:#fff;border:1px solid var(--border);border-radius:14px;padding:12px 4px;
+          display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;}
+  .qa-btn .qa-ic{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;
+                 font-size:17px;color:#fff;}
+  .qa-btn .qa-label{font-size:11px;font-weight:700;color:var(--ink);text-align:center;line-height:1.2;}
+  .lesson-row{display:flex;align-items:center;gap:10px;padding:8px 0;}
+  .lesson-row + .lesson-row{border-top:1px solid var(--border);}
+  .lesson-row .lesson-badge{flex:none;width:26px;height:26px;border-radius:8px;background:#f0fdfa;color:var(--teal);
+                             display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;}
+  .lesson-row .lesson-name{font-size:13px;font-weight:600;}
+  .donut-wrap{display:flex;align-items:center;gap:16px;}
+  .donut{width:104px;height:104px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;}
+  .donut-inner{width:74px;height:74px;border-radius:50%;background:#fff;display:flex;flex-direction:column;
+               align-items:center;justify-content:center;}
+  .donut-inner .donut-num{font-size:19px;font-weight:800;line-height:1;}
+  .donut-inner .donut-label{font-size:9px;color:var(--muted);margin-top:2px;text-align:center;}
+  .legend-row{display:flex;align-items:center;gap:7px;font-size:12px;margin-bottom:6px;}
+  .legend-row .dot{width:9px;height:9px;border-radius:50%;flex:none;}
+  .legend-row .legend-val{margin-left:auto;font-weight:700;}
+  .activity-row{display:flex;align-items:flex-start;gap:10px;padding:9px 0;}
+  .activity-row + .activity-row{border-top:1px solid var(--border);}
+  .activity-row .activity-ic{flex:none;width:28px;height:28px;border-radius:9px;display:flex;align-items:center;
+                              justify-content:center;font-size:12px;color:#fff;margin-top:1px;}
+  .activity-row .activity-txt{flex:1;font-size:12.5px;line-height:1.35;}
+  .activity-row .activity-time{flex:none;font-size:11px;color:var(--muted);}
 </style>
 </head>
 <body>
@@ -186,6 +212,13 @@
   }
   function fmtDate(s){
     var p = s.split('-'); return p[2] + '.' + p[1] + '.' + p[0];
+  }
+  function fmtTime(epochSec){
+    var d = new Date(epochSec * 1000);
+    var now = new Date();
+    var hh = ('0' + d.getHours()).slice(-2), mm = ('0' + d.getMinutes()).slice(-2);
+    if(d.toDateString() === now.toDateString()) return hh + ':' + mm;
+    return ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth()+1)).slice(-2) + ' ' + hh + ':' + mm;
   }
   function parentLink(token){
     return location.origin + '/p/' + token;
@@ -379,7 +412,12 @@
       tabBar.innerHTML = '';
       return checkPaymentThenBoot();
     }
-    hdrWho.textContent = (ME.role === 'teacher' || ME.role === 'admin') ? ME.name : (roleLabel(ME.role) + ' — ' + ME.name);
+    if(ME.role === 'teacher'){
+      hdrTitle.innerHTML = "🎓 O'qituvchi kabineti";
+      hdrWho.textContent = 'Elektron kundalik';
+    } else {
+      hdrWho.textContent = (ME.role === 'admin') ? ME.name : (roleLabel(ME.role) + ' — ' + ME.name);
+    }
     bootNormal();
   }
 
@@ -482,7 +520,7 @@
       news: renderNews,
       my_grades: renderMyGrades,
       my_attendance: renderMyAttendance,
-      bosh_sahifa: (ME.role === 'parent' ? renderParentHome : renderHome),
+      bosh_sahifa: (ME.role === 'parent' ? renderParentHome : (ME.role === 'teacher' ? renderTeacherHome : renderHome)),
       parent_profile: renderParentProfile,
       kundaligim: renderKundaligim,
       schedule: renderSchedule,
@@ -544,6 +582,7 @@
     inp.type = 'file'; inp.accept = 'image/*';
     inp.addEventListener('change', function(){
       var file = inp.files[0];
+      if(inp.parentNode) document.body.removeChild(inp);
       if(!file) return;
       var reader = new FileReader();
       reader.onload = function(){
@@ -634,6 +673,175 @@
         menuCard.appendChild(row);
       });
       mainArea.appendChild(menuCard);
+    });
+  }
+
+  // O'z rasmini (o'qituvchi/admin) yuklash - bolaning rasmini yuklash bilan bir xil usul
+  function uploadMyPhoto(onDone){
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*';
+    inp.addEventListener('change', function(){
+      var file = inp.files[0];
+      if(inp.parentNode) document.body.removeChild(inp);
+      if(!file) return;
+      var reader = new FileReader();
+      reader.onload = function(){
+        var img = new Image();
+        img.onload = function(){
+          var size = 400;
+          var canvas = document.createElement('canvas');
+          canvas.width = size; canvas.height = size;
+          var ctx = canvas.getContext('2d');
+          var scale = Math.max(size / img.width, size / img.height);
+          var w = img.width * scale, h = img.height * scale;
+          ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+          var dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+          var b64 = dataUrl.split(',')[1] || '';
+          api('/api/me/photo/set', {method:'POST', body:{content_base64: b64, mime: 'image/jpeg'}})
+            .then(function(){ if(onDone) onDone(); })
+            .catch(function(e){ alert("Rasmni yuklab bo'lmadi: " + e); });
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+    document.body.appendChild(inp);
+    inp.click();
+    setTimeout(function(){ if(inp.parentNode) document.body.removeChild(inp); }, 60000);
+  }
+
+  // ---------- O'qituvchi: bosh sahifa ----------
+  function renderTeacherHome(){
+    mainArea.innerHTML = '<div class="empty-msg">Yuklanmoqda...</div>';
+    api('/api/home').then(function(d){
+      mainArea.innerHTML = '';
+
+      var hero = el('div', 'hero');
+      var avatarWrap = el('div', 'avatar-wrap');
+      var avatar = el('div', 'avatar', d.photo ? ('<img src="' + d.photo + '">') : '🧑‍🏫');
+      avatarWrap.appendChild(avatar);
+      var editBtn = el('button', 'avatar-edit', '📷');
+      editBtn.addEventListener('click', function(){ uploadMyPhoto(renderTeacherHome); });
+      avatarWrap.appendChild(editBtn);
+      hero.appendChild(avatarWrap);
+
+      var heroTxt = el('div', '');
+      heroTxt.appendChild(el('div', 'hero-title', 'Xush kelibsiz, ' + esc(ME.name) + '!'));
+      heroTxt.appendChild(el('div', 'hero-sub', 'Bugungi darslaringiz, vazifalaringiz va sinf faoliyati bir joyda.'));
+      if(d.class_name){
+        heroTxt.appendChild(el('div', 'pill-class', 'Sinf rahbari: ' + esc(d.class_name)));
+      }
+      hero.appendChild(heroTxt);
+      mainArea.appendChild(hero);
+
+      var statsCard = el('div', 'card');
+      var grid = el('div', 'stat-grid');
+      grid.appendChild(el('div', 'stat-tile stat-purple',
+        '<div class="stat-ic">🧑‍🎓</div><div class="stat-num">' + d.students_count +
+        '</div><div class="stat-label">' + esc(d.class_name || 'Sinf') + " o'quvchisi</div>"));
+      grid.appendChild(el('div', 'stat-tile stat-green',
+        '<div class="stat-ic">✅</div><div class="stat-num">' + d.today_lessons.length +
+        '</div><div class="stat-label">Bugungi darslar</div>'));
+      grid.appendChild(el('div', 'stat-tile stat-orange',
+        '<div class="stat-ic">📖</div><div class="stat-num">' + d.today_homework_count +
+        '</div><div class="stat-label">Bugungi uyga vazifa</div>'));
+      grid.appendChild(el('div', 'stat-tile stat-blue',
+        '<div class="stat-ic">🧪</div><div class="stat-num">' + d.exams_count +
+        '</div><div class="stat-label">Faol imtihonlar</div>'));
+      statsCard.appendChild(grid);
+      mainArea.appendChild(statsCard);
+
+      var qaCard = el('div', 'card');
+      qaCard.appendChild(el('div', 'section-title', 'Tezkor amallar'));
+      var qaGrid = el('div', 'qa-grid');
+      var qaItems = [
+        {ic:'📝', color:'#0f766e', label:"Baho qo'yish", tab:'grades'},
+        {ic:'📋', color:'#16a34a', label:'Davomat belgilash', tab:'attendance'},
+        {ic:'📚', color:'#9333ea', label:'Uy vazifasi berish', tab:'homework'},
+        {ic:'🧪', color:'#ea580c', label:'Nazorat ishi', tab:'exams'},
+        {ic:'📢', color:'#2563eb', label:'Xabar yuborish', tab:'news'},
+        {ic:'📊', color:'#0891b2', label:'Hisobot olish', tab:'report'}
+      ];
+      qaItems.forEach(function(it){
+        var b = el('button', 'qa-btn', '<div class="qa-ic" style="background:' + it.color + '">' + it.ic +
+          '</div><div class="qa-label">' + esc(it.label) + '</div>');
+        b.addEventListener('click', function(){ setTab(it.tab); });
+        qaGrid.appendChild(b);
+      });
+      qaCard.appendChild(qaGrid);
+      mainArea.appendChild(qaCard);
+
+      var row2 = el('div', 'row'); row2.style.gap = '12px'; row2.style.alignItems = 'stretch';
+      var lessonsCard = el('div', 'card'); lessonsCard.style.flex = '1 1 0';
+      lessonsCard.appendChild(el('div', 'section-title', 'Bugungi darslar'));
+      if(d.today_lessons.length){
+        d.today_lessons.forEach(function(ls){
+          var r = el('div', 'lesson-row');
+          r.appendChild(el('div', 'lesson-badge', ls.period_order));
+          r.appendChild(el('div', 'lesson-name', esc(ls.subject_name || '—')));
+          lessonsCard.appendChild(r);
+        });
+      } else {
+        lessonsCard.appendChild(el('div', 'empty-msg', 'Bugun dars jadvali kiritilmagan.'));
+      }
+      mainArea.appendChild(lessonsCard);
+
+      var at = d.attendance_today;
+      var donutCard = el('div', 'card'); donutCard.style.marginTop = '12px';
+      donutCard.appendChild(el('div', 'section-title', "Tezkor ma'lumot"));
+      var dw = el('div', 'donut-wrap');
+      var pct = at.marked ? (at.pct) : null;
+      var deg1 = at.marked ? (360 * at.keldi / at.marked) : 0;
+      var deg2 = at.marked ? (deg1 + 360 * at.kech / at.marked) : 0;
+      var donut = el('div', 'donut');
+      donut.style.background = at.marked ?
+        ('conic-gradient(#16a34a 0deg ' + deg1 + 'deg, #f59e0b ' + deg1 + 'deg ' + deg2 + 'deg, #ef4444 ' + deg2 + 'deg 360deg)') :
+        '#e5e7eb';
+      donut.appendChild(el('div', 'donut-inner',
+        '<div class="donut-num">' + at.total + '</div><div class="donut-label">o\'quvchi</div>'));
+      dw.appendChild(donut);
+      var legend = el('div', ''); legend.style.flex = '1';
+      legend.appendChild(el('div', 'legend-row', '<span class="dot" style="background:#16a34a"></span>Keldi<span class="legend-val">' + at.keldi + '</span>'));
+      legend.appendChild(el('div', 'legend-row', '<span class="dot" style="background:#f59e0b"></span>Kech qoldi<span class="legend-val">' + at.kech + '</span>'));
+      legend.appendChild(el('div', 'legend-row', '<span class="dot" style="background:#ef4444"></span>Kelmadi<span class="legend-val">' + at.kelmadi + '</span>'));
+      dw.appendChild(legend);
+      donutCard.appendChild(dw);
+      donutCard.appendChild(el('div', 'muted', at.marked ? ('Davomat: ' + pct + '%') : 'Bugun davomat hali belgilanmagan.'));
+      mainArea.appendChild(donutCard);
+
+      var actCard = el('div', 'card'); actCard.style.marginTop = '12px';
+      actCard.appendChild(el('div', 'section-title', "So'nggi faoliyat"));
+      var kindMeta = {homework:{ic:'📚', bg:'#9333ea'}, grade:{ic:'📝', bg:'#0f766e'}, news:{ic:'📢', bg:'#2563eb'}};
+      if(d.recent_activity && d.recent_activity.length){
+        d.recent_activity.forEach(function(a){
+          var km = kindMeta[a.kind] || {ic:'•', bg:'#64748b'};
+          var r = el('div', 'activity-row');
+          r.appendChild(el('div', 'activity-ic', km.ic)); r.firstChild.style.background = km.bg;
+          r.appendChild(el('div', 'activity-txt', esc(a.text)));
+          r.appendChild(el('div', 'activity-time', a.at ? fmtTime(a.at) : ''));
+          actCard.appendChild(r);
+        });
+      } else {
+        actCard.appendChild(el('div', 'empty-msg', 'Hali faoliyat yo\'q.'));
+      }
+      mainArea.appendChild(actCard);
+
+      var nudges = [];
+      if(!at.marked) nudges.push({ic:'📋', text:'Bugungi davomatni belgilash', tab:'attendance'});
+      if(d.today_homework_count === 0 && d.today_lessons.length) nudges.push({ic:'📚', text:'Bugungi uyga vazifa hali kiritilmagan', tab:'homework'});
+      if(nudges.length){
+        var nudgeCard = el('div', 'card'); nudgeCard.style.marginTop = '12px';
+        nudgeCard.appendChild(el('div', 'section-title', 'Kutilayotgan vazifalar'));
+        nudges.forEach(function(n){
+          var row = el('div', 'menu-row');
+          row.appendChild(el('div', 'menu-ic', n.ic));
+          row.appendChild(el('div', 'menu-txt', '<div class="menu-title">' + esc(n.text) + '</div>'));
+          row.appendChild(el('div', 'menu-chev', '›'));
+          row.addEventListener('click', function(){ setTab(n.tab); });
+          nudgeCard.appendChild(row);
+        });
+        mainArea.appendChild(nudgeCard);
+      }
     });
   }
 
