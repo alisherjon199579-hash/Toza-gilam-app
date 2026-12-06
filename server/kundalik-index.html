@@ -722,7 +722,9 @@
         wrap.appendChild(el('div', '', '<b>' + esc(f.title) + '</b><br><span class="muted">' + esc(f.filename) + ' · ' + sizeKb + ' KB</span>'));
         var btns = el('div', 'row'); btns.style.marginTop = '8px'; btns.style.gap = '6px';
         var dl = el('a', 'btn secondary', 'Yuklab olish');
-        dl.href = '/api/library/download?id=' + f.id; dl.style.textDecoration = 'none'; dl.style.textAlign = 'center';
+        dl.href = f.content_base64 ? ('data:application/octet-stream;base64,' + f.content_base64) : ('/api/library/download?id=' + f.id);
+        dl.setAttribute('download', f.filename || '');
+        dl.style.textDecoration = 'none'; dl.style.textAlign = 'center';
         btns.appendChild(dl);
         if(canManage){
           var delBtn = el('button', 'btn danger', "O'chirish");
