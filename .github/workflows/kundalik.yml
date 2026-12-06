@@ -23,7 +23,7 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: APK yig'ish
-        run: gradle -p kundalik assembleDebug --no-daemon
+        run: gradle -p kundalik assembleDebug --no-daemon -PverCode=${{ github.run_number }}
       - name: Faylni tayyorlash
         run: cp kundalik/app/build/outputs/apk/debug/app-debug.apk onlayn-kundalik.apk
       - name: Yuklab olish sahifasiga qo'yish
@@ -33,5 +33,5 @@ jobs:
           gh release delete kundalik --yes --cleanup-tag || true
           gh release create kundalik onlayn-kundalik.apk \
             --target "$GITHUB_SHA" \
-            --title "Onlayn kundalik" \
-            --notes "Maktab kundaligi ilovasi: ism-familiya bilan kirish, baholar, davomat, uy vazifasi, imtihon, kutubxona. Hozircha demo rejimda (ma'lumotlar shu qurilmada saqlanadi)."
+            --title "Onlayn kundalik (1.0.${{ github.run_number }})" \
+            --notes "Maktab kundaligi ilovasi: ism-familiya bilan kirish, baholar, davomat, uy vazifasi, imtihon, kutubxona, brauzer bildirishnomalari."

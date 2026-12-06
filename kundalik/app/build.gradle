@@ -10,8 +10,12 @@ android {
         applicationId 'uz.tozagilam.kundalik'
         minSdk 21
         targetSdk 34
-        versionCode 1
+        versionCode project.hasProperty('verCode') ? project.verCode.toInteger() : 1
         versionName "1.0"
+        buildConfigField "String", "BASE_URL", '"https://kundalik.162-250-122-181.sslip.io/"'
+    }
+    buildFeatures {
+        buildConfig true
     }
 
     signingConfigs {
