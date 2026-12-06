@@ -295,13 +295,14 @@
 
   function roleLabel(r){
     if(r === 'admin') return 'Boshqaruvchi';
+    if(r === 'director') return 'Direktor';
     if(r === 'teacher') return "O'qituvchi";
     if(r === 'student') return "O'quvchi";
     return 'Ota-ona';
   }
 
   function tabsFor(role){
-    if(role === 'admin'){
+    if(role === 'admin' || role === 'director'){
       return [
         {id:'bosh_sahifa', ic:'🏠', label:'Bosh sahifa'},
         {id:'teachers', ic:'🧑‍🏫', label:"O'qituvchilar"},
@@ -416,7 +417,7 @@
       hdrTitle.innerHTML = "🎓 O'qituvchi kabineti";
       hdrWho.textContent = 'Elektron kundalik';
     } else {
-      hdrWho.textContent = (ME.role === 'admin') ? ME.name : (roleLabel(ME.role) + ' — ' + ME.name);
+      hdrWho.textContent = ((ME.role === 'admin' || ME.role === 'director')) ? ME.name : (roleLabel(ME.role) + ' — ' + ME.name);
     }
     bootNormal();
   }
@@ -520,7 +521,8 @@
       news: renderNews,
       my_grades: renderMyGrades,
       my_attendance: renderMyAttendance,
-      bosh_sahifa: (ME.role === 'parent' ? renderParentHome : (ME.role === 'teacher' ? renderTeacherHome : renderHome)),
+      bosh_sahifa: (ME.role === 'parent' ? renderParentHome : (ME.role === 'teacher' ? renderTeacherHome :
+        ((ME.role === 'admin' || ME.role === 'director') ? renderSchoolHome : renderHome))),
       parent_profile: renderParentProfile,
       kundaligim: renderKundaligim,
       schedule: renderSchedule,
@@ -573,6 +575,59 @@
       });
       menuCard.appendChild(grid);
       mainArea.appendChild(menuCard);
+    });
+  }
+
+  // ---------- Boshqaruvchi/Direktor: butun maktab bo'yicha bosh sahifa ----------
+  function renderSchoolHome(){
+    mainArea.innerHTML = '<div class="empty-msg">Yuklanmoqda...</div>';
+    api('/api/school/stats').then(function(d){
+      mainArea.innerHTML = '';
+
+      var hero = el('div', 'hero');
+      var heroTxt = el('div', '');
+      heroTxt.appendChild(el('div', 'hero-title', 'Xush kelibsiz, ' + esc(ME.name) + '!'));
+      heroTxt.appendChild(el('div', 'hero-sub', 'Butun maktab bo\'yicha umumiy ko\'rinish.'));
+      hero.appendChild(heroTxt);
+      mainArea.appendChild(hero);
+
+      var statsCard = el('div', 'card');
+      var grid = el('div', 'stat-grid');
+      grid.appendChild(el('div', 'stat-tile stat-purple',
+        '<div class="stat-ic">🧑‍🎓</div><div class="stat-num">' + d.students_count +
+        '</div><div class="stat-label">Jami o\'quvchi</div>'));
+      grid.appendChild(el('div', 'stat-tile stat-blue',
+        '<div class="stat-ic">🏫</div><div class="stat-num">' + d.classes_count +
+        '</div><div class="stat-label">Sinflar</div>'));
+      grid.appendChild(el('div', 'stat-tile stat-green',
+        '<div class="stat-ic">📅</div><div class="stat-num">' + (d.overall_attendance_pct != null ? d.overall_attendance_pct + '%' : '—') +
+        '</div><div class="stat-label">Umumiy davomat</div>'));
+      grid.appendChild(el('div', 'stat-tile stat-orange',
+        '<div class="stat-ic">🎓</div><div class="stat-num">' + (d.overall_avg_grade != null ? d.overall_avg_grade : '—') +
+        '</div><div class="stat-label">O\'rtacha baho</div>'));
+      statsCard.appendChild(grid);
+      statsCard.appendChild(el('div', 'muted',
+        "O'qituvchilar: <b>" + d.teachers_count + '</b>' +
+        (d.directors_count ? (' · Direktorlar: <b>' + d.directors_count + '</b>') : '')));
+      mainArea.appendChild(statsCard);
+
+      var classesCard = el('div', 'card'); classesCard.style.marginTop = '12px';
+      classesCard.appendChild(el('div', 'section-title', "Sinflar bo'yicha"));
+      if(d.classes.length){
+        d.classes.forEach(function(cl){
+          var row = el('div', 'list-row');
+          var left = el('div', '');
+          left.appendChild(el('div', '', '<b>' + esc(cl.name) + '</b>' + (cl.teacher_name ? (' — ' + esc(cl.teacher_name)) : '')));
+          left.appendChild(el('div', 'muted',
+            cl.students_count + " o'quvchi · Davomat: " + (cl.attendance_pct != null ? cl.attendance_pct + '%' : '—') +
+            ' · Baho: ' + (cl.avg_grade != null ? cl.avg_grade : '—')));
+          row.appendChild(left);
+          classesCard.appendChild(row);
+        });
+      } else {
+        classesCard.appendChild(el('div', 'empty-msg', 'Hali sinflar yo\'q.'));
+      }
+      mainArea.appendChild(classesCard);
     });
   }
 
@@ -915,7 +970,7 @@
   // ---------- Dars jadvali ----------
   function renderSchedule(){
     mainArea.innerHTML = '<div class="empty-msg">Yuklanmoqda...</div>';
-    var canEdit = (ME.role === 'teacher' || ME.role === 'admin');
+    var canEdit = (ME.role === 'teacher' || (ME.role === 'admin' || ME.role === 'director'));
 
     function loadSchedule(classId, holder){
       var url = '/api/schedule' + (classId ? ('?class_id=' + classId) : '');
@@ -1012,7 +1067,7 @@
             });
           });
           var body = {entries: entries};
-          if(ME.role === 'admin') body.class_id = classId;
+          if((ME.role === 'admin' || ME.role === 'director')) body.class_id = classId;
           api('/api/schedule/set', {method:'POST', body: body}).then(function(){
             msg.innerHTML = '<div class="ok">Saqlandi.</div>';
           }).catch(function(e){ msg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
@@ -1022,7 +1077,7 @@
       }
     }
 
-    if(ME.role === 'admin'){
+    if((ME.role === 'admin' || ME.role === 'director')){
       api('/api/teachers').then(function(d){
         mainArea.innerHTML = '';
         var card = el('div', 'card');
@@ -1258,7 +1313,7 @@
 
   // ---------- Kutubxona ----------
   function renderLibrary(){
-    var canManage = (ME.role === 'teacher' || ME.role === 'admin');
+    var canManage = (ME.role === 'teacher' || (ME.role === 'admin' || ME.role === 'director'));
     function load(){ api('/api/library').then(draw); }
     function draw(d){
       mainArea.innerHTML = '';
@@ -1325,7 +1380,7 @@
 
   // ---------- Video darslar ----------
   function renderVideos(){
-    var canManage = (ME.role === 'teacher' || ME.role === 'admin');
+    var canManage = (ME.role === 'teacher' || (ME.role === 'admin' || ME.role === 'director'));
     function load(){ api('/api/videos').then(draw); }
     function draw(d){
       mainArea.innerHTML = '';
@@ -1865,6 +1920,47 @@
       });
     }
     loadSubjects();
+
+    // direktorlar (faqat boshqaruvchi/direktor ko'radi)
+    var dirCard = el('div', 'card');
+    dirCard.appendChild(el('div', 'section-title', 'Direktorlar'));
+    dirCard.appendChild(el('label', '', 'Yangi direktor (ism-familiya)'));
+    var newDirInp = el('input', ''); newDirInp.type = 'text'; newDirInp.placeholder = 'masalan: Tursunova Gulnora';
+    dirCard.appendChild(newDirInp);
+    var addDirBtn = el('button', 'btn', "+ Qo'shish"); addDirBtn.style.width = '100%'; addDirBtn.style.marginTop = '10px';
+    var dirMsg = el('div', '');
+    var dirList = el('div', ''); dirList.style.marginTop = '12px';
+    addDirBtn.addEventListener('click', function(){
+      var v = newDirInp.value.trim();
+      if(!v) return;
+      api('/api/directors/add', {method:'POST', body:{full_name: v}}).then(function(){
+        newDirInp.value = '';
+        dirMsg.innerHTML = '<div class="ok">Qo\'shildi. Kirish ekranida "Xodimman" tugmasini bosib, shu ism-familiyani yozib kirishi mumkin.</div>';
+        loadDirectors();
+      }).catch(function(e){ dirMsg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+    });
+    dirCard.appendChild(addDirBtn);
+    dirCard.appendChild(dirMsg);
+    dirCard.appendChild(dirList);
+    mainArea.appendChild(dirCard);
+
+    function loadDirectors(){
+      api('/api/directors').then(function(d){
+        dirList.innerHTML = '';
+        (d.list || []).forEach(function(dr){
+          var row = el('div', 'list-row');
+          row.appendChild(el('span', '', esc(dr.name)));
+          var delBtn = el('button', 'btn danger', "O'chirish");
+          delBtn.addEventListener('click', function(){
+            if(!confirmLike("O'chirilsinmi: " + dr.name + '?')) return;
+            api('/api/directors/delete', {method:'POST', body:{user_id: dr.id}}).then(loadDirectors);
+          });
+          row.appendChild(delBtn);
+          dirList.appendChild(row);
+        });
+      });
+    }
+    loadDirectors();
   }
 
   // ---------- O'quvchilar (o'qituvchi) ----------

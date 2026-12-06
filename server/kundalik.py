@@ -53,6 +53,10 @@ TZ = timezone(timedelta(hours=5))
 LOCK = threading.Lock()
 WEEKDAY_NAMES = ["Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba", "Yakshanba"]
 
+# Boshqaruvchi (admin) va direktor - ikkalasi ham butun maktab bo'yicha hammasini
+# ko'radi va boshqaradi, faqat kirish ekranida boshqa ism/nom bilan ko'rinadi.
+ADMIN_ROLES = ('admin', 'director')
+
 DEFAULT_SUBJECTS = [
     "Ona tili", "Matematika", "O'qish savodxonligi", "Tabiatshunoslik",
     "Tasviriy san'at", "Mehnat ta'limi", "Jismoniy tarbiya", "Musiqa",
@@ -770,6 +774,23 @@ def add_teacher(full_name, class_name):
         c.close()
 
 
+def add_director(full_name):
+    """Direktor - boshqaruvchi bilan bir xil huquqqa ega, butun maktabni ko'radi."""
+    c = db()
+    try:
+        login = unique_login(c, slugify(full_name))
+        c.execute('INSERT INTO users(role, login, pin_hash, salt, name, class_id, student_id, active) '
+                  'VALUES(?,?,?,?,?,?,?,1)',
+                  ('director', login, None, None, full_name, None, None))
+        c.commit()
+        return {'login': login, 'full_name': full_name}
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
+
+
 def add_student(class_id, full_name):
     c = db()
     try:
@@ -852,7 +873,7 @@ def find_staff_login_candidates(c, full_name, class_id=None):
     target = normalize_name(full_name)
     if not target:
         return []
-    rows = c.execute("SELECT * FROM users WHERE role IN ('teacher','admin') AND active=1").fetchall()
+    rows = c.execute("SELECT * FROM users WHERE role IN ('teacher','admin','director') AND active=1").fetchall()
     matches = [r for r in rows if normalize_name(r['name']) == target]
     if class_id:
         matches = [r for r in matches if r['class_id'] == int(class_id)]
@@ -1096,6 +1117,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_accounts()
             if u.path == '/api/teachers':
                 return self.api_teachers()
+            if u.path == '/api/directors':
+                return self.api_directors()
+            if u.path == '/api/school/stats':
+                return self.api_school_stats()
             if u.path == '/api/app_info':
                 return self.api_app_info()
             if u.path == '/api/schedule':
@@ -1174,6 +1199,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_teacher_delete(b)
             if u.path == '/api/teachers/rename':
                 return self.api_teacher_rename(b)
+            if u.path == '/api/directors/add':
+                return self.api_director_add(b)
+            if u.path == '/api/directors/delete':
+                return self.api_director_delete(b)
             if u.path == '/api/classes/rename':
                 return self.api_class_rename(b)
             if u.path == '/api/students/add':
@@ -1410,7 +1439,7 @@ class H(http.server.BaseHTTPRequestHandler):
     # ---- o'qituvchilar (admin) ----
     def api_teachers(self):
         me = self.auth()
-        if not me or me['role'] != 'admin':
+        if not me or me['role'] not in ADMIN_ROLES:
             return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
         c = db()
         rows = c.execute('''SELECT u.id, u.name, u.login, u.class_id, cl.name as class_name
@@ -1419,9 +1448,53 @@ class H(http.server.BaseHTTPRequestHandler):
         c.close()
         return self.send(200, {'list': [dict(r) for r in rows]})
 
+    def api_school_stats(self):
+        """Direktor/boshqaruvchi uchun: butun maktab bo'yicha umumiy statistika."""
+        me = self.auth()
+        if not me or me['role'] not in ADMIN_ROLES:
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        c = db()
+        score_map = {'keldi': 1.0, 'kech': 0.5, 'kelmadi': 0.0}
+        classes = c.execute('''SELECT cl.id, cl.name, u.name as teacher_name
+                                FROM classes cl LEFT JOIN users u ON u.class_id=cl.id AND u.role='teacher'
+                                ORDER BY cl.name''').fetchall()
+        class_rows = []
+        total_students = 0
+        all_att_scores = []
+        all_grades = []
+        for cl in classes:
+            scount = c.execute('SELECT COUNT(*) n FROM students WHERE class_id=? AND active=1',
+                                (cl['id'],)).fetchone()['n']
+            total_students += scount
+            att = c.execute('''SELECT a.status FROM attendance a JOIN students s ON s.id=a.student_id
+                                WHERE s.class_id=?''', (cl['id'],)).fetchall()
+            scores = [score_map.get(a['status'], 0.0) for a in att]
+            all_att_scores.extend(scores)
+            att_pct = round(100.0 * sum(scores) / len(scores), 1) if scores else None
+            grades = c.execute('''SELECT g.value FROM grades g JOIN students s ON s.id=g.student_id
+                                   WHERE s.class_id=?''', (cl['id'],)).fetchall()
+            gvals = [g['value'] for g in grades]
+            all_grades.extend(gvals)
+            avg_grade = round(sum(gvals) / len(gvals), 2) if gvals else None
+            class_rows.append({'id': cl['id'], 'name': cl['name'], 'teacher_name': cl['teacher_name'],
+                                'students_count': scount, 'attendance_pct': att_pct, 'avg_grade': avg_grade})
+        teachers_count = c.execute(
+            "SELECT COUNT(*) n FROM users WHERE role='teacher' AND active=1").fetchone()['n']
+        directors_count = c.execute(
+            "SELECT COUNT(*) n FROM users WHERE role='director' AND active=1").fetchone()['n']
+        c.close()
+        overall_att = round(100.0 * sum(all_att_scores) / len(all_att_scores), 1) if all_att_scores else None
+        overall_grade = round(sum(all_grades) / len(all_grades), 2) if all_grades else None
+        return self.send(200, {
+            'classes_count': len(classes), 'teachers_count': teachers_count,
+            'directors_count': directors_count, 'students_count': total_students,
+            'overall_attendance_pct': overall_att, 'overall_avg_grade': overall_grade,
+            'classes': class_rows,
+        })
+
     def api_teacher_add(self, b):
         me = self.auth()
-        if not me or me['role'] != 'admin':
+        if not me or me['role'] not in ADMIN_ROLES:
             return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
         name = str(b.get('full_name', '')).strip()
         class_name = str(b.get('class_name', '')).strip()
@@ -1433,7 +1506,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def api_teacher_delete(self, b):
         me = self.auth()
-        if not me or me['role'] != 'admin':
+        if not me or me['role'] not in ADMIN_ROLES:
             return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
         uid = b.get('user_id')
         c = db()
@@ -1442,9 +1515,41 @@ class H(http.server.BaseHTTPRequestHandler):
         c.close()
         return self.send(200, {'ok': True})
 
+    def api_directors(self):
+        me = self.auth()
+        if not me or me['role'] not in ADMIN_ROLES:
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        c = db()
+        rows = c.execute("SELECT id, name, login FROM users WHERE role='director' AND active=1 "
+                          "ORDER BY name").fetchall()
+        c.close()
+        return self.send(200, {'list': [dict(r) for r in rows]})
+
+    def api_director_add(self, b):
+        me = self.auth()
+        if not me or me['role'] not in ADMIN_ROLES:
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        name = str(b.get('full_name', '')).strip()
+        if not name:
+            return self.send(400, {'error': "Ism-familiyani kiriting."})
+        with LOCK:
+            info = add_director(name)
+        return self.send(200, info)
+
+    def api_director_delete(self, b):
+        me = self.auth()
+        if not me or me['role'] not in ADMIN_ROLES:
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        uid = b.get('user_id')
+        c = db()
+        c.execute("UPDATE users SET active=0 WHERE id=? AND role='director'", (uid,))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
     def api_teacher_rename(self, b):
         me = self.auth()
-        if not me or me['role'] != 'admin':
+        if not me or me['role'] not in ADMIN_ROLES:
             return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
         name = str(b.get('full_name', '')).strip()
         if not name:
@@ -1457,7 +1562,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def api_class_rename(self, b):
         me = self.auth()
-        if not me or me['role'] != 'admin':
+        if not me or me['role'] not in ADMIN_ROLES:
             return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
         name = str(b.get('name', '')).strip()
         if not name:
@@ -1481,7 +1586,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def api_settings_set(self, b):
         me = self.auth()
-        if not me or me['role'] != 'admin':
+        if not me or me['role'] not in ADMIN_ROLES:
             return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
         c = db()
         if 'app_name' in b:
@@ -1864,7 +1969,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me:
             return self.send(401, {'error': "Tizimga kiring."})
         c = db()
-        if me['role'] == 'admin':
+        if me['role'] in ADMIN_ROLES:
             class_id = q.get('class_id')
             if not class_id:
                 c.close()
@@ -1886,7 +1991,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me or me['role'] not in ('teacher', 'admin'):
             return self.send(403, {'error': "Ruxsat yo'q."})
         c = db()
-        if me['role'] == 'admin':
+        if me['role'] in ADMIN_ROLES:
             class_id = b.get('class_id')
             if not class_id:
                 c.close()
@@ -2138,7 +2243,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me or me['role'] not in ('teacher', 'admin'):
             return self.send(403, {'error': "Ruxsat yo'q."})
         c = db()
-        if me['role'] == 'admin':
+        if me['role'] in ADMIN_ROLES:
             class_id = b.get('class_id')
             if not class_id:
                 c.close()
@@ -2243,7 +2348,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me or me['role'] not in ('teacher', 'admin'):
             return self.send(403, {'error': "Ruxsat yo'q."})
         c = db()
-        if me['role'] == 'admin':
+        if me['role'] in ADMIN_ROLES:
             class_id = b.get('class_id')
             if not class_id:
                 c.close()
@@ -2405,7 +2510,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me:
             return self.send(401, {'error': "Tizimga kiring."})
         c = db()
-        if me['role'] == 'admin':
+        if me['role'] in ADMIN_ROLES:
             class_id = q.get('class_id')
             if not class_id:
                 c.close()
@@ -2521,7 +2626,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me:
             return self.send(401, {'error': "Tizimga kiring."})
         c = db()
-        if me['role'] == 'admin':
+        if me['role'] in ADMIN_ROLES:
             class_id = q.get('class_id')
             if not class_id:
                 c.close()
@@ -2627,7 +2732,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me:
             return self.send(401, {'error': "Tizimga kiring."})
         c = db()
-        if me['role'] == 'admin':
+        if me['role'] in ADMIN_ROLES:
             cid = q.get('class_id')
             if not cid:
                 c.close()
@@ -2644,7 +2749,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me or me['role'] not in ('teacher', 'admin'):
             return self.send(403, {'error': "Ruxsat yo'q."})
         c = db()
-        if me['role'] == 'admin':
+        if me['role'] in ADMIN_ROLES:
             cid = b.get('class_id')
             if not cid:
                 c.close()
@@ -2666,7 +2771,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me or me['role'] not in ('teacher', 'admin'):
             return self.send(403, {'error': "Ruxsat yo'q."})
         c = db()
-        if me['role'] == 'admin':
+        if me['role'] in ADMIN_ROLES:
             cid = q.get('class_id')
             if not cid:
                 c.close()
@@ -2693,7 +2798,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def api_payments_pending(self):
         me = self.auth()
-        if not me or me['role'] != 'admin':
+        if not me or me['role'] not in ADMIN_ROLES:
             return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
         c = db()
         rows = c.execute('''SELECT p.id, p.student_id, p.due_date_snapshot, p.receipt_filename, p.submitted_at,
@@ -2708,7 +2813,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def api_payment_approve(self, b):
         me = self.auth()
-        if not me or me['role'] != 'admin':
+        if not me or me['role'] not in ADMIN_ROLES:
             return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
         c = db()
         row = c.execute('SELECT * FROM payments WHERE id=?', (b.get('id'),)).fetchone()
@@ -2723,7 +2828,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def api_payment_reject(self, b):
         me = self.auth()
-        if not me or me['role'] != 'admin':
+        if not me or me['role'] not in ADMIN_ROLES:
             return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
         c = db()
         row = c.execute('SELECT * FROM payments WHERE id=?', (b.get('id'),)).fetchone()
@@ -2773,7 +2878,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(401, {'error': "Tizimga kiring."})
         c = db()
         out = {'role': me['role'], 'name': me['name']}
-        if me['role'] == 'admin':
+        if me['role'] in ADMIN_ROLES:
             out['teachers_count'] = c.execute(
                 "SELECT COUNT(*) n FROM users WHERE role='teacher' AND active=1").fetchone()['n']
             out['classes_count'] = c.execute('SELECT COUNT(*) n FROM classes').fetchone()['n']
