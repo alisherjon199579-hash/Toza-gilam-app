@@ -18,7 +18,7 @@ import sys
 import time
 import urllib.request
 
-RAW_BASE = "https://raw.githubusercontent.com/alisherjon199579-hash/Toza-gilam-app/9d48554317d4d0cb32c501658ab6b049a98c2138/server"
+RAW_BASE = "https://raw.githubusercontent.com/alisherjon199579-hash/Toza-gilam-app/6ec9d574402ff6357808ca8691f2f20ab47c0eeb/server"
 
 INSTALL_DIR = os.environ.get("KUNDALIK_DIR", "/opt/kundalik")
 DATA_DIR = os.environ.get("KUNDALIK_DATA", "/var/lib/kundalik")
@@ -122,24 +122,24 @@ def main():
         os.chmod(env_path, 0o600)
 
     is_first_run = not os.path.exists(os.path.join(DATA_DIR, "kundalik.db"))
-    teacher_pin = None
+    admin_pin = None
     if is_first_run:
-        print("Birinchi marta o'rnatish - o'qituvchi hisobi yaratilmoqda...")
+        print("Birinchi marta o'rnatish - boshqaruvchi hisobi yaratilmoqda...")
         probe = (
             "import os, sys\n"
             "sys.path.insert(0, %r)\n"
             "os.environ['KUNDALIK_DATA'] = %r\n"
             "import kundalik\n"
-            "pin = kundalik.create_teacher_if_missing()\n"
+            "pin = kundalik.create_admin_if_missing()\n"
             "print(pin or '')\n"
         ) % (INSTALL_DIR, DATA_DIR)
         r = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
         out = (r.stdout or "").strip().splitlines()
-        teacher_pin = out[-1] if out else None
+        admin_pin = out[-1] if out else None
         if r.returncode != 0:
             print("  Ogohlantirish: boshlang'ich hisob yaratilmadi, xizmat ishga tushganda avtomatik yaratiladi.")
             print("  " + (r.stderr or "")[-400:])
-            teacher_pin = None
+            admin_pin = None
 
     unit = """[Unit]
 Description=Onlayn kundalik
@@ -180,13 +180,13 @@ WantedBy=multi-user.target
     print("")
     print("=== Tayyor ===")
     print("Manzil: http://%s:%s" % (ip, PORT))
-    if teacher_pin:
-        print("O'qituvchi hisobi:")
-        print("  Login: ustoz")
-        print("  PIN:   %s" % teacher_pin)
+    if admin_pin:
+        print("Boshqaruvchi hisobi:")
+        print("  Login: admin")
+        print("  PIN:   %s" % admin_pin)
         print("Bu ma'lumotni saqlab qo'ying.")
     elif is_first_run:
-        print("O'qituvchi login/PIN uchun qarang: journalctl -u %s -n 30 --no-pager" % SERVICE)
+        print("Boshqaruvchi login/PIN uchun qarang: journalctl -u %s -n 30 --no-pager" % SERVICE)
     else:
         print("Xizmat yangilandi (ma'lumotlar bazasi saqlanib qoldi).")
 
