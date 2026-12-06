@@ -27,7 +27,10 @@ import socketserver
 import sqlite3
 import threading
 import time
+import struct
+import urllib.error
 import urllib.parse
+import urllib.request
 from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,8 +44,10 @@ os.makedirs(VIDEO_DIR, exist_ok=True)
 RECEIPT_DIR = os.path.join(DATA_DIR, 'receipts')
 os.makedirs(RECEIPT_DIR, exist_ok=True)
 
-ALLOWED_WHEN_BLOCKED_GET = {'/', '/index.html', '/api/me', '/api/payment_status', '/api/app_info'}
-ALLOWED_WHEN_BLOCKED_POST = {'/api/login', '/api/login_lookup', '/api/logout', '/api/payment/submit'}
+ALLOWED_WHEN_BLOCKED_GET = {'/', '/index.html', '/sw.js', '/api/me', '/api/payment_status', '/api/app_info',
+                            '/api/push/vapid_public_key'}
+ALLOWED_WHEN_BLOCKED_POST = {'/api/login', '/api/login_lookup', '/api/logout', '/api/payment/submit',
+                             '/api/name_login', '/api/push/subscribe'}
 PORT = int(os.environ.get('KUNDALIK_PORT', '8092'))
 TZ = timezone(timedelta(hours=5))
 LOCK = threading.Lock()
@@ -55,7 +60,324 @@ DEFAULT_SUBJECTS = [
 
 DEFAULT_APP_NAME = "Onlayn kundalik"
 
+SERVICE_WORKER_JS = """
+self.addEventListener('push', function(event){
+  var data = {};
+  try { data = event.data.json(); } catch(e){}
+  var title = data.title || 'Onlayn kundalik';
+  var opts = {body: data.body || '', data: {url: data.url || '/'}};
+  event.waitUntil(self.registration.showNotification(title, opts));
+});
+self.addEventListener('notificationclick', function(event){
+  event.notification.close();
+  var url = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil(clients.matchAll({type:'window'}).then(function(list){
+    for (var i=0; i<list.length; i++){
+      if ('focus' in list[i]) return list[i].focus();
+    }
+    if (clients.openWindow) return clients.openWindow(url);
+  }));
+});
+""".strip()
+
 SESSION_MAX_AGE = 180 * 86400  # 6 oy
+
+# =================== Web Push kriptografiyasi (pure stdlib, RFC 8291/8188/8292) ===================
+# ---------------- AES-128 (FIPS-197) ----------------
+SBOX = [
+0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
+0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
+0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
+0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
+0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
+0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
+0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
+0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
+0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
+0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
+0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16]
+RCON = [0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80,0x1b,0x36]
+
+def _xtime(a):
+    a <<= 1
+    if a & 0x100: a ^= 0x11b
+    return a & 0xff
+
+def _mul(a, b):
+    p = 0
+    for _ in range(8):
+        if b & 1: p ^= a
+        hi = a & 0x80
+        a = (a << 1) & 0xff
+        if hi: a ^= 0x1b
+        b >>= 1
+    return p
+
+def aes128_key_expand(key):
+    assert len(key) == 16
+    Nk, Nr = 4, 10
+    w = [list(key[4*i:4*i+4]) for i in range(Nk)]
+    for i in range(Nk, 4*(Nr+1)):
+        temp = list(w[i-1])
+        if i % Nk == 0:
+            temp = temp[1:] + temp[:1]
+            temp = [SBOX[b] for b in temp]
+            temp[0] ^= RCON[i//Nk - 1]
+        w.append([w[i-Nk][j] ^ temp[j] for j in range(4)])
+    # round keys as 16-byte blocks (column-major -> state)
+    round_keys = []
+    for r in range(Nr+1):
+        cols = w[4*r:4*r+4]
+        rk = bytearray(16)
+        for c in range(4):
+            for row in range(4):
+                rk[c*4+row] = cols[c][row]
+        round_keys.append(bytes(rk))
+    return round_keys
+
+def _sub_bytes(s): return bytes(SBOX[b] for b in s)
+
+def _shift_rows(s):
+    s = bytearray(s)
+    o = bytearray(16)
+    for c in range(4):
+        for r in range(4):
+            o[((c - r) % 4)*4 + r] = s[c*4 + r]
+    return bytes(o)
+
+def _mix_columns(s):
+    o = bytearray(16)
+    for c in range(4):
+        a0,a1,a2,a3 = s[c*4],s[c*4+1],s[c*4+2],s[c*4+3]
+        o[c*4+0] = _mul(a0,2) ^ _mul(a1,3) ^ a2 ^ a3
+        o[c*4+1] = a0 ^ _mul(a1,2) ^ _mul(a2,3) ^ a3
+        o[c*4+2] = a0 ^ a1 ^ _mul(a2,2) ^ _mul(a3,3)
+        o[c*4+3] = _mul(a0,3) ^ a1 ^ a2 ^ _mul(a3,2)
+    return bytes(o)
+
+def _add_round_key(s, rk):
+    return bytes(a ^ b for a, b in zip(s, rk))
+
+def aes128_encrypt_block(round_keys, block):
+    s = _add_round_key(block, round_keys[0])
+    for rnd in range(1, 10):
+        s = _sub_bytes(s)
+        s = _shift_rows(s)
+        s = _mix_columns(s)
+        s = _add_round_key(s, round_keys[rnd])
+    s = _sub_bytes(s)
+    s = _shift_rows(s)
+    s = _add_round_key(s, round_keys[10])
+    return s
+
+# ---------------- GCM mode ----------------
+R = 0xe1000000000000000000000000000000
+
+def _gf_mult(x, y):
+    z = 0
+    v = int.from_bytes(y, 'big')
+    xi = int.from_bytes(x, 'big')
+    for i in range(128):
+        if (xi >> (127 - i)) & 1:
+            z ^= v
+        if v & 1:
+            v = (v >> 1) ^ R
+        else:
+            v = v >> 1
+    return z.to_bytes(16, 'big')
+
+def _ghash(h, aad, ct):
+    def pad16(b):
+        if len(b) % 16 == 0: return b
+        return b + b'\x00' * (16 - (len(b) % 16))
+    x = b'\x00' * 16
+    for block in [aad[i:i+16] for i in range(0, len(aad), 16)] if aad else []:
+        block = block.ljust(16, b'\x00')
+        x = _gf_mult(bytes(a ^ b for a, b in zip(x, block)), h)
+    for i in range(0, len(ct), 16):
+        block = ct[i:i+16].ljust(16, b'\x00')
+        x = _gf_mult(bytes(a ^ b for a, b in zip(x, block)), h)
+    lens = struct.pack('>QQ', len(aad or b'') * 8, len(ct) * 8)
+    x = _gf_mult(bytes(a ^ b for a, b in zip(x, lens)), h)
+    return x
+
+def _inc32(block):
+    i = int.from_bytes(block[-4:], 'big')
+    i = (i + 1) & 0xffffffff
+    return block[:-4] + i.to_bytes(4, 'big')
+
+def aes128gcm_encrypt(key, iv, plaintext, aad=b''):
+    assert len(iv) == 12
+    rk = aes128_key_expand(key)
+    h = aes128_encrypt_block(rk, b'\x00' * 16)
+    j0 = iv + b'\x00\x00\x00\x01'
+    # keystream generation in CTR mode starting at inc32(j0)
+    ctr = _inc32(j0)
+    ct = bytearray()
+    for i in range(0, len(plaintext), 16):
+        ks = aes128_encrypt_block(rk, ctr)
+        chunk = plaintext[i:i+16]
+        ct += bytes(a ^ b for a, b in zip(chunk, ks[:len(chunk)]))
+        ctr = _inc32(ctr)
+    tag_mask = aes128_encrypt_block(rk, j0)
+    s = _ghash(h, aad, bytes(ct))
+    tag = bytes(a ^ b for a, b in zip(s, tag_mask))
+    return bytes(ct), tag
+
+def aes128gcm_decrypt(key, iv, ct, tag, aad=b''):
+    rk = aes128_key_expand(key)
+    h = aes128_encrypt_block(rk, b'\x00' * 16)
+    j0 = iv + b'\x00\x00\x00\x01'
+    s = _ghash(h, aad, ct)
+    tag_mask = aes128_encrypt_block(rk, j0)
+    expected = bytes(a ^ b for a, b in zip(s, tag_mask))
+    if not hmac.compare_digest(expected, tag):
+        raise ValueError("bad tag")
+    ctr = _inc32(j0)
+    pt = bytearray()
+    for i in range(0, len(ct), 16):
+        ks = aes128_encrypt_block(rk, ctr)
+        chunk = ct[i:i+16]
+        pt += bytes(a ^ b for a, b in zip(chunk, ks[:len(chunk)]))
+        ctr = _inc32(ctr)
+    return bytes(pt)
+
+# ---------------- P-256 (secp256r1) ECC ----------------
+P256_P = 2**256 - 2**224 + 2**192 + 2**96 - 1
+P256_A = -3 % P256_P
+P256_B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b
+P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
+P256_GX = 0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296
+P256_GY = 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5
+
+def _inv(x, m):
+    return pow(x, m - 2, m)
+
+def _point_add(p1, p2):
+    if p1 is None: return p2
+    if p2 is None: return p1
+    x1, y1 = p1
+    x2, y2 = p2
+    if x1 == x2 and (y1 + y2) % P256_P == 0:
+        return None
+    if x1 == x2 and y1 == y2:
+        lam = (3 * x1 * x1 + P256_A) * _inv(2 * y1, P256_P) % P256_P
+    else:
+        lam = (y2 - y1) * _inv((x2 - x1) % P256_P, P256_P) % P256_P
+    x3 = (lam * lam - x1 - x2) % P256_P
+    y3 = (lam * (x1 - x3) - y1) % P256_P
+    return (x3, y3)
+
+def _scalar_mult(k, point):
+    result = None
+    addend = point
+    while k:
+        if k & 1:
+            result = _point_add(result, addend)
+        addend = _point_add(addend, addend)
+        k >>= 1
+    return result
+
+P256_G = (P256_GX, P256_GY)
+
+def p256_generate_keypair():
+    d = secrets.randbelow(P256_N - 1) + 1
+    Q = _scalar_mult(d, P256_G)
+    return d, Q
+
+def p256_pub_to_bytes(Q):
+    x, y = Q
+    return b'\x04' + x.to_bytes(32, 'big') + y.to_bytes(32, 'big')
+
+def p256_bytes_to_pub(b):
+    assert len(b) == 65 and b[0] == 4
+    x = int.from_bytes(b[1:33], 'big')
+    y = int.from_bytes(b[33:65], 'big')
+    return (x, y)
+
+def p256_priv_to_bytes(d):
+    return d.to_bytes(32, 'big')
+
+def p256_bytes_to_priv(b):
+    return int.from_bytes(b, 'big')
+
+def p256_ecdh(my_priv, their_pub):
+    x, _y = _scalar_mult(my_priv, their_pub)
+    return x.to_bytes(32, 'big')
+
+def p256_ecdsa_sign(priv, msg_hash):
+    # msg_hash: bytes (sha256 digest), returns (r, s) each 32-byte big-endian concatenated (64 bytes, IEEE P1363 / JOSE format)
+    z = int.from_bytes(msg_hash, 'big')
+    n = P256_N
+    while True:
+        k = secrets.randbelow(n - 1) + 1
+        R = _scalar_mult(k, P256_G)
+        if R is None: continue
+        r = R[0] % n
+        if r == 0: continue
+        kinv = _inv(k, n)
+        s = (kinv * (z + r * priv)) % n
+        if s == 0: continue
+        if s > n // 2:
+            s = n - s  # low-s normalization (not required but tidy)
+        return r.to_bytes(32, 'big') + s.to_bytes(32, 'big')
+
+# ---------------- HKDF (RFC 5869) ----------------
+def hkdf_extract(salt, ikm):
+    return hmac.new(salt, ikm, hashlib.sha256).digest()
+
+def hkdf_expand(prk, info, length):
+    t = b''
+    okm = b''
+    counter = 1
+    while len(okm) < length:
+        t = hmac.new(prk, t + info + bytes([counter]), hashlib.sha256).digest()
+        okm += t
+        counter += 1
+    return okm[:length]
+
+def b64u(b):
+    return base64.urlsafe_b64encode(b).rstrip(b'=').decode('ascii')
+
+def b64u_decode(s):
+    s = s + '=' * (-len(s) % 4)
+    return base64.urlsafe_b64decode(s.encode('ascii'))
+
+# ---------------- Web Push (RFC8291 aes128gcm) ----------------
+WP_INFO_PREFIX = b"WebPush: info\x00"
+CEK_INFO = b"Content-Encoding: aes128gcm\x00"
+NONCE_INFO = b"Content-Encoding: nonce\x00"
+
+def webpush_encrypt(payload, ua_public_bytes, auth_secret, rs=4096):
+    as_priv, as_pub_pt = p256_generate_keypair()
+    as_public_bytes = p256_pub_to_bytes(as_pub_pt)
+    ua_pub_pt = p256_bytes_to_pub(ua_public_bytes)
+    ecdh_secret = p256_ecdh(as_priv, ua_pub_pt)
+    key_info = WP_INFO_PREFIX + ua_public_bytes + as_public_bytes
+    prk_key = hkdf_extract(auth_secret, ecdh_secret)
+    ikm = hkdf_expand(prk_key, key_info, 32)
+    salt = secrets.token_bytes(16)
+    prk = hkdf_extract(salt, ikm)
+    cek = hkdf_expand(prk, CEK_INFO, 16)
+    nonce = hkdf_expand(prk, NONCE_INFO, 12)
+    padded = payload + b'\x02'
+    ct, tag = aes128gcm_encrypt(cek, nonce, padded, b'')
+    header = salt + struct.pack('>I', rs) + bytes([len(as_public_bytes)]) + as_public_bytes
+    return header + ct + tag
+
+def vapid_jwt(aud, subject, vapid_priv_int, ttl=12*3600):
+    header = b64u(json.dumps({"typ":"JWT","alg":"ES256"}).encode())
+    claims = b64u(json.dumps({"aud": aud, "exp": int(time.time())+ttl, "sub": subject}).encode())
+    signing_input = (header + "." + claims).encode()
+    digest = hashlib.sha256(signing_input).digest()
+    sig = p256_ecdsa_sign(vapid_priv_int, digest)
+    return header + "." + claims + "." + b64u(sig)
+# =================== /Web Push kriptografiyasi ===================
 
 
 def db():
@@ -204,6 +526,15 @@ def db():
         user_id INTEGER PRIMARY KEY,
         last_login_at INTEGER
     )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS push_subs(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        created_at INTEGER
+    )''')
+    c.execute('CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs(user_id)')
     c.execute('CREATE INDEX IF NOT EXISTS grades_sd ON grades(student_id, date)')
     c.execute('CREATE INDEX IF NOT EXISTS hw_class_date ON homework(class_id, date)')
     c.execute('CREATE INDEX IF NOT EXISTS ann_class ON announcements(class_id)')
@@ -263,6 +594,69 @@ def touch_login(c, user_id):
     c.execute('INSERT INTO logins(user_id, last_login_at) VALUES(?,?) '
               'ON CONFLICT(user_id) DO UPDATE SET last_login_at=excluded.last_login_at',
               (user_id, int(time.time())))
+
+
+def get_vapid_keys(c):
+    priv_hex = get_setting(c, 'vapid_priv')
+    pub_hex = get_setting(c, 'vapid_pub')
+    if priv_hex and pub_hex:
+        return p256_bytes_to_priv(bytes.fromhex(priv_hex)), bytes.fromhex(pub_hex)
+    d, Q = p256_generate_keypair()
+    pub_bytes = p256_pub_to_bytes(Q)
+    set_setting(c, 'vapid_priv', p256_priv_to_bytes(d).hex())
+    set_setting(c, 'vapid_pub', pub_bytes.hex())
+    c.commit()
+    return d, pub_bytes
+
+
+def send_push_to_user(c, user_id, title, body, url='/'):
+    subs = c.execute('SELECT * FROM push_subs WHERE user_id=?', (user_id,)).fetchall()
+    if not subs:
+        return
+    vapid_priv, _vapid_pub = get_vapid_keys(c)
+    payload = json.dumps({'title': title, 'body': body, 'url': url}, ensure_ascii=False).encode('utf-8')
+    for sub in subs:
+        try:
+            endpoint = sub['endpoint']
+            parsed = urllib.parse.urlparse(endpoint)
+            aud = '%s://%s' % (parsed.scheme, parsed.netloc)
+            ua_public = b64u_decode(sub['p256dh'])
+            auth_secret = b64u_decode(sub['auth'])
+            body_bytes = webpush_encrypt(payload, ua_public, auth_secret)
+            jwt = vapid_jwt(aud, 'mailto:admin@kundalik.local', vapid_priv)
+            req = urllib.request.Request(endpoint, data=body_bytes, method='POST')
+            req.add_header('Content-Type', 'application/octet-stream')
+            req.add_header('Content-Encoding', 'aes128gcm')
+            req.add_header('TTL', '86400')
+            req.add_header('Authorization', 'vapid t=%s, k=%s' % (jwt, b64u(_vapid_pub)))
+            try:
+                urllib.request.urlopen(req, timeout=10)
+            except urllib.error.HTTPError as he:
+                if he.code in (404, 410):
+                    c.execute('DELETE FROM push_subs WHERE id=?', (sub['id'],))
+                    c.commit()
+        except Exception:
+            pass
+
+
+def notify_user_ids(c, user_ids, title, body, url='/'):
+    for uid in set(user_ids):
+        if uid:
+            send_push_to_user(c, uid, title, body, url)
+
+
+def notify_class_users(c, class_id, title, body, url='/', exclude_user_id=None):
+    rows = c.execute('''SELECT id FROM users WHERE active=1 AND
+                        (class_id=? OR student_id IN (SELECT id FROM students WHERE class_id=? AND active=1))''',
+                      (class_id, class_id)).fetchall()
+    ids = [r['id'] for r in rows if r['id'] != exclude_user_id]
+    notify_user_ids(c, ids, title, body, url)
+
+
+def notify_student_users(c, student_id, title, body, url='/', exclude_user_id=None):
+    rows = c.execute("SELECT id FROM users WHERE active=1 AND student_id=?", (student_id,)).fetchall()
+    ids = [r['id'] for r in rows if r['id'] != exclude_user_id]
+    notify_user_ids(c, ids, title, body, url)
 
 
 def hash_pin(pin, salt):
@@ -354,10 +748,10 @@ def add_student(class_id, full_name):
         c.execute('INSERT INTO users(role, login, pin_hash, salt, name, class_id, student_id, active) '
                   'VALUES(?,?,?,?,?,?,?,1)',
                   ('student', s_login, hash_pin(s_pin, s_salt), s_salt, full_name, None, sid))
-        # ota-ona: parol/login YO'Q - shaxsiy havola (token) orqali to'g'ridan-to'g'ri kiradi
+        # ota-ona: login/parol YO'Q - ism-familiyani yozib kiradi (/api/name_login)
         c.execute('INSERT INTO users(role, login, pin_hash, salt, name, class_id, student_id, active) '
                   'VALUES(?,?,?,?,?,?,?,1)',
-                  ('parent', p_token, None, None, full_name + ' (ota-ona)', None, sid))
+                  ('parent', p_token, None, None, full_name, None, sid))
         c.commit()
         return {'student_id': sid, 'full_name': full_name,
                 'student_login': s_login, 'student_pin': s_pin,
@@ -397,6 +791,23 @@ def regen_parent_link(student_id):
     c.commit()
     c.close()
     return new_token
+
+
+def normalize_name(s):
+    return re.sub(r'\s+', ' ', (s or '').strip()).lower()
+
+
+def find_login_candidates(c, role, full_name, class_id=None):
+    target = normalize_name(full_name)
+    if not target:
+        return []
+    rows = c.execute('''SELECT u.*, s.class_id as sc_class_id FROM users u
+                        JOIN students s ON s.id = u.student_id
+                        WHERE u.role=? AND u.active=1 AND s.active=1''', (role,)).fetchall()
+    matches = [r for r in rows if normalize_name(r['name']) == target]
+    if class_id:
+        matches = [r for r in matches if r['sc_class_id'] == int(class_id)]
+    return matches
 
 
 def cleanup_sessions(c):
@@ -590,6 +1001,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.parent_link_login(urllib.parse.unquote(u.path[len('/p/'):]))
             if u.path == '/' or u.path == '/index.html':
                 return self.serve_index()
+            if u.path == '/sw.js':
+                return self.serve_sw()
             if u.path not in ALLOWED_WHEN_BLOCKED_GET:
                 blocked = self._blocked_check()
                 if blocked:
@@ -652,6 +1065,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_report_csv(q)
             if u.path == '/api/report/pdf':
                 return self.api_report_pdf(q)
+            if u.path == '/api/push/vapid_public_key':
+                return self.api_push_vapid_key()
             if u.path == '/ping':
                 return self.send(200, {'ok': True})
         except Exception as e:
@@ -670,8 +1085,14 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_login_lookup(b)
             if u.path == '/api/login':
                 return self.api_login(b)
+            if u.path == '/api/name_login':
+                return self.api_name_login(b)
             if u.path == '/api/logout':
                 return self.api_logout()
+            if u.path == '/api/push/subscribe':
+                return self.api_push_subscribe(b)
+            if u.path == '/api/push/unsubscribe':
+                return self.api_push_unsubscribe(b)
             if u.path == '/api/payment/submit':
                 return self.api_payment_submit(b)
             if u.path == '/api/payments/approve':
@@ -753,6 +1174,47 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(500, raw=b'index.html topilmadi', ctype='text/plain; charset=utf-8')
         return self.send(200, raw=data, ctype='text/html; charset=utf-8')
 
+    def serve_sw(self):
+        return self.send(200, raw=SERVICE_WORKER_JS.encode('utf-8'),
+                          ctype='application/javascript; charset=utf-8')
+
+    # ---- bildirishnomalar (Web Push) ----
+    def api_push_vapid_key(self):
+        c = db()
+        _priv, pub = get_vapid_keys(c)
+        c.close()
+        return self.send(200, {'key': b64u(pub)})
+
+    def api_push_subscribe(self, b):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        endpoint = str(b.get('endpoint') or '').strip()
+        keys = b.get('keys') or {}
+        p256dh = str(keys.get('p256dh') or '').strip()
+        auth_key = str(keys.get('auth') or '').strip()
+        if not endpoint or not p256dh or not auth_key:
+            return self.send(400, {'error': "Obuna ma'lumotlari to'liq emas."})
+        c = db()
+        c.execute('''INSERT INTO push_subs(user_id, endpoint, p256dh, auth, created_at) VALUES(?,?,?,?,?)
+                     ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,
+                     p256dh=excluded.p256dh, auth=excluded.auth''',
+                  (me['id'], endpoint, p256dh, auth_key, int(time.time())))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    def api_push_unsubscribe(self, b):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        endpoint = str(b.get('endpoint') or '').strip()
+        c = db()
+        c.execute('DELETE FROM push_subs WHERE endpoint=? AND user_id=?', (endpoint, me['id']))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
     # ---- auth ----
     def parent_link_login(self, token):
         c = db()
@@ -812,6 +1274,44 @@ class H(http.server.BaseHTTPRequestHandler):
         c.close()
         cookie = 'sid=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Lax' % (tok, SESSION_MAX_AGE)
         return self.send(200, self._me_payload(dict(row)), cookie=cookie)
+
+    def api_name_login(self, b):
+        role = b.get('role')
+        if role not in ('student', 'parent'):
+            return self.send(400, {'error': "Noto'g'ri rol."})
+        full_name = str(b.get('full_name', '')).strip()
+        if not full_name:
+            return self.send(400, {'error': "Ism-familiyani kiriting."})
+        class_id = b.get('class_id')
+        c = db()
+        try:
+            matches = find_login_candidates(c, role, full_name, class_id)
+            if not matches:
+                time.sleep(0.3)
+                return self.send(404, {'error': "Bunday ism-familiya topilmadi. Diqqat bilan yozing yoki "
+                                                 "o'qituvchingizga murojaat qiling."})
+            if len(matches) > 1:
+                seen = set()
+                classes = []
+                for m in matches:
+                    cid = m['sc_class_id']
+                    if cid in seen:
+                        continue
+                    seen.add(cid)
+                    crow = c.execute('SELECT name FROM classes WHERE id=?', (cid,)).fetchone()
+                    classes.append({'class_id': cid, 'class_name': crow['name'] if crow else '?'})
+                return self.send(200, {'need_class': True, 'classes': classes})
+            row = matches[0]
+            tok = secrets.token_hex(24)
+            cleanup_sessions(c)
+            c.execute('INSERT INTO sessions(token, user_id, created_at) VALUES(?,?,?)',
+                      (tok, row['id'], int(time.time())))
+            touch_login(c, row['id'])
+            c.commit()
+            cookie = 'sid=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Lax' % (tok, SESSION_MAX_AGE)
+            return self.send(200, self._me_payload(dict(row)), cookie=cookie)
+        finally:
+            c.close()
 
     def api_logout(self):
         tok = self.cookies().get('sid')
@@ -974,7 +1474,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(400, {'error': "Ism-familiya kiriting."})
         with LOCK:
             info = add_student(me['class_id'], name)
-        return self.send(200, info)
+        return self.send(200, {'student_id': info['student_id'], 'full_name': info['full_name']})
 
     def api_student_delete(self, b):
         me = self.auth()
@@ -1133,6 +1633,9 @@ class H(http.server.BaseHTTPRequestHandler):
         c.execute('INSERT INTO grades(student_id, subject_id, date, value, note, created_at) VALUES(?,?,?,?,?,?)',
                    (sid, subid, date, val, note, int(time.time())))
         c.commit()
+        subj = c.execute('SELECT name FROM subjects WHERE id=?', (subid,)).fetchone()
+        notify_student_users(c, sid, "Yangi baho qo'yildi",
+                              '%s — %d baho' % (subj['name'] if subj else '', val), '/')
         c.close()
         return self.send(200, {'ok': True})
 
@@ -1190,6 +1693,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 continue
             c.execute('INSERT INTO attendance(student_id, date, status) VALUES(?,?,?) '
                       'ON CONFLICT(student_id, date) DO UPDATE SET status=excluded.status', (sid, date, status))
+            status_label = {'keldi': 'Keldi', 'kelmadi': 'Kelmadi', 'kech': 'Kechikdi'}.get(status, status)
+            notify_student_users(c, sid, 'Davomat belgilandi', '%s — %s' % (date, status_label), '/')
         c.commit()
         c.close()
         return self.send(200, {'ok': True})
@@ -1229,6 +1734,7 @@ class H(http.server.BaseHTTPRequestHandler):
         c.execute('INSERT INTO homework(class_id, date, subject_id, text, created_at) VALUES(?,?,?,?,?)',
                   (me['class_id'], date, subid, text, int(time.time())))
         c.commit()
+        notify_class_users(c, me['class_id'], 'Yangi uyga vazifa', text[:120], '/', exclude_user_id=me['id'])
         c.close()
         return self.send(200, {'ok': True})
 
@@ -1268,6 +1774,7 @@ class H(http.server.BaseHTTPRequestHandler):
         c.execute('INSERT INTO announcements(class_id, date, text, created_at) VALUES(?,?,?,?)',
                   (me['class_id'], today(), text, int(time.time())))
         c.commit()
+        notify_class_users(c, me['class_id'], "Yangi e'lon", text[:120], '/', exclude_user_id=me['id'])
         c.close()
         return self.send(200, {'ok': True})
 
@@ -1590,6 +2097,7 @@ class H(http.server.BaseHTTPRequestHandler):
                   'VALUES(?,?,?,?,?,?,?)',
                   (class_id, title, filename, stored_name, len(raw), me['name'], int(time.time())))
         c.commit()
+        notify_class_users(c, class_id, 'Yangi kutubxona fayli', title[:120], '/', exclude_user_id=me['id'])
         c.close()
         return self.send(200, {'ok': True})
 
@@ -1705,6 +2213,7 @@ class H(http.server.BaseHTTPRequestHandler):
                   'VALUES(?,?,?,?,?,?,?,?,?)',
                   (class_id, title, kind, url, filename or None, stored_name, size, me['name'], int(time.time())))
         c.commit()
+        notify_class_users(c, class_id, 'Yangi video dars', title[:120], '/', exclude_user_id=me['id'])
         c.close()
         return self.send(200, {'ok': True})
 
@@ -1794,6 +2303,7 @@ class H(http.server.BaseHTTPRequestHandler):
         c.execute('INSERT INTO messages(class_id, sender_name, sender_role, text, created_at) VALUES(?,?,?,?,?)',
                   (class_id, me['name'], me['role'], text[:2000], int(time.time())))
         c.commit()
+        notify_class_users(c, class_id, 'Yangi xabar: ' + me['name'], text[:120], '/', exclude_user_id=me['id'])
         c.close()
         return self.send(200, {'ok': True})
 

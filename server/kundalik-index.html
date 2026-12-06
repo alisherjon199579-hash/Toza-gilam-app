@@ -63,6 +63,30 @@
 <div id="loginScreen" class="login-wrap">
   <h1 id="loginTitle">📔 Onlayn kundalik</h1>
   <div class="card">
+    <div class="row" style="gap:6px;">
+      <button class="btn secondary" id="modeNameBtn" style="flex:1;">O'quvchi / Ota-ona</button>
+      <button class="btn secondary" id="modeStaffBtn" style="flex:1;">Xodim</button>
+    </div>
+  </div>
+
+  <div class="card" id="nameLoginCard">
+    <div class="row" style="gap:6px;">
+      <button class="btn" id="roleStudentBtn" style="flex:1;">O'quvchiman</button>
+      <button class="btn secondary" id="roleParentBtn" style="flex:1;">Ota-onaman</button>
+    </div>
+    <label style="margin-top:10px;">Ism Familiya</label>
+    <input type="text" id="nl_name" placeholder="masalan: Aliyev Sardor">
+    <div id="nl_classWrap" class="hidden" style="margin-top:10px;">
+      <label>Sinfni tanlang (bir xil ismli o'quvchilar bor)</label>
+      <select id="nl_classSel"></select>
+    </div>
+    <div class="row" style="margin-top:16px;">
+      <button class="btn" id="nl_btn" style="width:100%">Kirish</button>
+    </div>
+    <div id="nl_err"></div>
+  </div>
+
+  <div class="card hidden" id="staffLoginCard">
     <label>Login</label>
     <input type="text" id="li_login" autocomplete="username">
     <div id="li_pin_wrap" class="hidden">
@@ -82,7 +106,10 @@
       <h1 id="hdrTitle">Onlayn kundalik</h1>
       <div class="who" id="hdrWho"></div>
     </div>
-    <button id="logoutBtn">Chiqish</button>
+    <div class="row" style="flex:none; gap:6px;">
+      <button id="pushBtn" class="hidden" style="font-size:18px; padding:6px 10px;">🔔</button>
+      <button id="logoutBtn">Chiqish</button>
+    </div>
   </header>
   <main id="mainArea"></main>
   <div class="tabbar" id="tabBar"></div>
@@ -162,6 +189,60 @@
   document.getElementById('logoutBtn').addEventListener('click', function(){
     api('/api/logout', {method:'POST'}).then(function(){ location.reload(); });
   });
+
+  // ---- kirish rejimi: Xodim (login+PIN) yoki O'quvchi/Ota-ona (ism-familiya) ----
+  var modeNameBtn = document.getElementById('modeNameBtn');
+  var modeStaffBtn = document.getElementById('modeStaffBtn');
+  var nameLoginCard = document.getElementById('nameLoginCard');
+  var staffLoginCard = document.getElementById('staffLoginCard');
+  var roleStudentBtn = document.getElementById('roleStudentBtn');
+  var roleParentBtn = document.getElementById('roleParentBtn');
+  var nl_name = document.getElementById('nl_name');
+  var nl_classWrap = document.getElementById('nl_classWrap');
+  var nl_classSel = document.getElementById('nl_classSel');
+  var nl_btn = document.getElementById('nl_btn');
+  var nameLoginRole = 'student';
+
+  function setActive(btn, other){
+    btn.className = 'btn'; other.className = 'btn secondary';
+  }
+  modeNameBtn.addEventListener('click', function(){
+    setActive(modeNameBtn, modeStaffBtn);
+    nameLoginCard.classList.remove('hidden'); staffLoginCard.classList.add('hidden');
+  });
+  modeStaffBtn.addEventListener('click', function(){
+    setActive(modeStaffBtn, modeNameBtn);
+    staffLoginCard.classList.remove('hidden'); nameLoginCard.classList.add('hidden');
+  });
+  roleStudentBtn.addEventListener('click', function(){ nameLoginRole = 'student'; setActive(roleStudentBtn, roleParentBtn); });
+  roleParentBtn.addEventListener('click', function(){ nameLoginRole = 'parent'; setActive(roleParentBtn, roleStudentBtn); });
+  modeNameBtn.click();
+
+  function doNameLogin(){
+    var errEl = document.getElementById('nl_err');
+    errEl.innerHTML = '';
+    var full_name = nl_name.value.trim();
+    if(!full_name){ errEl.innerHTML = '<div class="err">Ism-familiyani kiriting.</div>'; return; }
+    var body = {role: nameLoginRole, full_name: full_name};
+    if(!nl_classWrap.classList.contains('hidden') && nl_classSel.value){
+      body.class_id = Number(nl_classSel.value);
+    }
+    api('/api/name_login', {method:'POST', body:body}).then(function(r){
+      if(r.need_class){
+        nl_classWrap.classList.remove('hidden');
+        nl_classSel.innerHTML = '';
+        (r.classes || []).forEach(function(cl){
+          var o = document.createElement('option'); o.value = cl.class_id; o.textContent = cl.class_name;
+          nl_classSel.appendChild(o);
+        });
+        errEl.innerHTML = '<div class="muted">Bir xil ismli o\'quvchilar bor — sinfni tanlab, yana bosing.</div>';
+        return;
+      }
+      ME = r; boot();
+    }).catch(function(e){ errEl.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+  }
+  nl_btn.addEventListener('click', doNameLogin);
+  nl_name.addEventListener('keydown', function(e){ if(e.key === 'Enter') doNameLogin(); });
 
   function doLoginStep(){
     var errEl = document.getElementById('li_err');
@@ -244,16 +325,61 @@
     ];
   }
 
+  // ---- brauzer push-bildirishnomalari ----
+  var pushBtn = document.getElementById('pushBtn');
+  function urlBase64ToUint8Array(base64String){
+    var padding = '='.repeat((4 - base64String.length % 4) % 4);
+    var base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    var raw = atob(base64);
+    var out = new Uint8Array(raw.length);
+    for(var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  function initPush(){
+    if(!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    pushBtn.classList.remove('hidden');
+    navigator.serviceWorker.register('/sw.js').then(function(reg){
+      return reg.pushManager.getSubscription().then(function(sub){
+        pushBtn.textContent = sub ? '🔔' : '🔕';
+        pushBtn.title = sub ? 'Bildirishnomalar yoqilgan' : 'Bildirishnomalarni yoqish';
+      });
+    }).catch(function(){});
+  }
+  pushBtn.addEventListener('click', function(){
+    if(!('serviceWorker' in navigator) || !('PushManager' in window)){
+      alert("Brauzeringiz bildirishnomalarni qo'llamaydi.");
+      return;
+    }
+    navigator.serviceWorker.register('/sw.js').then(function(reg){
+      return reg.pushManager.getSubscription().then(function(existing){
+        if(existing){
+          return existing.unsubscribe().then(function(){
+            return api('/api/push/unsubscribe', {method:'POST', body:{endpoint: existing.endpoint}});
+          }).then(function(){
+            pushBtn.textContent = '🔕'; pushBtn.title = 'Bildirishnomalarni yoqish';
+          });
+        }
+        return api('/api/push/vapid_public_key').then(function(d){
+          return reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(d.key)
+          });
+        }).then(function(sub){
+          var j = sub.toJSON();
+          return api('/api/push/subscribe', {method:'POST', body:{endpoint: j.endpoint, keys: j.keys}});
+        }).then(function(){
+          pushBtn.textContent = '🔔'; pushBtn.title = 'Bildirishnomalar yoqilgan';
+        });
+      });
+    }).catch(function(e){ alert("Bildirishnomani yoqib bo'lmadi: " + e); });
+  });
+
   function boot(){
     loginScreen.classList.add('hidden');
     appEl.classList.remove('hidden');
+    initPush();
     if(ME.role === 'parent'){
       tabBar.innerHTML = '';
-      var vkey = 'verified_parent_' + ME.student_id;
-      if(localStorage.getItem(vkey) !== '1'){
-        hdrWho.textContent = roleLabel(ME.role);
-        return renderParentNameGate(vkey);
-      }
       hdrWho.textContent = roleLabel(ME.role) + ' — ' + ME.name;
       return checkPaymentThenBoot();
     }
@@ -272,37 +398,6 @@
     });
     api('/api/subjects').then(function(d){ SUBJECTS = d.list || []; });
     setTab(tabs[0].id);
-  }
-
-  function renderParentNameGate(vkey){
-    mainArea.innerHTML = '';
-    var card = el('div', 'card');
-    card.appendChild(el('div', 'section-title', "Farzandingizning ism-familiyasini kiriting"));
-    card.appendChild(el('div', 'muted', "Tasdiqlash uchun farzandingizning to'liq ism-familiyasini yozing."));
-    var inp = document.createElement('input'); inp.type = 'text'; inp.placeholder = 'Ism Familiya';
-    inp.style.marginTop = '10px';
-    card.appendChild(inp);
-    var btn = el('button', 'btn', 'Tasdiqlash'); btn.style.width = '100%'; btn.style.marginTop = '10px';
-    var msg = el('div', '');
-    function norm(s){ return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
-    function check(){
-      var typed = norm(inp.value);
-      var expected = norm(ME.student_full_name);
-      if(!typed){ msg.innerHTML = '<div class="err">Ism-familiyani kiriting.</div>'; return; }
-      if(expected && typed === expected){
-        localStorage.setItem(vkey, '1');
-        hdrWho.textContent = roleLabel(ME.role) + ' — ' + ME.name;
-        checkPaymentThenBoot();
-      } else {
-        msg.innerHTML = '<div class="err">Mos kelmadi. Qaytadan urinib ko\'ring.</div>';
-      }
-    }
-    btn.addEventListener('click', check);
-    inp.addEventListener('keydown', function(ev){ if(ev.key === 'Enter') check(); });
-    card.appendChild(btn);
-    card.appendChild(msg);
-    mainArea.appendChild(card);
-    inp.focus();
   }
 
   function checkPaymentThenBoot(){
@@ -1092,7 +1187,8 @@
           wrap.appendChild(el('div', '', '<b>' + esc(p.full_name) + '</b> — ' + esc(p.class_name)));
           wrap.appendChild(el('div', 'muted', "To'lov sanasi: " + esc(p.due_date_snapshot)));
           var viewLink = el('a', 'btn secondary', 'Chekni ko\'rish');
-          viewLink.href = '/api/receipts/download?id=' + p.id; viewLink.target = '_blank';
+          viewLink.href = p.content_base64 ? ('data:image/jpeg;base64,' + p.content_base64) : ('/api/receipts/download?id=' + p.id);
+          viewLink.target = '_blank';
           viewLink.style.textDecoration = 'none'; viewLink.style.textAlign = 'center'; viewLink.style.marginTop = '6px';
           var btns = el('div', 'row'); btns.style.gap = '6px'; btns.style.marginTop = '6px';
           var okBtn = el('button', 'btn', 'Tasdiqlash');
@@ -1438,20 +1534,10 @@
         var nm = nameInp.value.trim();
         if(!nm) { nameInp.focus(); return; }
         api('/api/students/add', {method:'POST', body:{full_name: nm}}).then(function(info){
-          resultBox.innerHTML = '<div class="credbox">' +
-            '<b>' + esc(info.full_name) + '</b> qo\'shildi.<br>' +
-            "O'quvchi login: <b>" + esc(info.student_login) + '</b> · PIN: <b>' + esc(info.student_pin) + '</b><br>' +
-            "Ota-onaga shu havolani yuboring (parol kerak emas):<br>" +
-            '<code style="word-break:break-all;">' + esc(parentLink(info.parent_login)) + '</code>' +
-            '</div>';
-          var copyBtn = el('button', 'btn secondary', 'Havolani nusxalash');
-          copyBtn.style.width = '100%'; copyBtn.style.marginTop = '8px';
-          var copyFb = el('span', 'muted', '');
-          copyBtn.addEventListener('click', function(){ copyText(parentLink(info.parent_login), copyFb); });
-          resultBox.appendChild(copyBtn);
-          resultBox.appendChild(copyFb);
+          resultBox.innerHTML = '<div class="ok">' + esc(info.full_name) + " qo'shildi. " +
+            "O'quvchi va ota-ona kirish ekranida shu ism-familiyani yozib kiraveradi." + '</div>';
           nameInp.value = '';
-          setTimeout(load, 15000);
+          setTimeout(load, 1500);
         }).catch(function(e){ resultBox.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
       });
       addCard.appendChild(addBtn);
@@ -1512,51 +1598,13 @@
         var row = el('div', 'list-row'); row.style.padding = '0';
         row.appendChild(el('div', '', '<b>' + esc(s.full_name) + '</b>'));
         var btns = el('div', 'row'); btns.style.flex = 'none'; btns.style.gap = '6px';
-        var toggleBtn = el('button', 'btn secondary', 'Hisoblar');
         var delBtn = el('button', 'btn danger', "O'chirish");
-        btns.appendChild(toggleBtn); btns.appendChild(delBtn);
+        btns.appendChild(delBtn);
         row.appendChild(btns);
         wrap.appendChild(row);
-        var detail = el('div', 'hidden');
-        detail.innerHTML = '<div class="credbox">' +
-          "O'quvchi login: <b>" + esc(s.student_login || '—') + '</b> ' +
-          '<a href="#" data-k="' + esc(s.student_login) + '" class="rp">(PIN tiklash)</a>' +
-          '<div class="rpresult"></div>' +
-          '<div style="margin-top:8px;">Ota-ona havolasi (parol kerak emas):<br>' +
-          '<code class="plink" style="word-break:break-all;">' + esc(parentLink(s.parent_login)) + '</code></div>' +
-          '</div>';
-        var linkBtns = el('div', 'row'); linkBtns.style.gap = '6px'; linkBtns.style.marginTop = '8px';
-        var copyLinkBtn = el('button', 'btn secondary', 'Nusxalash');
-        var regenBtn = el('button', 'btn secondary', 'Yangi havola');
-        linkBtns.appendChild(copyLinkBtn); linkBtns.appendChild(regenBtn);
-        var linkFb = el('div', '');
-        wrap.appendChild(detail);
-        detail.appendChild(linkBtns);
-        detail.appendChild(linkFb);
-        toggleBtn.addEventListener('click', function(){ detail.classList.toggle('hidden'); });
         delBtn.addEventListener('click', function(){
           if(!confirmLike("O'chirilsinmi: " + s.full_name + '?')) return;
           api('/api/students/delete', {method:'POST', body:{student_id: s.student_id}}).then(load);
-        });
-        detail.querySelectorAll('.rp').forEach(function(a){
-          a.addEventListener('click', function(ev){
-            ev.preventDefault();
-            var login = a.getAttribute('data-k');
-            api('/api/students/reset_pin', {method:'POST', body:{login: login}}).then(function(r){
-              detail.querySelector('.rpresult').innerHTML = '<div class="ok">Yangi PIN (' + esc(login) + '): <b>' + esc(r.pin) + '</b></div>';
-            });
-          });
-        });
-        copyLinkBtn.addEventListener('click', function(){
-          copyText(detail.querySelector('.plink').textContent, linkFb);
-        });
-        regenBtn.addEventListener('click', function(){
-          if(!confirmLike("Eski havola ishlamay qoladi. Yangi havola yaratilsinmi?")) return;
-          api('/api/students/regen_parent_link', {method:'POST', body:{student_id: s.student_id}}).then(function(r){
-            s.parent_login = r.parent_login;
-            detail.querySelector('.plink').textContent = parentLink(r.parent_login);
-            linkFb.innerHTML = '<div class="ok">Yangi havola tayyor.</div>';
-          });
         });
         listCard.appendChild(wrap);
       });
