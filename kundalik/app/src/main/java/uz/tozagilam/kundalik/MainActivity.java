@@ -15,6 +15,7 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -79,6 +80,13 @@ public class MainActivity extends Activity {
         settings.setDatabaseEnabled(true);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setMediaPlaybackRequiresUserGesture(false);
+
+        // Login qilgandan keyin sessiya cookie'si ilova yopib-ochilganda ham
+        // saqlanib qolishi uchun: cookie qabul qilishni yoqamiz va uni diskka
+        // yozib qo'yamiz (onPause'da flush() chaqiriladi, chunki tizim ilovani
+        // kutilmaganda o'ldirsa ham cookie yo'qolmasin).
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
 
         final String host = Uri.parse(BuildConfig.BASE_URL).getHost();
 
@@ -227,6 +235,12 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         webView.saveState(outState);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        CookieManager.getInstance().flush();
     }
 
     @Override
