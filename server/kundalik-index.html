@@ -423,12 +423,30 @@
         card.appendChild(el('div', 'err', "Yuborilgan chek rad etildi. Iltimos, qaytadan yuklang."));
       }
       card.appendChild(el('label', '', "To'lov chekini (rasm) yuklang"));
-      var fileInp = document.createElement('input'); fileInp.type = 'file'; fileInp.accept = 'image/*';
-      card.appendChild(fileInp);
+      // Diqqat: oddiy <input type="file"> ni sahifaga doimiy qo'yib qo'yish ba'zi
+      // telefonlarda WebView'ning eski nusxasi bilan "ekranning pastida yopishib
+      // qolish" xatosiga olib keladi - shuning uchun uni ko'rinmas holda, faqat
+      // tanlash vaqtida yaratamiz (bolaning rasmini yuklashda ham shu usul).
+      var chosenFile = null;
+      var pickBtn = el('button', 'btn secondary', '📎 Rasm tanlash'); pickBtn.style.width = '100%'; pickBtn.type = 'button';
+      var pickedLabel = el('div', 'muted', 'Fayl tanlanmagan'); pickedLabel.style.marginTop = '6px';
+      pickBtn.addEventListener('click', function(){
+        var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+        inp.addEventListener('change', function(){
+          chosenFile = inp.files[0] || null;
+          pickedLabel.textContent = chosenFile ? ('Tanlandi: ' + chosenFile.name) : 'Fayl tanlanmagan';
+          if(inp.parentNode) document.body.removeChild(inp);
+        });
+        document.body.appendChild(inp);
+        inp.click();
+        setTimeout(function(){ if(inp.parentNode) document.body.removeChild(inp); }, 60000);
+      });
+      card.appendChild(pickBtn);
+      card.appendChild(pickedLabel);
       var btn = el('button', 'btn', "To'lov qildim"); btn.style.width = '100%'; btn.style.marginTop = '10px';
       var msg = el('div', '');
       btn.addEventListener('click', function(){
-        var file = fileInp.files[0];
+        var file = chosenFile;
         if(!file){ msg.innerHTML = '<div class="err">Chek rasmini tanlang.</div>'; return; }
         if(file.size > 30*1024*1024){ msg.innerHTML = '<div class="err">Fayl juda katta. Iltimos, boshqa rasm tanlang.</div>'; return; }
         msg.innerHTML = '<div class="muted">Tayyorlanmoqda...</div>';
