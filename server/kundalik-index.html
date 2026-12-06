@@ -206,6 +206,7 @@
         {id:'bosh_sahifa', ic:'🏠', label:'Bosh sahifa'},
         {id:'teachers', ic:'🧑‍🏫', label:"O'qituvchilar"},
         {id:'schedule', ic:'🗓️', label:'Dars jadvali'},
+        {id:'payments', ic:'💳', label:"To'lovlar"},
         {id:'report', ic:'📊', label:'Hisobot'},
         {id:'settings', ic:'⚙️', label:'Sozlamalar'}
       ];
@@ -246,7 +247,21 @@
   function boot(){
     loginScreen.classList.add('hidden');
     appEl.classList.remove('hidden');
+    if(ME.role === 'parent'){
+      tabBar.innerHTML = '';
+      var vkey = 'verified_parent_' + ME.student_id;
+      if(localStorage.getItem(vkey) !== '1'){
+        hdrWho.textContent = roleLabel(ME.role);
+        return renderParentNameGate(vkey);
+      }
+      hdrWho.textContent = roleLabel(ME.role) + ' — ' + ME.name;
+      return checkPaymentThenBoot();
+    }
     hdrWho.textContent = (ME.role === 'teacher' || ME.role === 'admin') ? ME.name : (roleLabel(ME.role) + ' — ' + ME.name);
+    bootNormal();
+  }
+
+  function bootNormal(){
     var tabs = tabsFor(ME.role);
     tabBar.innerHTML = '';
     tabs.forEach(function(t){
@@ -257,6 +272,88 @@
     });
     api('/api/subjects').then(function(d){ SUBJECTS = d.list || []; });
     setTab(tabs[0].id);
+  }
+
+  function renderParentNameGate(vkey){
+    mainArea.innerHTML = '';
+    var card = el('div', 'card');
+    card.appendChild(el('div', 'section-title', "Farzandingizning ism-familiyasini kiriting"));
+    card.appendChild(el('div', 'muted', "Tasdiqlash uchun farzandingizning to'liq ism-familiyasini yozing."));
+    var inp = document.createElement('input'); inp.type = 'text'; inp.placeholder = 'Ism Familiya';
+    inp.style.marginTop = '10px';
+    card.appendChild(inp);
+    var btn = el('button', 'btn', 'Tasdiqlash'); btn.style.width = '100%'; btn.style.marginTop = '10px';
+    var msg = el('div', '');
+    function norm(s){ return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
+    function check(){
+      var typed = norm(inp.value);
+      var expected = norm(ME.student_full_name);
+      if(!typed){ msg.innerHTML = '<div class="err">Ism-familiyani kiriting.</div>'; return; }
+      if(expected && typed === expected){
+        localStorage.setItem(vkey, '1');
+        hdrWho.textContent = roleLabel(ME.role) + ' — ' + ME.name;
+        checkPaymentThenBoot();
+      } else {
+        msg.innerHTML = '<div class="err">Mos kelmadi. Qaytadan urinib ko\'ring.</div>';
+      }
+    }
+    btn.addEventListener('click', check);
+    inp.addEventListener('keydown', function(ev){ if(ev.key === 'Enter') check(); });
+    card.appendChild(btn);
+    card.appendChild(msg);
+    mainArea.appendChild(card);
+    inp.focus();
+  }
+
+  function checkPaymentThenBoot(){
+    mainArea.innerHTML = '<div class="empty-msg">Tekshirilmoqda...</div>';
+    api('/api/payment_status').then(function(st){
+      if(st.blocked){
+        renderPaymentBlocked(st);
+      } else {
+        bootNormal();
+      }
+    });
+  }
+
+  function renderPaymentBlocked(st){
+    tabBar.innerHTML = '';
+    mainArea.innerHTML = '';
+    var card = el('div', 'card');
+    card.appendChild(el('div', 'section-title', "To'lov talab qilinadi"));
+    card.appendChild(el('div', 'muted', "To'lov muddati: " + esc(st.due_date) + " — shu sanaga qadar to'lov qilinmagan."));
+    if(st.status === 'kutilmoqda'){
+      card.appendChild(el('div', 'ok', "Chek yuborildi, tekshirilmoqda. Tasdiqlangach kundalik ochiladi."));
+      var refreshBtn = el('button', 'btn secondary', 'Yangilash'); refreshBtn.style.width = '100%'; refreshBtn.style.marginTop = '10px';
+      refreshBtn.addEventListener('click', checkPaymentThenBoot);
+      card.appendChild(refreshBtn);
+    } else {
+      if(st.status === 'rad etildi'){
+        card.appendChild(el('div', 'err', "Yuborilgan chek rad etildi. Iltimos, qaytadan yuklang."));
+      }
+      card.appendChild(el('label', '', "To'lov chekini (rasm) yuklang"));
+      var fileInp = document.createElement('input'); fileInp.type = 'file'; fileInp.accept = 'image/*';
+      card.appendChild(fileInp);
+      var btn = el('button', 'btn', "To'lov qildim"); btn.style.width = '100%'; btn.style.marginTop = '10px';
+      var msg = el('div', '');
+      btn.addEventListener('click', function(){
+        var file = fileInp.files[0];
+        if(!file){ msg.innerHTML = '<div class="err">Chek rasmini tanlang.</div>'; return; }
+        if(file.size > 15*1024*1024){ msg.innerHTML = '<div class="err">Fayl 15MB dan katta bo\'lmasin.</div>'; return; }
+        var reader = new FileReader();
+        reader.onload = function(){
+          var b64 = String(reader.result).split(',')[1] || '';
+          msg.innerHTML = '<div class="muted">Yuborilmoqda...</div>';
+          api('/api/payment/submit', {method:'POST', body:{content_base64: b64, filename: file.name}}).then(function(){
+            checkPaymentThenBoot();
+          }).catch(function(e){ msg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+        };
+        reader.readAsDataURL(file);
+      });
+      card.appendChild(btn);
+      card.appendChild(msg);
+    }
+    mainArea.appendChild(card);
   }
 
   function setTab(id){
@@ -283,7 +380,8 @@
       videos: renderVideos,
       chat: renderChat,
       rating: renderRating,
-      report: renderReport
+      report: renderReport,
+      payments: renderPayments
     };
     (renderers[id] || function(){ mainArea.innerHTML = ''; })();
   }
@@ -971,6 +1069,112 @@
     });
   }
 
+  // ---------- To'lovlar (admin) ----------
+  function renderPayments(){
+    mainArea.innerHTML = '';
+    var refreshClassList = function(){};
+    var pendingCard = el('div', 'card');
+    pendingCard.appendChild(el('div', 'section-title', "Tasdiqlashni kutayotgan to'lovlar"));
+    var pendingHolder = el('div', '');
+    pendingCard.appendChild(pendingHolder);
+    mainArea.appendChild(pendingCard);
+
+    function loadPending(){
+      pendingHolder.innerHTML = '<div class="empty-msg">Yuklanmoqda...</div>';
+      api('/api/payments/pending').then(function(d){
+        pendingHolder.innerHTML = '';
+        if((d.list || []).length === 0){
+          pendingHolder.appendChild(el('div', 'empty-msg', "Hozircha yo'q."));
+          return;
+        }
+        d.list.forEach(function(p){
+          var wrap = el('div', ''); wrap.style.borderTop = '1px solid var(--border)'; wrap.style.padding = '10px 0';
+          wrap.appendChild(el('div', '', '<b>' + esc(p.full_name) + '</b> — ' + esc(p.class_name)));
+          wrap.appendChild(el('div', 'muted', "To'lov sanasi: " + esc(p.due_date_snapshot)));
+          var viewLink = el('a', 'btn secondary', 'Chekni ko\'rish');
+          viewLink.href = '/api/receipts/download?id=' + p.id; viewLink.target = '_blank';
+          viewLink.style.textDecoration = 'none'; viewLink.style.textAlign = 'center'; viewLink.style.marginTop = '6px';
+          var btns = el('div', 'row'); btns.style.gap = '6px'; btns.style.marginTop = '6px';
+          var okBtn = el('button', 'btn', 'Tasdiqlash');
+          var noBtn = el('button', 'btn danger', 'Rad etish');
+          btns.appendChild(okBtn); btns.appendChild(noBtn);
+          okBtn.addEventListener('click', function(){
+            api('/api/payments/approve', {method:'POST', body:{id: p.id}}).then(function(){
+              loadPending(); refreshClassList();
+            });
+          });
+          noBtn.addEventListener('click', function(){
+            if(!confirmLike("Rad etilsinmi?")) return;
+            api('/api/payments/reject', {method:'POST', body:{id: p.id}}).then(function(){
+              loadPending(); refreshClassList();
+            });
+          });
+          wrap.appendChild(viewLink);
+          wrap.appendChild(btns);
+          pendingHolder.appendChild(wrap);
+        });
+      });
+    }
+    loadPending();
+
+    api('/api/teachers').then(function(d){
+      var list = d.list || [];
+      var classCard = el('div', 'card');
+      classCard.appendChild(el('div', 'section-title', "Sinf bo'yicha to'lov holati"));
+      if(list.length === 0){
+        classCard.appendChild(el('div', 'empty-msg', "Hali sinf yo'q."));
+        mainArea.appendChild(classCard);
+        return;
+      }
+      var sel = el('select', '');
+      list.forEach(function(t){
+        var o = el('option', '', esc(t.class_name) + ' (' + esc(t.name) + ')'); o.value = t.class_id;
+        sel.appendChild(o);
+      });
+      classCard.appendChild(sel);
+      var dueInp = document.createElement('input'); dueInp.type = 'date'; dueInp.style.marginTop = '8px';
+      classCard.appendChild(dueInp);
+      var dueBtn = el('button', 'btn secondary', 'Saqlash'); dueBtn.style.width = '100%'; dueBtn.style.marginTop = '8px';
+      var dueMsg = el('div', '');
+      classCard.appendChild(dueBtn);
+      classCard.appendChild(dueMsg);
+      var listHolder = el('div', ''); listHolder.style.marginTop = '10px';
+      classCard.appendChild(listHolder);
+      mainArea.appendChild(classCard);
+
+      function loadClassPayments(){
+        api('/api/payments?class_id=' + sel.value).then(function(pd){
+          if(pd.due_date) dueInp.value = pd.due_date; else dueInp.value = '';
+          listHolder.innerHTML = '';
+          var statusLabel = {none: "To'lanmagan", kutilmoqda: 'Tekshirilmoqda', tasdiqlangan: "To'langan", "rad etildi": 'Rad etilgan'};
+          var statusColor = {none: '#dc2626', kutilmoqda: '#b45309', tasdiqlangan: '#16a34a', "rad etildi": '#dc2626'};
+          (pd.list || []).forEach(function(r){
+            var row = el('div', 'row'); row.style.borderTop = '1px solid var(--border)'; row.style.padding = '6px 0';
+            var left = el('div', '', '<b>' + esc(r.full_name) + '</b><br><span class="muted">' +
+              (r.last_parent_login ? ("Ota-ona oxirgi kirgani: " + new Date(r.last_parent_login*1000).toLocaleString('uz-UZ'))
+                : "Ota-ona hali kirmagan") + '</span>');
+            left.style.flex = '1';
+            row.appendChild(left);
+            var badge = el('div', '', esc(statusLabel[r.status] || r.status));
+            badge.style.color = statusColor[r.status] || '#000'; badge.style.fontWeight = 'bold';
+            row.appendChild(badge);
+            listHolder.appendChild(row);
+          });
+        });
+      }
+      dueBtn.addEventListener('click', function(){
+        if(!dueInp.value){ dueMsg.innerHTML = '<div class="err">Sanani tanlang.</div>'; return; }
+        api('/api/class/due_date/set', {method:'POST', body:{due_date: dueInp.value, class_id: sel.value}}).then(function(){
+          dueMsg.innerHTML = '<div class="ok">Saqlandi.</div>';
+          loadClassPayments();
+        }).catch(function(e){ dueMsg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+      });
+      sel.addEventListener('change', loadClassPayments);
+      refreshClassList = loadClassPayments;
+      loadClassPayments();
+    });
+  }
+
   // ---------- Davomat (o'qituvchi) ----------
   function renderAttendanceTeacher(){
     var date = todayStr();
@@ -1253,6 +1457,48 @@
       addCard.appendChild(addBtn);
       addCard.appendChild(resultBox);
       mainArea.appendChild(addCard);
+
+      var payCard = el('div', 'card');
+      payCard.appendChild(el('div', 'section-title', "To'lov"));
+      payCard.appendChild(el('label', '', "Oylik to'lov sanasi (shu sanadan keyin to'lanmagan ota-onaga kundalik yopiladi)"));
+      var dueInp = document.createElement('input'); dueInp.type = 'date';
+      payCard.appendChild(dueInp);
+      var dueBtn = el('button', 'btn secondary', 'Saqlash'); dueBtn.style.width = '100%'; dueBtn.style.marginTop = '8px';
+      var dueMsg = el('div', '');
+      payCard.appendChild(dueBtn);
+      payCard.appendChild(dueMsg);
+      var payListHolder = el('div', ''); payListHolder.style.marginTop = '10px';
+      payCard.appendChild(payListHolder);
+      mainArea.appendChild(payCard);
+
+      function loadPayments(){
+        api('/api/payments').then(function(pd){
+          if(pd.due_date) dueInp.value = pd.due_date;
+          payListHolder.innerHTML = '';
+          var statusLabel = {none: "To'lanmagan", kutilmoqda: 'Tekshirilmoqda', tasdiqlangan: "To'langan", "rad etildi": 'Rad etilgan'};
+          var statusColor = {none: '#dc2626', kutilmoqda: '#b45309', tasdiqlangan: '#16a34a', "rad etildi": '#dc2626'};
+          (pd.list || []).forEach(function(r){
+            var row = el('div', 'row'); row.style.borderTop = '1px solid var(--border)'; row.style.padding = '6px 0';
+            var left = el('div', '', '<b>' + esc(r.full_name) + '</b><br><span class="muted">' +
+              (r.last_parent_login ? ("Ota-ona oxirgi kirgani: " + new Date(r.last_parent_login*1000).toLocaleString('uz-UZ'))
+                : "Ota-ona hali kirmagan") + '</span>');
+            left.style.flex = '1';
+            row.appendChild(left);
+            var badge = el('div', '', esc(statusLabel[r.status] || r.status));
+            badge.style.color = statusColor[r.status] || '#000'; badge.style.fontWeight = 'bold';
+            row.appendChild(badge);
+            payListHolder.appendChild(row);
+          });
+        });
+      }
+      dueBtn.addEventListener('click', function(){
+        if(!dueInp.value){ dueMsg.innerHTML = '<div class="err">Sanani tanlang.</div>'; return; }
+        api('/api/class/due_date/set', {method:'POST', body:{due_date: dueInp.value}}).then(function(){
+          dueMsg.innerHTML = '<div class="ok">Saqlandi.</div>';
+          loadPayments();
+        }).catch(function(e){ dueMsg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+      });
+      loadPayments();
 
       var listCard = el('div', 'card');
       listCard.appendChild(el('div', 'section-title', "O'quvchilar ro'yxati (" + (data.list || []).length + ')'));

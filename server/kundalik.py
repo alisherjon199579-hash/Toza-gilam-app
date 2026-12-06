@@ -38,6 +38,11 @@ LIBRARY_DIR = os.path.join(DATA_DIR, 'library')
 os.makedirs(LIBRARY_DIR, exist_ok=True)
 VIDEO_DIR = os.path.join(DATA_DIR, 'videos')
 os.makedirs(VIDEO_DIR, exist_ok=True)
+RECEIPT_DIR = os.path.join(DATA_DIR, 'receipts')
+os.makedirs(RECEIPT_DIR, exist_ok=True)
+
+ALLOWED_WHEN_BLOCKED_GET = {'/', '/index.html', '/api/me', '/api/payment_status', '/api/app_info'}
+ALLOWED_WHEN_BLOCKED_POST = {'/api/login', '/api/login_lookup', '/api/logout', '/api/payment/submit'}
 PORT = int(os.environ.get('KUNDALIK_PORT', '8092'))
 TZ = timezone(timedelta(hours=5))
 LOCK = threading.Lock()
@@ -184,6 +189,21 @@ def db():
         text TEXT NOT NULL,
         created_at INTEGER
     )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS payments(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        student_id INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        due_date_snapshot TEXT NOT NULL,
+        receipt_stored_name TEXT,
+        receipt_filename TEXT,
+        submitted_at INTEGER,
+        approved_at INTEGER,
+        approved_by TEXT
+    )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS logins(
+        user_id INTEGER PRIMARY KEY,
+        last_login_at INTEGER
+    )''')
     c.execute('CREATE INDEX IF NOT EXISTS grades_sd ON grades(student_id, date)')
     c.execute('CREATE INDEX IF NOT EXISTS hw_class_date ON homework(class_id, date)')
     c.execute('CREATE INDEX IF NOT EXISTS ann_class ON announcements(class_id)')
@@ -194,6 +214,7 @@ def db():
     c.execute('CREATE INDEX IF NOT EXISTS library_class ON library_files(class_id)')
     c.execute('CREATE INDEX IF NOT EXISTS videos_class ON videos(class_id)')
     c.execute('CREATE INDEX IF NOT EXISTS messages_class ON messages(class_id, id)')
+    c.execute('CREATE INDEX IF NOT EXISTS payments_student ON payments(student_id, due_date_snapshot)')
     if not c.execute('SELECT 1 FROM subjects LIMIT 1').fetchone():
         for s in DEFAULT_SUBJECTS:
             c.execute('INSERT OR IGNORE INTO subjects(name) VALUES(?)', (s,))
@@ -217,6 +238,31 @@ def get_setting(c, key, default=None):
 def set_setting(c, key, value):
     c.execute('INSERT INTO settings(key, value) VALUES(?,?) '
               'ON CONFLICT(key) DO UPDATE SET value=excluded.value', (key, value))
+
+
+def get_due_date(c, class_id):
+    return get_setting(c, 'due_date:%d' % class_id)
+
+
+def set_due_date(c, class_id, date_str):
+    set_setting(c, 'due_date:%d' % class_id, date_str)
+
+
+def payment_status_for(c, student_id, class_id):
+    due = get_due_date(c, class_id)
+    if not due:
+        return {'due_date': None, 'blocked': False, 'status': 'none'}
+    row = c.execute('SELECT * FROM payments WHERE student_id=? AND due_date_snapshot=? '
+                     'ORDER BY id DESC LIMIT 1', (student_id, due)).fetchone()
+    status = row['status'] if row else 'none'
+    blocked = (today() > due) and status != 'tasdiqlangan'
+    return {'due_date': due, 'blocked': blocked, 'status': status}
+
+
+def touch_login(c, user_id):
+    c.execute('INSERT INTO logins(user_id, last_login_at) VALUES(?,?) '
+              'ON CONFLICT(user_id) DO UPDATE SET last_login_at=excluded.last_login_at',
+              (user_id, int(time.time())))
 
 
 def hash_pin(pin, salt):
@@ -513,6 +559,21 @@ class H(http.server.BaseHTTPRequestHandler):
             return None
         return dict(row)
 
+    def _blocked_check(self):
+        me = self.auth()
+        if not me or me['role'] != 'parent':
+            return None
+        c = db()
+        cid = self.my_class_id(me, c)
+        if not cid:
+            c.close()
+            return None
+        st = payment_status_for(c, me['student_id'], cid)
+        c.close()
+        if st['blocked']:
+            return {'error': "To'lov qilinmagan. Iltimos, to'lovni amalga oshiring.", 'blocked': True}
+        return None
+
     def my_class_id(self, me, c):
         if me['role'] == 'teacher':
             return me['class_id']
@@ -529,8 +590,22 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.parent_link_login(urllib.parse.unquote(u.path[len('/p/'):]))
             if u.path == '/' or u.path == '/index.html':
                 return self.serve_index()
+            if u.path not in ALLOWED_WHEN_BLOCKED_GET:
+                blocked = self._blocked_check()
+                if blocked:
+                    return self.send(403, blocked)
             if u.path == '/api/me':
                 return self.api_me()
+            if u.path == '/api/payment_status':
+                return self.api_payment_status()
+            if u.path == '/api/payments':
+                return self.api_payments_list(q)
+            if u.path == '/api/payments/pending':
+                return self.api_payments_pending()
+            if u.path == '/api/receipts/download':
+                return self.api_receipt_download(q)
+            if u.path == '/api/class/due_date':
+                return self.api_due_date_get(q)
             if u.path == '/api/students':
                 return self.api_students()
             if u.path == '/api/subjects':
@@ -587,12 +662,24 @@ class H(http.server.BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         b = self.body_json()
         try:
+            if u.path not in ALLOWED_WHEN_BLOCKED_POST:
+                blocked = self._blocked_check()
+                if blocked:
+                    return self.send(403, blocked)
             if u.path == '/api/login_lookup':
                 return self.api_login_lookup(b)
             if u.path == '/api/login':
                 return self.api_login(b)
             if u.path == '/api/logout':
                 return self.api_logout()
+            if u.path == '/api/payment/submit':
+                return self.api_payment_submit(b)
+            if u.path == '/api/payments/approve':
+                return self.api_payment_approve(b)
+            if u.path == '/api/payments/reject':
+                return self.api_payment_reject(b)
+            if u.path == '/api/class/due_date/set':
+                return self.api_due_date_set(b)
             if u.path == '/api/teachers/add':
                 return self.api_teacher_add(b)
             if u.path == '/api/teachers/delete':
@@ -680,6 +767,7 @@ class H(http.server.BaseHTTPRequestHandler):
         cleanup_sessions(c)
         c.execute('INSERT INTO sessions(token, user_id, created_at) VALUES(?,?,?)',
                   (tok, row['id'], int(time.time())))
+        touch_login(c, row['id'])
         c.commit()
         c.close()
         cookie = 'sid=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Lax' % (tok, SESSION_MAX_AGE)
@@ -719,6 +807,7 @@ class H(http.server.BaseHTTPRequestHandler):
         cleanup_sessions(c)
         c.execute('INSERT INTO sessions(token, user_id, created_at) VALUES(?,?,?)',
                   (tok, row['id'], int(time.time())))
+        touch_login(c, row['id'])
         c.commit()
         c.close()
         cookie = 'sid=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Lax' % (tok, SESSION_MAX_AGE)
@@ -734,7 +823,13 @@ class H(http.server.BaseHTTPRequestHandler):
         return self.send(200, {'ok': True}, cookie='sid=; Path=/; Max-Age=0')
 
     def _me_payload(self, me):
-        return {'role': me['role'], 'name': me['name'], 'login': me['login'], 'student_id': me['student_id']}
+        out = {'role': me['role'], 'name': me['name'], 'login': me['login'], 'student_id': me['student_id']}
+        if me['role'] in ('student', 'parent') and me['student_id']:
+            c = db()
+            srow = c.execute('SELECT full_name FROM students WHERE id=?', (me['student_id'],)).fetchone()
+            c.close()
+            out['student_full_name'] = srow['full_name'] if srow else None
+        return out
 
     def api_me(self):
         me = self.auth()
@@ -1838,6 +1933,200 @@ class H(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(pdf_bytes)
+        except Exception:
+            pass
+
+    # ---- to'lov ----
+    def api_payment_status(self):
+        me = self.auth()
+        if not me or me['role'] != 'parent':
+            return self.send(403, {'error': "Faqat ota-ona uchun."})
+        c = db()
+        cid = self.my_class_id(me, c)
+        if not cid:
+            c.close()
+            return self.send(200, {'due_date': None, 'blocked': False, 'status': 'none'})
+        st = payment_status_for(c, me['student_id'], cid)
+        c.close()
+        return self.send(200, st)
+
+    def api_payment_submit(self, b):
+        me = self.auth()
+        if not me or me['role'] != 'parent':
+            return self.send(403, {'error': "Faqat ota-ona uchun."})
+        c = db()
+        cid = self.my_class_id(me, c)
+        due = get_due_date(c, cid) if cid else None
+        if not due:
+            c.close()
+            return self.send(400, {'error': "To'lov sanasi belgilanmagan."})
+        content = b.get('content_base64') or ''
+        filename = str(b.get('filename') or '').strip()
+        if not content:
+            c.close()
+            return self.send(400, {'error': "Chek rasmini yuklang."})
+        try:
+            raw = base64.b64decode(content)
+        except Exception:
+            c.close()
+            return self.send(400, {'error': "Fayl noto'g'ri."})
+        if len(raw) > 15_000_000:
+            c.close()
+            return self.send(400, {'error': "Fayl juda katta (15MB dan oshmasin)."})
+        stored_name = secrets.token_hex(16) + '_' + re.sub(r'[^A-Za-z0-9_.-]', '_', filename or 'chek.jpg')[-120:]
+        with open(os.path.join(RECEIPT_DIR, stored_name), 'wb') as f:
+            f.write(raw)
+        # shu davr uchun eski kutilayotgan yozuvni almashtiramiz
+        c.execute("DELETE FROM payments WHERE student_id=? AND due_date_snapshot=? AND status='kutilmoqda'",
+                  (me['student_id'], due))
+        c.execute('INSERT INTO payments(student_id, status, due_date_snapshot, receipt_stored_name, '
+                  'receipt_filename, submitted_at) VALUES(?,?,?,?,?,?)',
+                  (me['student_id'], 'kutilmoqda', due, stored_name, filename or None, int(time.time())))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    def api_due_date_get(self, q):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        c = db()
+        if me['role'] == 'admin':
+            cid = q.get('class_id')
+            if not cid:
+                c.close()
+                return self.send(400, {'error': "class_id kerak."})
+            cid = int(cid)
+        else:
+            cid = self.my_class_id(me, c)
+        due = get_due_date(c, cid) if cid else None
+        c.close()
+        return self.send(200, {'due_date': due})
+
+    def api_due_date_set(self, b):
+        me = self.auth()
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        c = db()
+        if me['role'] == 'admin':
+            cid = b.get('class_id')
+            if not cid:
+                c.close()
+                return self.send(400, {'error': "class_id kerak."})
+            cid = int(cid)
+        else:
+            cid = me['class_id']
+        due = str(b.get('due_date') or '').strip()
+        if not re.match(r'^\d{4}-\d{2}-\d{2}$', due):
+            c.close()
+            return self.send(400, {'error': "Sanani YYYY-MM-DD ko'rinishida kiriting."})
+        set_due_date(c, cid, due)
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    def api_payments_list(self, q):
+        me = self.auth()
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        c = db()
+        if me['role'] == 'admin':
+            cid = q.get('class_id')
+            if not cid:
+                c.close()
+                return self.send(400, {'error': "class_id kerak."})
+            cid = int(cid)
+        else:
+            cid = me['class_id']
+        due = get_due_date(c, cid)
+        students = c.execute('SELECT id, full_name FROM students WHERE class_id=? AND active=1 '
+                              'ORDER BY full_name', (cid,)).fetchall()
+        out = []
+        for s in students:
+            st = payment_status_for(c, s['id'], cid)
+            parent = c.execute("SELECT u.id FROM users u WHERE u.role='parent' AND u.student_id=? AND u.active=1",
+                                (s['id'],)).fetchone()
+            last_login = None
+            if parent:
+                lrow = c.execute('SELECT last_login_at FROM logins WHERE user_id=?', (parent['id'],)).fetchone()
+                last_login = lrow['last_login_at'] if lrow else None
+            out.append({'student_id': s['id'], 'full_name': s['full_name'], 'status': st['status'],
+                        'blocked': st['blocked'], 'last_parent_login': last_login})
+        c.close()
+        return self.send(200, {'due_date': due, 'list': out})
+
+    def api_payments_pending(self):
+        me = self.auth()
+        if not me or me['role'] != 'admin':
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        c = db()
+        rows = c.execute('''SELECT p.id, p.student_id, p.due_date_snapshot, p.receipt_filename, p.submitted_at,
+                                   s.full_name, cl.name as class_name
+                            FROM payments p
+                            JOIN students s ON s.id = p.student_id
+                            JOIN classes cl ON cl.id = s.class_id
+                            WHERE p.status='kutilmoqda'
+                            ORDER BY p.submitted_at''').fetchall()
+        c.close()
+        return self.send(200, {'list': [dict(r) for r in rows]})
+
+    def api_payment_approve(self, b):
+        me = self.auth()
+        if not me or me['role'] != 'admin':
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        c = db()
+        row = c.execute('SELECT * FROM payments WHERE id=?', (b.get('id'),)).fetchone()
+        if not row:
+            c.close()
+            return self.send(404, {'error': "Topilmadi."})
+        c.execute("UPDATE payments SET status='tasdiqlangan', approved_at=?, approved_by=? WHERE id=?",
+                  (int(time.time()), me['name'], row['id']))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    def api_payment_reject(self, b):
+        me = self.auth()
+        if not me or me['role'] != 'admin':
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        c = db()
+        row = c.execute('SELECT * FROM payments WHERE id=?', (b.get('id'),)).fetchone()
+        if not row:
+            c.close()
+            return self.send(404, {'error': "Topilmadi."})
+        c.execute("UPDATE payments SET status='rad etildi', approved_at=?, approved_by=? WHERE id=?",
+                  (int(time.time()), me['name'], row['id']))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    def api_receipt_download(self, q):
+        me = self.auth()
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        c = db()
+        row = c.execute('SELECT * FROM payments WHERE id=?', (q.get('id'),)).fetchone()
+        if not row:
+            c.close()
+            return self.send(404, {'error': "Topilmadi."})
+        if me['role'] == 'teacher':
+            scid = student_class_id(c, row['student_id'])
+            if scid != me['class_id']:
+                c.close()
+                return self.send(403, {'error': "Ruxsat yo'q."})
+        c.close()
+        try:
+            data = open(os.path.join(RECEIPT_DIR, row['receipt_stored_name']), 'rb').read()
+        except Exception:
+            return self.send(404, {'error': "Fayl topilmadi."})
+        self.send_response(200)
+        self.send_header('Content-Type', 'image/jpeg')
+        self.send_header('Content-Length', str(len(data)))
+        safe_name = (row['receipt_filename'] or 'chek.jpg').replace('"', '')
+        self.send_header('Content-Disposition', 'inline; filename="%s"' % safe_name)
+        self.end_headers()
+        try:
+            self.wfile.write(data)
         except Exception:
             pass
 
