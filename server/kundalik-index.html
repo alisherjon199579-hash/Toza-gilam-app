@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Onlayn kundalik</title>
+<style>
+  :root{
+    --teal:#0f766e; --bg:#f4f7f6; --card:#ffffff;
+    --text:#1f2937; --muted:#6b7280; --border:#e5e7eb; --amber:#b45309; --red:#dc2626;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;}
+  .hidden{display:none !important;}
+  header{background:var(--teal);color:#fff;padding:16px;display:flex;justify-content:space-between;align-items:center;}
+  header h1{margin:0;font-size:17px;font-weight:700;}
+  header .who{font-size:12px;opacity:.9;margin-top:2px;}
+  header button{background:rgba(255,255,255,.18);border:none;color:#fff;border-radius:8px;padding:8px 12px;font-size:13px;cursor:pointer;}
+  main{max-width:560px;margin:0 auto;padding:14px 14px 90px;}
+  .card{background:var(--card);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.06);}
+  .row{display:flex;gap:10px;flex-wrap:wrap;}
+  .row > *{flex:1;min-width:0;}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--teal);color:#fff;
+       border:none;border-radius:10px;padding:11px 14px;font-size:14px;font-weight:600;cursor:pointer;}
+  .btn.secondary{background:#fff;color:var(--teal);border:1.5px solid var(--teal);}
+  .btn.danger{background:#fff;color:var(--red);border:1.5px solid #fecaca;}
+  .btn:active{opacity:.85;}
+  label{font-size:12px;color:var(--muted);display:block;margin:10px 0 4px;}
+  input, select, textarea{width:100%;padding:10px 11px;border:1.5px solid var(--border);border-radius:9px;font-size:14px;
+        background:#fff;color:var(--text);font-family:inherit;}
+  textarea{resize:vertical;min-height:70px;}
+  input:focus, select:focus, textarea:focus{outline:none;border-color:var(--teal);}
+  .tabbar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--border);
+          display:flex;padding:6px 4px;max-width:560px;margin:0 auto;}
+  .tabbar button{flex:1;border:none;background:none;display:flex;flex-direction:column;align-items:center;
+                 gap:2px;padding:6px 2px;font-size:10.5px;color:var(--muted);cursor:pointer;border-radius:10px;}
+  .tabbar button.active{color:var(--teal);font-weight:700;}
+  .tabbar .ic{font-size:19px;}
+  .list-row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;gap:8px;}
+  .list-row + .list-row{border-top:1px solid var(--border);}
+  .muted{color:var(--muted);font-size:13px;}
+  .pill{display:inline-block;border-radius:999px;padding:4px 11px;font-size:13px;font-weight:700;}
+  .g5{background:#ecfdf5;color:#15803d;} .g4{background:#eff6ff;color:#1d4ed8;}
+  .g3{background:#fffbeb;color:#b45309;} .g2{background:#fef2f2;color:#b91c1c;}
+  .att-keldi{background:#ecfdf5;color:#15803d;} .att-kelmadi{background:#fef2f2;color:#b91c1c;} .att-kech{background:#fffbeb;color:#b45309;}
+  .seg{display:flex;gap:6px;}
+  .seg button{flex:1;border:1.5px solid var(--border);background:#fff;border-radius:8px;padding:8px 0;font-size:12.5px;font-weight:700;color:var(--muted);cursor:pointer;}
+  .seg button.on.keldi{background:#ecfdf5;border-color:#86efac;color:#15803d;}
+  .seg button.on.kelmadi{background:#fef2f2;border-color:#fca5a5;color:#b91c1c;}
+  .seg button.on.kech{background:#fffbeb;border-color:#fde68a;color:#b45309;}
+  .err{background:#fef2f2;color:#b91c1c;border-radius:10px;padding:10px 12px;font-size:13px;margin-top:10px;}
+  .ok{background:#ecfdf5;color:#15803d;border-radius:10px;padding:10px 12px;font-size:13px;margin-top:10px;}
+  .credbox{background:#f0fdfa;border:1px dashed #5eead4;border-radius:10px;padding:10px 12px;font-size:13px;margin-top:8px;line-height:1.7;}
+  .login-wrap{max-width:360px;margin:12vh auto 0;padding:0 18px;}
+  .login-wrap h1{text-align:center;color:var(--teal);font-size:22px;}
+  .section-title{font-weight:700;font-size:15px;margin-bottom:10px;}
+  .empty-msg{text-align:center;color:var(--muted);font-size:13px;padding:24px 0;}
+</style>
+</head>
+<body>
+
+<div id="loginScreen" class="login-wrap">
+  <h1>📔 Onlayn kundalik</h1>
+  <div class="card">
+    <label>Login</label>
+    <input type="text" id="li_login" autocomplete="username">
+    <label>PIN</label>
+    <input type="password" inputmode="numeric" id="li_pin" autocomplete="current-password">
+    <div class="row" style="margin-top:16px;">
+      <button class="btn" id="li_btn" style="width:100%">Kirish</button>
+    </div>
+    <div id="li_err"></div>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <div>
+      <h1 id="hdrTitle">Onlayn kundalik</h1>
+      <div class="who" id="hdrWho"></div>
+    </div>
+    <button id="logoutBtn">Chiqish</button>
+  </header>
+  <main id="mainArea"></main>
+  <div class="tabbar" id="tabBar"></div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var ME = null;
+  var SUBJECTS = [];
+  var activeTab = null;
+
+  function api(path, opts){
+    opts = opts || {};
+    var o = { method: opts.method || 'GET', headers: {} };
+    if(opts.body){ o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(opts.body); }
+    return fetch(path, o).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(j){
+        if(!r.ok) throw (j.error || ('Xato: ' + r.status));
+        return j;
+      });
+    });
+  }
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function el(tag, cls, html){
+    var e = document.createElement(tag);
+    if(cls) e.className = cls;
+    if(html !== undefined) e.innerHTML = html;
+    return e;
+  }
+  function todayStr(){
+    var d = new Date();
+    var tz = new Date(d.getTime() - d.getTimezoneOffset()*60000);
+    return tz.toISOString().slice(0,10);
+  }
+  function fmtDate(s){
+    var p = s.split('-'); return p[2] + '.' + p[1] + '.' + p[0];
+  }
+
+  var loginScreen = document.getElementById('loginScreen');
+  var appEl = document.getElementById('app');
+  var hdrTitle = document.getElementById('hdrTitle');
+  var hdrWho = document.getElementById('hdrWho');
+  var mainArea = document.getElementById('mainArea');
+  var tabBar = document.getElementById('tabBar');
+
+  document.getElementById('li_btn').addEventListener('click', doLogin);
+  document.getElementById('li_pin').addEventListener('keydown', function(e){ if(e.key === 'Enter') doLogin(); });
+  document.getElementById('logoutBtn').addEventListener('click', function(){
+    api('/api/logout', {method:'POST'}).then(function(){ location.reload(); });
+  });
+
+  function doLogin(){
+    var login = document.getElementById('li_login').value.trim();
+    var pin = document.getElementById('li_pin').value.trim();
+    var errEl = document.getElementById('li_err');
+    errEl.innerHTML = '';
+    if(!login || !pin){ errEl.innerHTML = '<div class="err">Login va PIN kiriting.</div>'; return; }
+    api('/api/login', {method:'POST', body:{login:login, pin:pin}}).then(function(me){
+      ME = me;
+      boot();
+    }).catch(function(e){ errEl.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+  }
+
+  function roleLabel(r){
+    return r === 'teacher' ? "O'qituvchi" : (r === 'student' ? "O'quvchi" : 'Ota-ona');
+  }
+
+  function tabsFor(role){
+    if(role === 'teacher'){
+      return [
+        {id:'attendance', ic:'📋', label:'Davomat'},
+        {id:'students', ic:'🧒', label:"O'quvchilar"},
+        {id:'grades', ic:'📝', label:'Baholar'},
+        {id:'homework', ic:'📚', label:'Vazifa'},
+        {id:'news', ic:'📢', label:"E'lon"}
+      ];
+    }
+    return [
+      {id:'my_grades', ic:'📊', label:'Baholarim'},
+      {id:'my_attendance', ic:'📋', label:'Davomatim'},
+      {id:'homework', ic:'📚', label:'Vazifa'},
+      {id:'news', ic:'📢', label:"E'lon"}
+    ];
+  }
+
+  function boot(){
+    loginScreen.classList.add('hidden');
+    appEl.classList.remove('hidden');
+    hdrWho.textContent = (ME.role === 'teacher') ? ME.name : (roleLabel(ME.role) + ' — ' + ME.name);
+    var tabs = tabsFor(ME.role);
+    tabBar.innerHTML = '';
+    tabs.forEach(function(t){
+      var b = el('button', '', '<div class="ic">' + t.ic + '</div><div>' + esc(t.label) + '</div>');
+      b.addEventListener('click', function(){ setTab(t.id); });
+      b.setAttribute('data-tab', t.id);
+      tabBar.appendChild(b);
+    });
+    api('/api/subjects').then(function(d){ SUBJECTS = d.list || []; });
+    setTab(tabs[0].id);
+  }
+
+  function setTab(id){
+    activeTab = id;
+    Array.prototype.forEach.call(tabBar.querySelectorAll('button'), function(b){
+      b.classList.toggle('active', b.getAttribute('data-tab') === id);
+    });
+    mainArea.innerHTML = '<div class="empty-msg">Yuklanmoqda...</div>';
+    var renderers = {
+      attendance: renderAttendanceTeacher,
+      students: renderStudents,
+      grades: renderGradesTeacher,
+      homework: renderHomework,
+      news: renderNews,
+      my_grades: renderMyGrades,
+      my_attendance: renderMyAttendance
+    };
+    (renderers[id] || function(){ mainArea.innerHTML = ''; })();
+  }
+
+  // ---------- Davomat (o'qituvchi) ----------
+  function renderAttendanceTeacher(){
+    var date = todayStr();
+    function load(d){
+      api('/api/attendance?date=' + encodeURIComponent(d)).then(function(data){
+        draw(data);
+      });
+    }
+    function draw(data){
+      mainArea.innerHTML = '';
+      var card = el('div', 'card');
+      var head = el('div', 'row');
+      var dateInp = el('input', ''); dateInp.type = 'date'; dateInp.value = data.date;
+      head.appendChild(dateInp);
+      card.appendChild(el('div', 'section-title', "Davomat — " + fmtDate(data.date)));
+      card.appendChild(head);
+      mainArea.appendChild(card);
+
+      var listCard = el('div', 'card');
+      var state = {};
+      (data.list || []).forEach(function(s){ state[s.student_id] = s.status || null; });
+      if((data.list || []).length === 0){
+        listCard.appendChild(el('div', 'empty-msg', "Hali o'quvchi qo'shilmagan."));
+      }
+      (data.list || []).forEach(function(s){
+        var row = el('div', 'list-row');
+        row.appendChild(el('div', '', esc(s.full_name)));
+        var seg = el('div', 'seg');
+        [['keldi','Keldi'],['kech',"Kech"],['kelmadi',"Yo'q"]].forEach(function(pair){
+          var btn = el('button', pair[0] === state[s.student_id] ? 'on ' + pair[0] : '', pair[1]);
+          btn.addEventListener('click', function(){
+            state[s.student_id] = pair[0];
+            seg.querySelectorAll('button').forEach(function(x){ x.className = ''; });
+            btn.className = 'on ' + pair[0];
+          });
+          seg.appendChild(btn);
+        });
+        row.appendChild(seg);
+        listCard.appendChild(row);
+      });
+      mainArea.appendChild(listCard);
+
+      if((data.list || []).length > 0){
+        var saveBtn = el('button', 'btn', 'Saqlash');
+        saveBtn.style.width = '100%';
+        saveBtn.addEventListener('click', function(){
+          var entries = Object.keys(state).filter(function(k){ return state[k]; }).map(function(k){
+            return {student_id: parseInt(k,10), status: state[k]};
+          });
+          api('/api/attendance/set', {method:'POST', body:{date: dateInp.value, entries: entries}}).then(function(){
+            saveBtn.textContent = 'Saqlandi ✓';
+            setTimeout(function(){ saveBtn.textContent = 'Saqlash'; }, 1500);
+          });
+        });
+        mainArea.appendChild(saveBtn);
+      }
+
+      dateInp.addEventListener('change', function(){ load(dateInp.value); });
+    }
+    load(date);
+  }
+
+  // ---------- O'quvchilar (o'qituvchi) ----------
+  function renderStudents(){
+    function load(){
+      api('/api/accounts').then(draw);
+    }
+    function draw(data){
+      mainArea.innerHTML = '';
+      var addCard = el('div', 'card');
+      addCard.appendChild(el('div', 'section-title', "Yangi o'quvchi qo'shish"));
+      addCard.appendChild(el('label', '', "To'liq ism-familiya"));
+      var nameInp = el('input', ''); nameInp.type = 'text'; nameInp.placeholder = 'masalan: Aliyev Sardor';
+      addCard.appendChild(nameInp);
+      var addBtn = el('button', 'btn', "+ Qo'shish"); addBtn.style.marginTop = '10px'; addBtn.style.width = '100%';
+      var resultBox = el('div', '');
+      addBtn.addEventListener('click', function(){
+        var nm = nameInp.value.trim();
+        if(!nm) { nameInp.focus(); return; }
+        api('/api/students/add', {method:'POST', body:{full_name: nm}}).then(function(info){
+          resultBox.innerHTML = '<div class="credbox">' +
+            '<b>' + esc(info.full_name) + '</b> qo\'shildi.<br>' +
+            "O'quvchi login: <b>" + esc(info.student_login) + '</b> · PIN: <b>' + esc(info.student_pin) + '</b><br>' +
+            'Ota-ona login: <b>' + esc(info.parent_login) + '</b> · PIN: <b>' + esc(info.parent_pin) + '</b>' +
+            '</div>';
+          nameInp.value = '';
+          load();
+        }).catch(function(e){ resultBox.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+      });
+      addCard.appendChild(addBtn);
+      addCard.appendChild(resultBox);
+      mainArea.appendChild(addCard);
+
+      var listCard = el('div', 'card');
+      listCard.appendChild(el('div', 'section-title', "O'quvchilar ro'yxati (" + (data.list || []).length + ')'));
+      if((data.list || []).length === 0){
+        listCard.appendChild(el('div', 'empty-msg', "Hali o'quvchi yo'q."));
+      }
+      (data.list || []).forEach(function(s){
+        var wrap = el('div', '');
+        wrap.style.borderTop = '1px solid var(--border)';
+        wrap.style.padding = '10px 0';
+        var row = el('div', 'list-row'); row.style.padding = '0';
+        row.appendChild(el('div', '', '<b>' + esc(s.full_name) + '</b>'));
+        var btns = el('div', 'row'); btns.style.flex = 'none'; btns.style.gap = '6px';
+        var toggleBtn = el('button', 'btn secondary', 'Hisoblar');
+        var delBtn = el('button', 'btn danger', "O'chirish");
+        btns.appendChild(toggleBtn); btns.appendChild(delBtn);
+        row.appendChild(btns);
+        wrap.appendChild(row);
+        var detail = el('div', 'hidden');
+        detail.innerHTML = '<div class="credbox">' +
+          "O'quvchi login: <b>" + esc(s.student_login || '—') + '</b> ' +
+          '<a href="#" data-k="' + esc(s.student_login) + '" class="rp">(PIN tiklash)</a><br>' +
+          'Ota-ona login: <b>' + esc(s.parent_login || '—') + '</b> ' +
+          '<a href="#" data-k="' + esc(s.parent_login) + '" class="rp">(PIN tiklash)</a>' +
+          '<div class="rpresult"></div></div>';
+        wrap.appendChild(detail);
+        toggleBtn.addEventListener('click', function(){ detail.classList.toggle('hidden'); });
+        delBtn.addEventListener('click', function(){
+          if(!confirmLike("O'chirilsinmi: " + s.full_name + '?')) return;
+          api('/api/students/delete', {method:'POST', body:{student_id: s.student_id}}).then(load);
+        });
+        detail.querySelectorAll('.rp').forEach(function(a){
+          a.addEventListener('click', function(ev){
+            ev.preventDefault();
+            var login = a.getAttribute('data-k');
+            api('/api/students/reset_pin', {method:'POST', body:{login: login}}).then(function(r){
+              detail.querySelector('.rpresult').innerHTML = '<div class="ok">Yangi PIN (' + esc(login) + '): <b>' + esc(r.pin) + '</b></div>';
+            });
+          });
+        });
+        listCard.appendChild(wrap);
+      });
+      mainArea.appendChild(listCard);
+    }
+    load();
+  }
+
+  function confirmLike(msg){
+    return window.confirm ? window.confirm(msg) : true;
+  }
+
+  // ---------- Baholar (o'qituvchi) ----------
+  function renderGradesTeacher(){
+    api('/api/students').then(function(d){ drawPicker(d.list || []); });
+    function drawPicker(students){
+      mainArea.innerHTML = '';
+      var card = el('div', 'card');
+      card.appendChild(el('div', 'section-title', "Baho qo'yish"));
+      card.appendChild(el('label', '', "O'quvchi"));
+      var sel = el('select', '');
+      sel.appendChild(el('option', '', "— tanlang —"));
+      students.forEach(function(s){
+        var o = el('option', '', esc(s.full_name)); o.value = s.id; sel.appendChild(o);
+      });
+      card.appendChild(sel);
+
+      card.appendChild(el('label', '', 'Fan'));
+      var subSel = el('select', '');
+      SUBJECTS.forEach(function(s){ var o = el('option', '', esc(s.name)); o.value = s.id; subSel.appendChild(o); });
+      card.appendChild(subSel);
+
+      card.appendChild(el('label', '', 'Sana'));
+      var dateInp = el('input', ''); dateInp.type = 'date'; dateInp.value = todayStr();
+      card.appendChild(dateInp);
+
+      card.appendChild(el('label', '', 'Baho'));
+      var gradeRow = el('div', 'row');
+      var chosen = {v: 5};
+      [5,4,3,2].forEach(function(v){
+        var b = el('button', 'btn' + (v === 5 ? '' : ' secondary'), String(v));
+        b.addEventListener('click', function(){
+          chosen.v = v;
+          gradeRow.querySelectorAll('button').forEach(function(x){ x.className = 'btn secondary'; });
+          b.className = 'btn';
+        });
+        gradeRow.appendChild(b);
+      });
+      card.appendChild(gradeRow);
+
+      card.appendChild(el('label', '', 'Izoh (ixtiyoriy)'));
+      var noteInp = el('input', ''); noteInp.type = 'text'; noteInp.placeholder = "masalan: a'lo ishladi";
+      card.appendChild(noteInp);
+
+      var saveBtn = el('button', 'btn', 'Saqlash'); saveBtn.style.width = '100%'; saveBtn.style.marginTop = '12px';
+      var msgBox = el('div', '');
+      saveBtn.addEventListener('click', function(){
+        if(!sel.value){ msgBox.innerHTML = '<div class="err">O\'quvchini tanlang.</div>'; return; }
+        api('/api/grades/set', {method:'POST', body:{
+          student_id: parseInt(sel.value,10), subject_id: parseInt(subSel.value,10),
+          date: dateInp.value, value: chosen.v, note: noteInp.value.trim()
+        }}).then(function(){
+          msgBox.innerHTML = '<div class="ok">Baho saqlandi.</div>';
+          if(sel.value) loadHistory(sel.value);
+        }).catch(function(e){ msgBox.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+      });
+      card.appendChild(saveBtn);
+      card.appendChild(msgBox);
+      mainArea.appendChild(card);
+
+      var histCard = el('div', 'card');
+      histCard.appendChild(el('div', 'section-title', "So'nggi baholar"));
+      var histList = el('div', '');
+      histCard.appendChild(histList);
+      mainArea.appendChild(histCard);
+
+      function loadHistory(studentId){
+        api('/api/grades?student_id=' + studentId).then(function(d){
+          histList.innerHTML = '';
+          if((d.list || []).length === 0){ histList.appendChild(el('div', 'empty-msg', 'Hali baho yo\'q.')); return; }
+          d.list.forEach(function(g){
+            var row = el('div', 'list-row');
+            row.appendChild(el('div', '', fmtDate(g.date) + ' — ' + esc(g.subject_name) + (g.note ? ' <span class="muted">(' + esc(g.note) + ')</span>' : '')));
+            var right = el('div', '');
+            right.innerHTML = '<span class="pill g' + g.value + '">' + g.value + '</span>';
+            var delLink = el('a', '', ' ✕'); delLink.href = '#'; delLink.style.marginLeft = '8px'; delLink.style.color = '#9ca3af';
+            delLink.addEventListener('click', function(ev){
+              ev.preventDefault();
+              api('/api/grades/delete', {method:'POST', body:{id: g.id}}).then(function(){ loadHistory(studentId); });
+            });
+            right.appendChild(delLink);
+            row.appendChild(right);
+            histList.appendChild(row);
+          });
+        });
+      }
+      sel.addEventListener('change', function(){ if(sel.value) loadHistory(sel.value); else histList.innerHTML = ''; });
+    }
+  }
+
+  // ---------- Uyga vazifa ----------
+  function renderHomework(){
+    var isTeacher = ME.role === 'teacher';
+    mainArea.innerHTML = '';
+    if(isTeacher){
+      var addCard = el('div', 'card');
+      addCard.appendChild(el('div', 'section-title', "Uyga vazifa qo'shish"));
+      addCard.appendChild(el('label', '', 'Sana'));
+      var dateInp = el('input', ''); dateInp.type = 'date'; dateInp.value = todayStr();
+      addCard.appendChild(dateInp);
+      addCard.appendChild(el('label', '', 'Fan'));
+      var subSel = el('select', '');
+      SUBJECTS.forEach(function(s){ var o = el('option', '', esc(s.name)); o.value = s.id; subSel.appendChild(o); });
+      addCard.appendChild(subSel);
+      addCard.appendChild(el('label', '', 'Vazifa matni'));
+      var txt = el('textarea', ''); txt.placeholder = 'masalan: 21-bet, 3-4 masalalar';
+      addCard.appendChild(txt);
+      var addBtn = el('button', 'btn', "Qo'shish"); addBtn.style.width = '100%'; addBtn.style.marginTop = '10px';
+      addBtn.addEventListener('click', function(){
+        var t = txt.value.trim();
+        if(!t){ txt.focus(); return; }
+        api('/api/homework/add', {method:'POST', body:{date: dateInp.value, subject_id: parseInt(subSel.value,10), text: t}}).then(function(){
+          txt.value = ''; loadList();
+        });
+      });
+      addCard.appendChild(addBtn);
+      mainArea.appendChild(addCard);
+    }
+    var listCard = el('div', 'card');
+    listCard.appendChild(el('div', 'section-title', 'Uyga vazifalar'));
+    var listEl = el('div', '');
+    listCard.appendChild(listEl);
+    mainArea.appendChild(listCard);
+
+    function loadList(){
+      api('/api/homework').then(function(d){
+        listEl.innerHTML = '';
+        if((d.list || []).length === 0){ listEl.appendChild(el('div', 'empty-msg', 'Hali vazifa yo\'q.')); return; }
+        d.list.forEach(function(h){
+          var row = el('div', 'list-row');
+          var left = el('div', '', '<b>' + fmtDate(h.date) + (h.subject_name ? ' — ' + esc(h.subject_name) : '') + '</b><br>' + esc(h.text));
+          row.appendChild(left);
+          if(isTeacher){
+            var delLink = el('a', '', '✕'); delLink.href = '#'; delLink.style.color = '#9ca3af';
+            delLink.addEventListener('click', function(ev){
+              ev.preventDefault();
+              api('/api/homework/delete', {method:'POST', body:{id: h.id}}).then(loadList);
+            });
+            row.appendChild(delLink);
+          }
+          listEl.appendChild(row);
+        });
+      });
+    }
+    loadList();
+  }
+
+  // ---------- E'lonlar ----------
+  function renderNews(){
+    var isTeacher = ME.role === 'teacher';
+    mainArea.innerHTML = '';
+    if(isTeacher){
+      var addCard = el('div', 'card');
+      addCard.appendChild(el('div', 'section-title', "E'lon qo'shish"));
+      var txt = el('textarea', ''); txt.placeholder = "masalan: Ertaga ota-onalar yig'ilishi soat 17:00 da";
+      addCard.appendChild(txt);
+      var addBtn = el('button', 'btn', "Joylash"); addBtn.style.width = '100%'; addBtn.style.marginTop = '10px';
+      addBtn.addEventListener('click', function(){
+        var t = txt.value.trim();
+        if(!t){ txt.focus(); return; }
+        api('/api/announcements/add', {method:'POST', body:{text: t}}).then(function(){ txt.value = ''; loadList(); });
+      });
+      addCard.appendChild(addBtn);
+      mainArea.appendChild(addCard);
+    }
+    var listCard = el('div', 'card');
+    listCard.appendChild(el('div', 'section-title', "E'lonlar"));
+    var listEl = el('div', '');
+    listCard.appendChild(listEl);
+    mainArea.appendChild(listCard);
+    function loadList(){
+      api('/api/announcements').then(function(d){
+        listEl.innerHTML = '';
+        if((d.list || []).length === 0){ listEl.appendChild(el('div', 'empty-msg', "Hali e'lon yo'q.")); return; }
+        d.list.forEach(function(a){
+          var row = el('div', 'list-row');
+          row.appendChild(el('div', '', '<b>' + fmtDate(a.date) + '</b><br>' + esc(a.text)));
+          if(isTeacher){
+            var delLink = el('a', '', '✕'); delLink.href = '#'; delLink.style.color = '#9ca3af';
+            delLink.addEventListener('click', function(ev){
+              ev.preventDefault();
+              api('/api/announcements/delete', {method:'POST', body:{id: a.id}}).then(loadList);
+            });
+            row.appendChild(delLink);
+          }
+          listEl.appendChild(row);
+        });
+      });
+    }
+    loadList();
+  }
+
+  // ---------- Baholarim (o'quvchi/ota-ona) ----------
+  function renderMyGrades(){
+    mainArea.innerHTML = '';
+    var card = el('div', 'card');
+    card.appendChild(el('div', 'section-title', 'Baholar'));
+    var listEl = el('div', '');
+    card.appendChild(listEl);
+    mainArea.appendChild(card);
+    api('/api/grades').then(function(d){
+      listEl.innerHTML = '';
+      if((d.list || []).length === 0){ listEl.appendChild(el('div', 'empty-msg', 'Hali baho yo\'q.')); return; }
+      d.list.forEach(function(g){
+        var row = el('div', 'list-row');
+        row.appendChild(el('div', '', fmtDate(g.date) + ' — ' + esc(g.subject_name) + (g.note ? ' <span class="muted">(' + esc(g.note) + ')</span>' : '')));
+        row.appendChild(el('span', 'pill g' + g.value, String(g.value)));
+        listEl.appendChild(row);
+      });
+    });
+  }
+
+  // ---------- Davomatim (o'quvchi/ota-ona) ----------
+  function renderMyAttendance(){
+    mainArea.innerHTML = '';
+    var card = el('div', 'card');
+    card.appendChild(el('div', 'section-title', 'Davomat'));
+    var listEl = el('div', '');
+    card.appendChild(listEl);
+    mainArea.appendChild(card);
+    var labels = {keldi:'Keldi', kelmadi:"Kelmadi", kech:'Kech qoldi'};
+    api('/api/attendance').then(function(d){
+      listEl.innerHTML = '';
+      if((d.list || []).length === 0){ listEl.appendChild(el('div', 'empty-msg', "Hali ma'lumot yo'q.")); return; }
+      d.list.forEach(function(a){
+        var row = el('div', 'list-row');
+        row.appendChild(el('div', '', fmtDate(a.date)));
+        row.appendChild(el('span', 'pill att-' + a.status, labels[a.status] || a.status));
+        listEl.appendChild(row);
+      });
+    });
+  }
+
+  // ---------- ishga tushirish ----------
+  api('/api/me').then(function(me){ ME = me; boot(); }).catch(function(){ /* login kerak */ });
+})();
+</script>
+</body>
+</html>
