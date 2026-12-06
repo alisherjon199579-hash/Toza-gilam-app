@@ -60,7 +60,7 @@
 <body>
 
 <div id="loginScreen" class="login-wrap">
-  <h1>📔 Onlayn kundalik</h1>
+  <h1 id="loginTitle">📔 Onlayn kundalik</h1>
   <div class="card">
     <label>Login</label>
     <input type="text" id="li_login" autocomplete="username">
@@ -184,7 +184,10 @@
 
   function tabsFor(role){
     if(role === 'admin'){
-      return [{id:'teachers', ic:'🧑‍🏫', label:"O'qituvchilar"}];
+      return [
+        {id:'teachers', ic:'🧑‍🏫', label:"O'qituvchilar"},
+        {id:'settings', ic:'⚙️', label:'Sozlamalar'}
+      ];
     }
     if(role === 'teacher'){
       return [
@@ -227,6 +230,7 @@
     mainArea.innerHTML = '<div class="empty-msg">Yuklanmoqda...</div>';
     var renderers = {
       teachers: renderTeachers,
+      settings: renderSettings,
       attendance: renderAttendanceTeacher,
       students: renderStudents,
       grades: renderGradesTeacher,
@@ -342,16 +346,37 @@
         var wrap = el('div', '');
         wrap.style.borderTop = '1px solid var(--border)';
         wrap.style.padding = '10px 0';
-        var row = el('div', 'list-row'); row.style.padding = '0';
-        row.appendChild(el('div', '', '<b>' + esc(t.name) + '</b><br><span class="muted">' + esc(t.class_name) + ' sinfi · login: ' + esc(t.login) + '</span>'));
-        var btns = el('div', 'row'); btns.style.flex = 'none'; btns.style.gap = '6px';
+        wrap.appendChild(el('div', '', '<b>' + esc(t.name) + '</b><br><span class="muted">' + esc(t.class_name) + ' sinfi · login: ' + esc(t.login) + '</span>'));
+        var btns = el('div', 'row'); btns.style.marginTop = '8px'; btns.style.gap = '6px'; btns.style.flexWrap = 'wrap';
+        var editBtn = el('button', 'btn secondary', "O'zgartirish");
         var rpBtn = el('button', 'btn secondary', 'PIN tiklash');
         var delBtn = el('button', 'btn danger', "O'chirish");
-        btns.appendChild(rpBtn); btns.appendChild(delBtn);
-        row.appendChild(btns);
-        wrap.appendChild(row);
+        editBtn.style.flex = '1 1 auto'; rpBtn.style.flex = '1 1 auto'; delBtn.style.flex = '1 1 auto';
+        btns.appendChild(editBtn); btns.appendChild(rpBtn); btns.appendChild(delBtn);
+        wrap.appendChild(btns);
+        var editBox = el('div', 'hidden');
+        editBox.innerHTML = '<label>Ism-familiya</label><input type="text" class="e_name">' +
+          '<label>Sinf nomi</label><input type="text" class="e_class">';
+        var saveEditBtn = el('button', 'btn', 'Saqlash'); saveEditBtn.style.width = '100%'; saveEditBtn.style.marginTop = '8px';
+        editBox.appendChild(saveEditBtn);
+        wrap.appendChild(editBox);
         var rpResult = el('div', '');
         wrap.appendChild(rpResult);
+        editBtn.addEventListener('click', function(){
+          editBox.classList.toggle('hidden');
+          if(!editBox.classList.contains('hidden')){
+            editBox.querySelector('.e_name').value = t.name;
+            editBox.querySelector('.e_class').value = t.class_name;
+          }
+        });
+        saveEditBtn.addEventListener('click', function(){
+          var newName = editBox.querySelector('.e_name').value.trim();
+          var newClass = editBox.querySelector('.e_class').value.trim();
+          Promise.all([
+            newName && newName !== t.name ? api('/api/teachers/rename', {method:'POST', body:{user_id:t.id, full_name:newName}}) : Promise.resolve(),
+            newClass && newClass !== t.class_name ? api('/api/classes/rename', {method:'POST', body:{class_id:t.class_id, name:newClass}}) : Promise.resolve()
+          ]).then(load).catch(function(e){ rpResult.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+        });
         rpBtn.addEventListener('click', function(){
           api('/api/students/reset_pin', {method:'POST', body:{login: t.login}}).then(function(r){
             rpResult.innerHTML = '<div class="ok">Yangi PIN: <b>' + esc(r.pin) + '</b></div>';
@@ -366,6 +391,100 @@
       mainArea.appendChild(listCard);
     }
     load();
+  }
+
+  // ---------- Sozlamalar (boshqaruvchi) ----------
+  function renderSettings(){
+    mainArea.innerHTML = '';
+
+    // dastur nomi
+    var nameCard = el('div', 'card');
+    nameCard.appendChild(el('div', 'section-title', 'Dastur nomi'));
+    var appNameInp = el('input', ''); appNameInp.type = 'text';
+    nameCard.appendChild(appNameInp);
+    var saveNameBtn = el('button', 'btn', 'Saqlash'); saveNameBtn.style.width = '100%'; saveNameBtn.style.marginTop = '10px';
+    var nameMsg = el('div', '');
+    saveNameBtn.addEventListener('click', function(){
+      var v = appNameInp.value.trim();
+      if(!v) return;
+      api('/api/settings/set', {method:'POST', body:{app_name: v}}).then(function(){
+        document.title = v;
+        hdrTitle.textContent = v;
+        nameMsg.innerHTML = '<div class="ok">Saqlandi.</div>';
+      }).catch(function(e){ nameMsg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+    });
+    nameCard.appendChild(saveNameBtn);
+    nameCard.appendChild(nameMsg);
+    mainArea.appendChild(nameCard);
+    api('/api/app_info').then(function(info){ appNameInp.value = info.app_name || ''; });
+
+    // mening PIN'imni almashtirish
+    var pinCard = el('div', 'card');
+    pinCard.appendChild(el('div', 'section-title', "Mening PIN'imni almashtirish"));
+    pinCard.appendChild(el('label', '', 'Yangi PIN (4-8 raqam)'));
+    var newPinInp = el('input', ''); newPinInp.type = 'password'; newPinInp.inputMode = 'numeric';
+    pinCard.appendChild(newPinInp);
+    var savePinBtn = el('button', 'btn', 'Saqlash'); savePinBtn.style.width = '100%'; savePinBtn.style.marginTop = '10px';
+    var pinMsg = el('div', '');
+    savePinBtn.addEventListener('click', function(){
+      var v = newPinInp.value.trim();
+      if(!v) return;
+      api('/api/me/change_pin', {method:'POST', body:{new_pin: v}}).then(function(){
+        newPinInp.value = '';
+        pinMsg.innerHTML = '<div class="ok">PIN yangilandi.</div>';
+      }).catch(function(e){ pinMsg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+    });
+    pinCard.appendChild(savePinBtn);
+    pinCard.appendChild(pinMsg);
+    mainArea.appendChild(pinCard);
+
+    // fanlar
+    var subCard = el('div', 'card');
+    subCard.appendChild(el('div', 'section-title', 'Fanlar'));
+    subCard.appendChild(el('label', '', 'Yangi fan nomi'));
+    var newSubInp = el('input', ''); newSubInp.type = 'text'; newSubInp.placeholder = "masalan: Ingliz tili";
+    subCard.appendChild(newSubInp);
+    var addSubBtn = el('button', 'btn', "+ Qo'shish"); addSubBtn.style.width = '100%'; addSubBtn.style.marginTop = '10px';
+    var subList = el('div', '');
+    subList.style.marginTop = '12px';
+    addSubBtn.addEventListener('click', function(){
+      var v = newSubInp.value.trim();
+      if(!v) return;
+      api('/api/subjects/add', {method:'POST', body:{name: v}}).then(function(){ newSubInp.value = ''; loadSubjects(); });
+    });
+    subCard.appendChild(addSubBtn);
+    subCard.appendChild(subList);
+    mainArea.appendChild(subCard);
+
+    function loadSubjects(){
+      api('/api/subjects').then(function(d){
+        SUBJECTS = d.list || [];
+        subList.innerHTML = '';
+        SUBJECTS.forEach(function(s){
+          var row = el('div', 'list-row');
+          var nameSpan = el('span', '', esc(s.name));
+          row.appendChild(nameSpan);
+          var btns = el('div', 'row'); btns.style.flex = 'none'; btns.style.gap = '6px';
+          var renBtn = el('button', 'btn secondary', "O'zgartirish");
+          var delBtn = el('button', 'btn danger', "O'chirish");
+          btns.appendChild(renBtn); btns.appendChild(delBtn);
+          row.appendChild(btns);
+          renBtn.addEventListener('click', function(){
+            var nv = window.prompt ? window.prompt("Yangi nom:", s.name) : null;
+            if(nv === null) return;
+            nv = nv.trim();
+            if(!nv) return;
+            api('/api/subjects/rename', {method:'POST', body:{id:s.id, name:nv}}).then(loadSubjects);
+          });
+          delBtn.addEventListener('click', function(){
+            if(!confirmLike("O'chirilsinmi: " + s.name + '?')) return;
+            api('/api/subjects/delete', {method:'POST', body:{id:s.id}}).then(loadSubjects);
+          });
+          subList.appendChild(row);
+        });
+      });
+    }
+    loadSubjects();
   }
 
   // ---------- O'quvchilar (o'qituvchi) ----------
@@ -680,6 +799,13 @@
   }
 
   // ---------- ishga tushirish ----------
+  api('/api/app_info').then(function(info){
+    if(info && info.app_name){
+      document.title = info.app_name;
+      document.getElementById('loginTitle').textContent = '📔 ' + info.app_name;
+      hdrTitle.textContent = info.app_name;
+    }
+  }).catch(function(){});
   api('/api/me').then(function(me){ ME = me; boot(); }).catch(function(){ /* login kerak */ });
 })();
 </script>

@@ -40,6 +40,8 @@ DEFAULT_SUBJECTS = [
     "Tasviriy san'at", "Mehnat ta'limi", "Jismoniy tarbiya", "Musiqa",
 ]
 
+DEFAULT_APP_NAME = "Onlayn kundalik"
+
 SESSION_MAX_AGE = 180 * 86400  # 6 oy
 
 
@@ -108,6 +110,10 @@ def db():
         user_id INTEGER NOT NULL,
         created_at INTEGER NOT NULL
     )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS settings(
+        key TEXT PRIMARY KEY,
+        value TEXT
+    )''')
     c.execute('CREATE INDEX IF NOT EXISTS grades_sd ON grades(student_id, date)')
     c.execute('CREATE INDEX IF NOT EXISTS hw_class_date ON homework(class_id, date)')
     c.execute('CREATE INDEX IF NOT EXISTS ann_class ON announcements(class_id)')
@@ -121,6 +127,16 @@ def db():
 
 def today():
     return datetime.now(TZ).strftime('%Y-%m-%d')
+
+
+def get_setting(c, key, default=None):
+    row = c.execute('SELECT value FROM settings WHERE key=?', (key,)).fetchone()
+    return row['value'] if row else default
+
+
+def set_setting(c, key, value):
+    c.execute('INSERT INTO settings(key, value) VALUES(?,?) '
+              'ON CONFLICT(key) DO UPDATE SET value=excluded.value', (key, value))
 
 
 def hash_pin(pin, salt):
@@ -331,6 +347,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_accounts()
             if u.path == '/api/teachers':
                 return self.api_teachers()
+            if u.path == '/api/app_info':
+                return self.api_app_info()
             if u.path == '/ping':
                 return self.send(200, {'ok': True})
         except Exception as e:
@@ -351,6 +369,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_teacher_add(b)
             if u.path == '/api/teachers/delete':
                 return self.api_teacher_delete(b)
+            if u.path == '/api/teachers/rename':
+                return self.api_teacher_rename(b)
+            if u.path == '/api/classes/rename':
+                return self.api_class_rename(b)
             if u.path == '/api/students/add':
                 return self.api_student_add(b)
             if u.path == '/api/students/delete':
@@ -359,8 +381,14 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_reset_pin(b)
             if u.path == '/api/subjects/add':
                 return self.api_subject_add(b)
+            if u.path == '/api/subjects/rename':
+                return self.api_subject_rename(b)
             if u.path == '/api/subjects/delete':
                 return self.api_subject_delete(b)
+            if u.path == '/api/settings/set':
+                return self.api_settings_set(b)
+            if u.path == '/api/me/change_pin':
+                return self.api_change_pin(b)
             if u.path == '/api/grades/set':
                 return self.api_grade_set(b)
             if u.path == '/api/grades/delete':
@@ -480,6 +508,70 @@ class H(http.server.BaseHTTPRequestHandler):
         c.close()
         return self.send(200, {'ok': True})
 
+    def api_teacher_rename(self, b):
+        me = self.auth()
+        if not me or me['role'] != 'admin':
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        name = str(b.get('full_name', '')).strip()
+        if not name:
+            return self.send(400, {'error': "Ism-familiya kiriting."})
+        c = db()
+        c.execute("UPDATE users SET name=? WHERE id=? AND role='teacher'", (name, b.get('user_id')))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    def api_class_rename(self, b):
+        me = self.auth()
+        if not me or me['role'] != 'admin':
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        name = str(b.get('name', '')).strip()
+        if not name:
+            return self.send(400, {'error': "Sinf nomini kiriting."})
+        c = db()
+        dup = c.execute('SELECT 1 FROM classes WHERE name=? AND id!=?', (name, b.get('class_id'))).fetchone()
+        if dup:
+            c.close()
+            return self.send(400, {'error': "Bu nomdagi sinf allaqachon mavjud."})
+        c.execute('UPDATE classes SET name=? WHERE id=?', (name, b.get('class_id')))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    # ---- umumiy sozlamalar ----
+    def api_app_info(self):
+        c = db()
+        name = get_setting(c, 'app_name', DEFAULT_APP_NAME)
+        c.close()
+        return self.send(200, {'app_name': name})
+
+    def api_settings_set(self, b):
+        me = self.auth()
+        if not me or me['role'] != 'admin':
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        c = db()
+        if 'app_name' in b:
+            name = str(b.get('app_name') or '').strip() or DEFAULT_APP_NAME
+            set_setting(c, 'app_name', name)
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    def api_change_pin(self, b):
+        me = self.auth()
+        if not me or me['role'] not in ('admin', 'teacher'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        new_pin = str(b.get('new_pin', '')).strip()
+        if not new_pin.isdigit() or not (4 <= len(new_pin) <= 8):
+            return self.send(400, {'error': "PIN 4-8 ta raqamdan iborat bo'lishi kerak."})
+        c = db()
+        row = c.execute('SELECT salt FROM users WHERE id=?', (me['id'],)).fetchone()
+        salt = row['salt'] or secrets.token_hex(8)
+        c.execute('UPDATE users SET pin_hash=?, salt=? WHERE id=?', (hash_pin(new_pin, salt), salt, me['id']))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
     # ---- o'quvchilar (teacher o'z sinfida) ----
     def api_students(self):
         me = self.auth()
@@ -581,6 +673,19 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(400, {'error': "Fan nomini kiriting."})
         c = db()
         c.execute('INSERT OR IGNORE INTO subjects(name) VALUES(?)', (name,))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    def api_subject_rename(self, b):
+        me = self.auth()
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        name = str(b.get('name', '')).strip()
+        if not name:
+            return self.send(400, {'error': "Fan nomini kiriting."})
+        c = db()
+        c.execute('UPDATE subjects SET name=? WHERE id=?', (name, b.get('id')))
         c.commit()
         c.close()
         return self.send(200, {'ok': True})
