@@ -1780,6 +1780,9 @@ class H(http.server.BaseHTTPRequestHandler):
             fname = 'maktab_hisoboti.csv'
         c.close()
         data = ('﻿' + buf.getvalue()).encode('utf-8')
+        if q.get('as') == 'json':
+            return self.send(200, {'filename': fname, 'content_base64': base64.b64encode(data).decode('ascii'),
+                                    'mime': 'text/csv'})
         self.send_response(200)
         self.send_header('Content-Type', 'text/csv; charset=utf-8')
         self.send_header('Content-Length', str(len(data)))
@@ -1825,6 +1828,9 @@ class H(http.server.BaseHTTPRequestHandler):
             fname = 'maktab_hisoboti.pdf'
         c.close()
         pdf_bytes = build_simple_pdf(title, headers, rows, col_widths=widths)
+        if q.get('as') == 'json':
+            return self.send(200, {'filename': fname, 'content_base64': base64.b64encode(pdf_bytes).decode('ascii'),
+                                    'mime': 'application/pdf'})
         self.send_response(200)
         self.send_header('Content-Type', 'application/pdf')
         self.send_header('Content-Length', str(len(pdf_bytes)))

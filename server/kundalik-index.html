@@ -900,15 +900,33 @@
 
   // ---------- Hisobot ----------
   function renderReport(){
+    function downloadReport(kind, scopeParams, msgEl){
+      var sep = scopeParams ? '&' : '?';
+      msgEl.innerHTML = '<div class="muted">Tayyorlanmoqda...</div>';
+      api('/api/report/' + kind + scopeParams + sep + 'as=json').then(function(d){
+        var byteChars = atob(d.content_base64);
+        var bytes = new Uint8Array(byteChars.length);
+        for(var i=0; i<byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i);
+        var blob = new Blob([bytes], {type: d.mime || 'application/octet-stream'});
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = d.filename || ('hisobot.' + kind);
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
+        msgEl.innerHTML = '';
+      }).catch(function(e){ msgEl.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+    }
     function buttonsFor(target, scopeParams){
       target.innerHTML = '';
       var row = el('div', 'row'); row.style.gap = '8px';
-      var csvBtn = el('a', 'btn secondary', 'Excel (CSV) yuklab olish');
-      csvBtn.href = '/api/report/csv' + scopeParams; csvBtn.style.textDecoration = 'none'; csvBtn.style.textAlign = 'center';
-      var pdfBtn = el('a', 'btn secondary', 'PDF yuklab olish');
-      pdfBtn.href = '/api/report/pdf' + scopeParams; pdfBtn.style.textDecoration = 'none'; pdfBtn.style.textAlign = 'center';
+      var csvBtn = el('button', 'btn secondary', 'Excel (CSV) yuklab olish');
+      var pdfBtn = el('button', 'btn secondary', 'PDF yuklab olish');
       row.appendChild(csvBtn); row.appendChild(pdfBtn);
       target.appendChild(row);
+      var msg = el('div', ''); msg.style.marginTop = '6px';
+      target.appendChild(msg);
+      csvBtn.addEventListener('click', function(){ downloadReport('csv', scopeParams, msg); });
+      pdfBtn.addEventListener('click', function(){ downloadReport('pdf', scopeParams, msg); });
     }
     mainArea.innerHTML = '';
     if(ME.role === 'teacher'){
