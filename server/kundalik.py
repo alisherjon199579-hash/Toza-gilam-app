@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Onlayn kundalik — boshlang'ich sinf uchun (Baholar, Davomat, Uyga vazifa, E'lonlar).
+"""Onlayn kundalik — bir nechta sinf/o'qituvchi uchun (Baholar, Davomat, Uyga vazifa, E'lonlar).
+
+Rollar:
+  admin   - tizim boshqaruvchisi (bitta), o'qituvchilarni qo'shadi/olib tashlaydi
+  teacher - o'z sinfidagi o'quvchilar, baholar, davomat, vazifa, e'lonlarni boshqaradi
+  student - faqat o'z ma'lumotlarini ko'radi (login+PIN)
+  parent  - faqat farzandi ma'lumotlarini ko'radi (faqat login, PIN YO'Q)
 
 Toza Gilam CRM'ga va boshqa xizmatlarga TEGMAYDI: butunlay alohida xizmat,
 o'z portida, o'z bazasida ishlaydi.
@@ -41,18 +47,24 @@ def db():
     c = sqlite3.connect(DB_PATH, timeout=20)
     c.row_factory = sqlite3.Row
     c.execute('PRAGMA journal_mode=WAL')
+    c.execute('''CREATE TABLE IF NOT EXISTS classes(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT UNIQUE NOT NULL
+    )''')
     c.execute('''CREATE TABLE IF NOT EXISTS users(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         role TEXT NOT NULL,
         login TEXT UNIQUE NOT NULL,
-        pin_hash TEXT NOT NULL,
-        salt TEXT NOT NULL,
+        pin_hash TEXT,
+        salt TEXT,
         name TEXT NOT NULL,
+        class_id INTEGER,
         student_id INTEGER,
         active INTEGER NOT NULL DEFAULT 1
     )''')
     c.execute('''CREATE TABLE IF NOT EXISTS students(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        class_id INTEGER NOT NULL,
         full_name TEXT NOT NULL,
         active INTEGER NOT NULL DEFAULT 1,
         created_at INTEGER
@@ -78,6 +90,7 @@ def db():
     )''')
     c.execute('''CREATE TABLE IF NOT EXISTS homework(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        class_id INTEGER NOT NULL,
         date TEXT NOT NULL,
         subject_id INTEGER,
         text TEXT NOT NULL,
@@ -85,6 +98,7 @@ def db():
     )''')
     c.execute('''CREATE TABLE IF NOT EXISTS announcements(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        class_id INTEGER NOT NULL,
         date TEXT NOT NULL,
         text TEXT NOT NULL,
         created_at INTEGER
@@ -95,7 +109,9 @@ def db():
         created_at INTEGER NOT NULL
     )''')
     c.execute('CREATE INDEX IF NOT EXISTS grades_sd ON grades(student_id, date)')
-    c.execute('CREATE INDEX IF NOT EXISTS hw_date ON homework(date)')
+    c.execute('CREATE INDEX IF NOT EXISTS hw_class_date ON homework(class_id, date)')
+    c.execute('CREATE INDEX IF NOT EXISTS ann_class ON announcements(class_id)')
+    c.execute('CREATE INDEX IF NOT EXISTS students_class ON students(class_id)')
     if not c.execute('SELECT 1 FROM subjects LIMIT 1').fetchone():
         for s in DEFAULT_SUBJECTS:
             c.execute('INSERT OR IGNORE INTO subjects(name) VALUES(?)', (s,))
@@ -111,55 +127,92 @@ def hash_pin(pin, salt):
     return hashlib.sha256((salt + ':' + pin).encode('utf-8')).hexdigest()
 
 
-def gen_pin():
-    return '%04d' % secrets.randbelow(10000)
+def gen_pin(n=4):
+    return str(secrets.randbelow(10 ** n)).zfill(n)
 
 
 def slugify(name):
     t = name.strip().split()
-    base = t[0] if t else 'oquvchi'
+    base = t[0] if t else 'user'
     repl = {"'": '', "`": '', "o'": 'o', "g'": 'g', "O'": 'O', "G'": 'G'}
     for a, b in repl.items():
         base = base.replace(a, b)
     base = re.sub(r'[^a-zA-Z0-9]', '', base).lower()
-    return (base or 'oquvchi')[:7]
+    return (base or 'user')[:7]
 
 
-def create_teacher_if_missing():
+def unique_login(c, base):
+    login = base
+    n = 2
+    while c.execute('SELECT 1 FROM users WHERE login=?', (login,)).fetchone():
+        login = base + str(n)
+        n += 1
+    return login
+
+
+def create_admin_if_missing():
     c = db()
-    row = c.execute("SELECT id FROM users WHERE role='teacher' LIMIT 1").fetchone()
+    row = c.execute("SELECT id FROM users WHERE role='admin' LIMIT 1").fetchone()
     if row:
         c.close()
         return None
     salt = secrets.token_hex(8)
-    pin = os.environ.get('KUNDALIK_TEACHER_PIN') or gen_pin() + gen_pin()  # 8 xonali
-    c.execute('INSERT INTO users(role, login, pin_hash, salt, name, student_id, active) VALUES(?,?,?,?,?,?,1)',
-              ('teacher', 'ustoz', hash_pin(pin, salt), salt, "O'qituvchi", None))
+    pin = os.environ.get('KUNDALIK_ADMIN_PIN') or (gen_pin() + gen_pin())  # 8 xonali
+    c.execute('INSERT INTO users(role, login, pin_hash, salt, name, class_id, student_id, active) '
+              'VALUES(?,?,?,?,?,?,?,1)',
+              ('admin', 'admin', hash_pin(pin, salt), salt, 'Boshqaruvchi', None, None))
     c.commit()
     c.close()
     return pin
 
 
-def add_student(full_name):
+def add_teacher(full_name, class_name):
     c = db()
     try:
         c.execute('BEGIN')
-        cur = c.execute('INSERT INTO students(full_name, active, created_at) VALUES(?,1,?)',
-                         (full_name, int(time.time())))
+        cls = c.execute('SELECT id FROM classes WHERE name=?', (class_name,)).fetchone()
+        if cls:
+            raise ValueError("Bu nomdagi sinf allaqachon mavjud.")
+        cur = c.execute('INSERT INTO classes(name) VALUES(?)', (class_name,))
+        class_id = cur.lastrowid
+        login = unique_login(c, slugify(full_name))
+        salt = secrets.token_hex(8)
+        pin = gen_pin()
+        c.execute('INSERT INTO users(role, login, pin_hash, salt, name, class_id, student_id, active) '
+                  'VALUES(?,?,?,?,?,?,?,1)',
+                  ('teacher', login, hash_pin(pin, salt), salt, full_name, class_id, None))
+        c.commit()
+        return {'login': login, 'pin': pin, 'class_id': class_id, 'class_name': class_name, 'full_name': full_name}
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
+
+
+def add_student(class_id, full_name):
+    c = db()
+    try:
+        c.execute('BEGIN')
+        cur = c.execute('INSERT INTO students(class_id, full_name, active, created_at) VALUES(?,?,1,?)',
+                         (class_id, full_name, int(time.time())))
         sid = cur.lastrowid
         base = slugify(full_name)
-        s_login = base + str(sid)
-        p_login = base + 'ota' + str(sid)
-        s_salt, p_salt = secrets.token_hex(8), secrets.token_hex(8)
-        s_pin, p_pin = gen_pin(), gen_pin()
-        c.execute('INSERT INTO users(role, login, pin_hash, salt, name, student_id, active) VALUES(?,?,?,?,?,?,1)',
-                  ('student', s_login, hash_pin(s_pin, s_salt), s_salt, full_name, sid))
-        c.execute('INSERT INTO users(role, login, pin_hash, salt, name, student_id, active) VALUES(?,?,?,?,?,?,1)',
-                  ('parent', p_login, hash_pin(p_pin, p_salt), p_salt, full_name + ' (ota-ona)', sid))
+        s_login = unique_login(c, base)
+        p_login = unique_login(c, base + 'ota')
+        s_salt = secrets.token_hex(8)
+        s_pin = gen_pin()
+        c.execute('INSERT INTO users(role, login, pin_hash, salt, name, class_id, student_id, active) '
+                  'VALUES(?,?,?,?,?,?,?,1)',
+                  ('student', s_login, hash_pin(s_pin, s_salt), s_salt, full_name, None, sid))
+        # ota-ona: PIN YO'Q (pin_hash/salt = NULL) - faqat login bilan kiradi
+        c.execute('INSERT INTO users(role, login, pin_hash, salt, name, class_id, student_id, active) '
+                  'VALUES(?,?,?,?,?,?,?,1)',
+                  ('parent', p_login, None, None, full_name + ' (ota-ona)', None, sid))
         c.commit()
         return {'student_id': sid, 'full_name': full_name,
                 'student_login': s_login, 'student_pin': s_pin,
-                'parent_login': p_login, 'parent_pin': p_pin}
+                'parent_login': p_login}
     except Exception:
         c.rollback()
         raise
@@ -169,12 +222,16 @@ def add_student(full_name):
 
 def reset_pin(login):
     c = db()
-    row = c.execute('SELECT id, salt FROM users WHERE login=?', (login,)).fetchone()
+    row = c.execute('SELECT id, role, salt FROM users WHERE login=?', (login,)).fetchone()
     if not row:
         c.close()
         return None
-    pin = gen_pin()
-    c.execute('UPDATE users SET pin_hash=? WHERE id=?', (hash_pin(pin, row['salt']), row['id']))
+    if row['role'] == 'parent':
+        c.close()
+        raise ValueError("Ota-onada PIN yo'q.")
+    salt = row['salt'] or secrets.token_hex(8)
+    pin = gen_pin(8 if row['role'] == 'admin' else 4)
+    c.execute('UPDATE users SET pin_hash=?, salt=? WHERE id=?', (hash_pin(pin, salt), salt, row['id']))
     c.commit()
     c.close()
     return pin
@@ -184,8 +241,13 @@ def cleanup_sessions(c):
     c.execute('DELETE FROM sessions WHERE created_at<?', (int(time.time()) - SESSION_MAX_AGE,))
 
 
+def student_class_id(c, student_id):
+    row = c.execute('SELECT class_id FROM students WHERE id=?', (student_id,)).fetchone()
+    return row['class_id'] if row else None
+
+
 class H(http.server.BaseHTTPRequestHandler):
-    server_version = 'Kundalik/1.0'
+    server_version = 'Kundalik/2.0'
 
     def log_message(self, *a):
         pass
@@ -237,6 +299,13 @@ class H(http.server.BaseHTTPRequestHandler):
             return None
         return dict(row)
 
+    def my_class_id(self, me, c):
+        if me['role'] == 'teacher':
+            return me['class_id']
+        if me['role'] in ('student', 'parent'):
+            return student_class_id(c, me['student_id'])
+        return None
+
     # ---- marshrutlar ----
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
@@ -260,6 +329,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_announcements_get(q)
             if u.path == '/api/accounts':
                 return self.api_accounts()
+            if u.path == '/api/teachers':
+                return self.api_teachers()
             if u.path == '/ping':
                 return self.send(200, {'ok': True})
         except Exception as e:
@@ -270,10 +341,16 @@ class H(http.server.BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         b = self.body_json()
         try:
+            if u.path == '/api/login_lookup':
+                return self.api_login_lookup(b)
             if u.path == '/api/login':
                 return self.api_login(b)
             if u.path == '/api/logout':
                 return self.api_logout()
+            if u.path == '/api/teachers/add':
+                return self.api_teacher_add(b)
+            if u.path == '/api/teachers/delete':
+                return self.api_teacher_delete(b)
             if u.path == '/api/students/add':
                 return self.api_student_add(b)
             if u.path == '/api/students/delete':
@@ -298,6 +375,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_announcement_add(b)
             if u.path == '/api/announcements/delete':
                 return self.api_announcement_delete(b)
+        except ValueError as e:
+            return self.send(400, {'error': str(e)})
         except Exception as e:
             return self.send(500, {'error': str(e)})
         self.send(404, {'error': 'topilmadi'})
@@ -312,17 +391,33 @@ class H(http.server.BaseHTTPRequestHandler):
         return self.send(200, raw=data, ctype='text/html; charset=utf-8')
 
     # ---- auth ----
+    def api_login_lookup(self, b):
+        login = str(b.get('login', '')).strip()
+        if not login:
+            return self.send(400, {'error': "Login kiriting."})
+        c = db()
+        row = c.execute('SELECT role, pin_hash FROM users WHERE login=? AND active=1', (login,)).fetchone()
+        c.close()
+        if not row:
+            return self.send(404, {'error': "Bunday login topilmadi."})
+        return self.send(200, {'needs_pin': row['pin_hash'] is not None})
+
     def api_login(self, b):
         login = str(b.get('login', '')).strip()
         pin = str(b.get('pin', '')).strip()
-        if not login or not pin:
-            return self.send(400, {'error': "Login va PIN kiriting."})
+        if not login:
+            return self.send(400, {'error': "Login kiriting."})
         c = db()
         row = c.execute('SELECT * FROM users WHERE login=? AND active=1', (login,)).fetchone()
-        if not row or not hmac.compare_digest(hash_pin(pin, row['salt']), row['pin_hash']):
+        if not row:
             c.close()
-            time.sleep(0.4)
-            return self.send(401, {'error': "Login yoki PIN noto'g'ri."})
+            time.sleep(0.3)
+            return self.send(401, {'error': "Login topilmadi."})
+        if row['pin_hash'] is not None:
+            if not pin or not hmac.compare_digest(hash_pin(pin, row['salt']), row['pin_hash']):
+                c.close()
+                time.sleep(0.3)
+                return self.send(401, {'error': "PIN noto'g'ri."})
         tok = secrets.token_hex(24)
         cleanup_sessions(c)
         c.execute('INSERT INTO sessions(token, user_id, created_at) VALUES(?,?,?)',
@@ -350,13 +445,53 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(401, {'error': "Tizimga kiring."})
         return self.send(200, self._me_payload(me))
 
-    # ---- o'quvchilar ----
+    # ---- o'qituvchilar (admin) ----
+    def api_teachers(self):
+        me = self.auth()
+        if not me or me['role'] != 'admin':
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        c = db()
+        rows = c.execute('''SELECT u.id, u.name, u.login, u.class_id, cl.name as class_name
+                             FROM users u JOIN classes cl ON cl.id=u.class_id
+                             WHERE u.role='teacher' AND u.active=1 ORDER BY u.name''').fetchall()
+        c.close()
+        return self.send(200, {'list': [dict(r) for r in rows]})
+
+    def api_teacher_add(self, b):
+        me = self.auth()
+        if not me or me['role'] != 'admin':
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        name = str(b.get('full_name', '')).strip()
+        class_name = str(b.get('class_name', '')).strip()
+        if not name or not class_name:
+            return self.send(400, {'error': "Ism-familiya va sinf nomini kiriting."})
+        with LOCK:
+            info = add_teacher(name, class_name)
+        return self.send(200, info)
+
+    def api_teacher_delete(self, b):
+        me = self.auth()
+        if not me or me['role'] != 'admin':
+            return self.send(403, {'error': "Faqat boshqaruvchi uchun."})
+        uid = b.get('user_id')
+        c = db()
+        c.execute("UPDATE users SET active=0 WHERE id=? AND role='teacher'", (uid,))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    # ---- o'quvchilar (teacher o'z sinfida) ----
     def api_students(self):
         me = self.auth()
         if not me:
             return self.send(401, {'error': "Tizimga kiring."})
         c = db()
-        rows = c.execute('SELECT id, full_name FROM students WHERE active=1 ORDER BY full_name').fetchall()
+        class_id = self.my_class_id(me, c)
+        if not class_id:
+            c.close()
+            return self.send(200, {'list': []})
+        rows = c.execute('SELECT id, full_name FROM students WHERE active=1 AND class_id=? ORDER BY full_name',
+                          (class_id,)).fetchall()
         c.close()
         return self.send(200, {'list': [dict(r) for r in rows]})
 
@@ -370,7 +505,7 @@ class H(http.server.BaseHTTPRequestHandler):
                              FROM students s
                              LEFT JOIN users us ON us.student_id=s.id AND us.role='student'
                              LEFT JOIN users up ON up.student_id=s.id AND up.role='parent'
-                             WHERE s.active=1 ORDER BY s.full_name''').fetchall()
+                             WHERE s.active=1 AND s.class_id=? ORDER BY s.full_name''', (me['class_id'],)).fetchall()
         c.close()
         return self.send(200, {'list': [dict(r) for r in rows]})
 
@@ -382,7 +517,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not name:
             return self.send(400, {'error': "Ism-familiya kiriting."})
         with LOCK:
-            info = add_student(name)
+            info = add_student(me['class_id'], name)
         return self.send(200, info)
 
     def api_student_delete(self, b):
@@ -393,6 +528,10 @@ class H(http.server.BaseHTTPRequestHandler):
         if not sid:
             return self.send(400, {'error': "ID yo'q."})
         c = db()
+        row = c.execute('SELECT class_id FROM students WHERE id=?', (sid,)).fetchone()
+        if not row or row['class_id'] != me['class_id']:
+            c.close()
+            return self.send(403, {'error': "Bu o'quvchi sizning sinfingizda emas."})
         c.execute('UPDATE students SET active=0 WHERE id=?', (sid,))
         c.execute("UPDATE users SET active=0 WHERE student_id=?", (sid,))
         c.commit()
@@ -401,15 +540,29 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def api_reset_pin(self, b):
         me = self.auth()
-        if not me or me['role'] != 'teacher':
-            return self.send(403, {'error': "Faqat o'qituvchi uchun."})
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
         login = str(b.get('login', '')).strip()
-        pin = reset_pin(login)
+        c = db()
+        row = c.execute('SELECT role, class_id, student_id FROM users WHERE login=?', (login,)).fetchone()
+        if not row:
+            c.close()
+            return self.send(404, {'error': "Topilmadi."})
+        if me['role'] == 'teacher':
+            ok = (row['role'] == 'student' and student_class_id(c, row['student_id']) == me['class_id'])
+            if not ok:
+                c.close()
+                return self.send(403, {'error': "Bu hisob sizning sinfingizda emas."})
+        c.close()
+        try:
+            pin = reset_pin(login)
+        except ValueError as e:
+            return self.send(400, {'error': str(e)})
         if pin is None:
             return self.send(404, {'error': "Topilmadi."})
         return self.send(200, {'login': login, 'pin': pin})
 
-    # ---- fanlar ----
+    # ---- fanlar (umumiy) ----
     def api_subjects(self):
         me = self.auth()
         if not me:
@@ -421,8 +574,8 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def api_subject_add(self, b):
         me = self.auth()
-        if not me or me['role'] != 'teacher':
-            return self.send(403, {'error': "Faqat o'qituvchi uchun."})
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
         name = str(b.get('name', '')).strip()
         if not name:
             return self.send(400, {'error': "Fan nomini kiriting."})
@@ -434,11 +587,10 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def api_subject_delete(self, b):
         me = self.auth()
-        if not me or me['role'] != 'teacher':
-            return self.send(403, {'error': "Faqat o'qituvchi uchun."})
-        sid = b.get('id')
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
         c = db()
-        c.execute('DELETE FROM subjects WHERE id=?', (sid,))
+        c.execute('DELETE FROM subjects WHERE id=?', (b.get('id'),))
         c.commit()
         c.close()
         return self.send(200, {'ok': True})
@@ -455,12 +607,17 @@ class H(http.server.BaseHTTPRequestHandler):
                 rows = c.execute('''SELECT g.*, s.full_name, sub.name as subject_name FROM grades g
                                      JOIN students s ON s.id=g.student_id
                                      JOIN subjects sub ON sub.id=g.subject_id
-                                     WHERE g.date=? ORDER BY s.full_name''', (date,)).fetchall()
+                                     WHERE g.date=? AND s.class_id=? ORDER BY s.full_name''',
+                                  (date, me['class_id'])).fetchall()
             else:
                 sid = q.get('student_id')
                 if not sid:
                     c.close()
                     return self.send(400, {'error': "sana yoki student_id kerak"})
+                row = c.execute('SELECT class_id FROM students WHERE id=?', (sid,)).fetchone()
+                if not row or row['class_id'] != me['class_id']:
+                    c.close()
+                    return self.send(403, {'error': "Bu o'quvchi sizning sinfingizda emas."})
                 rows = c.execute('''SELECT g.*, sub.name as subject_name FROM grades g
                                      JOIN subjects sub ON sub.id=g.subject_id
                                      WHERE g.student_id=? ORDER BY g.date DESC LIMIT 200''', (sid,)).fetchall()
@@ -482,8 +639,12 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(400, {'error': "Ma'lumot to'liq emas."})
         if val not in (2, 3, 4, 5):
             return self.send(400, {'error': "Baho 2-5 oralig'ida bo'lishi kerak."})
-        note = str(b.get('note') or '')
         c = db()
+        row = c.execute('SELECT class_id FROM students WHERE id=?', (sid,)).fetchone()
+        if not row or row['class_id'] != me['class_id']:
+            c.close()
+            return self.send(403, {'error': "Bu o'quvchi sizning sinfingizda emas."})
+        note = str(b.get('note') or '')
         c.execute('INSERT INTO grades(student_id, subject_id, date, value, note, created_at) VALUES(?,?,?,?,?,?)',
                    (sid, subid, date, val, note, int(time.time())))
         c.commit()
@@ -495,6 +656,11 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me or me['role'] != 'teacher':
             return self.send(403, {'error': "Faqat o'qituvchi uchun."})
         c = db()
+        row = c.execute('''SELECT s.class_id FROM grades g JOIN students s ON s.id=g.student_id
+                            WHERE g.id=?''', (b.get('id'),)).fetchone()
+        if row and row['class_id'] != me['class_id']:
+            c.close()
+            return self.send(403, {'error': "Ruxsat yo'q."})
         c.execute('DELETE FROM grades WHERE id=?', (b.get('id'),))
         c.commit()
         c.close()
@@ -510,7 +676,8 @@ class H(http.server.BaseHTTPRequestHandler):
             date = q.get('date') or today()
             rows = c.execute('''SELECT s.id as student_id, s.full_name, a.status FROM students s
                                  LEFT JOIN attendance a ON a.student_id=s.id AND a.date=?
-                                 WHERE s.active=1 ORDER BY s.full_name''', (date,)).fetchall()
+                                 WHERE s.active=1 AND s.class_id=? ORDER BY s.full_name''',
+                              (date, me['class_id'])).fetchall()
             c.close()
             return self.send(200, {'date': date, 'list': [dict(r) for r in rows]})
         else:
@@ -527,12 +694,14 @@ class H(http.server.BaseHTTPRequestHandler):
         date = str(b.get('date') or today())
         entries = b.get('entries') or []
         c = db()
+        class_students = set(r['id'] for r in c.execute(
+            'SELECT id FROM students WHERE class_id=?', (me['class_id'],)).fetchall())
         for e in entries:
             try:
                 sid, status = int(e['student_id']), str(e['status'])
             except Exception:
                 continue
-            if status not in ('keldi', 'kelmadi', 'kech'):
+            if status not in ('keldi', 'kelmadi', 'kech') or sid not in class_students:
                 continue
             c.execute('INSERT INTO attendance(student_id, date, status) VALUES(?,?,?) '
                       'ON CONFLICT(student_id, date) DO UPDATE SET status=excluded.status', (sid, date, status))
@@ -546,15 +715,19 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me:
             return self.send(401, {'error': "Tizimga kiring."})
         c = db()
+        class_id = self.my_class_id(me, c)
+        if not class_id:
+            c.close()
+            return self.send(200, {'list': []})
         date = q.get('date')
         if date:
             rows = c.execute('''SELECT h.*, sub.name as subject_name FROM homework h
                                  LEFT JOIN subjects sub ON sub.id=h.subject_id
-                                 WHERE h.date=? ORDER BY h.id''', (date,)).fetchall()
+                                 WHERE h.date=? AND h.class_id=? ORDER BY h.id''', (date, class_id)).fetchall()
         else:
             rows = c.execute('''SELECT h.*, sub.name as subject_name FROM homework h
                                  LEFT JOIN subjects sub ON sub.id=h.subject_id
-                                 ORDER BY h.date DESC, h.id DESC LIMIT 60''').fetchall()
+                                 WHERE h.class_id=? ORDER BY h.date DESC, h.id DESC LIMIT 60''', (class_id,)).fetchall()
         c.close()
         return self.send(200, {'list': [dict(r) for r in rows]})
 
@@ -568,8 +741,8 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(400, {'error': "Matn kiriting."})
         subid = b.get('subject_id') or None
         c = db()
-        c.execute('INSERT INTO homework(date, subject_id, text, created_at) VALUES(?,?,?,?)',
-                  (date, subid, text, int(time.time())))
+        c.execute('INSERT INTO homework(class_id, date, subject_id, text, created_at) VALUES(?,?,?,?,?)',
+                  (me['class_id'], date, subid, text, int(time.time())))
         c.commit()
         c.close()
         return self.send(200, {'ok': True})
@@ -579,7 +752,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me or me['role'] != 'teacher':
             return self.send(403, {'error': "Faqat o'qituvchi uchun."})
         c = db()
-        c.execute('DELETE FROM homework WHERE id=?', (b.get('id'),))
+        c.execute('DELETE FROM homework WHERE id=? AND class_id=?', (b.get('id'), me['class_id']))
         c.commit()
         c.close()
         return self.send(200, {'ok': True})
@@ -590,7 +763,12 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me:
             return self.send(401, {'error': "Tizimga kiring."})
         c = db()
-        rows = c.execute('SELECT * FROM announcements ORDER BY id DESC LIMIT 50').fetchall()
+        class_id = self.my_class_id(me, c)
+        if not class_id:
+            c.close()
+            return self.send(200, {'list': []})
+        rows = c.execute('SELECT * FROM announcements WHERE class_id=? ORDER BY id DESC LIMIT 50',
+                          (class_id,)).fetchall()
         c.close()
         return self.send(200, {'list': [dict(r) for r in rows]})
 
@@ -602,8 +780,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if not text:
             return self.send(400, {'error': "Matn kiriting."})
         c = db()
-        c.execute('INSERT INTO announcements(date, text, created_at) VALUES(?,?,?)',
-                  (today(), text, int(time.time())))
+        c.execute('INSERT INTO announcements(class_id, date, text, created_at) VALUES(?,?,?,?)',
+                  (me['class_id'], today(), text, int(time.time())))
         c.commit()
         c.close()
         return self.send(200, {'ok': True})
@@ -613,7 +791,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not me or me['role'] != 'teacher':
             return self.send(403, {'error': "Faqat o'qituvchi uchun."})
         c = db()
-        c.execute('DELETE FROM announcements WHERE id=?', (b.get('id'),))
+        c.execute('DELETE FROM announcements WHERE id=? AND class_id=?', (b.get('id'), me['class_id']))
         c.commit()
         c.close()
         return self.send(200, {'ok': True})
@@ -626,10 +804,10 @@ class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 if __name__ == '__main__':
     db().close()
-    new_pin = create_teacher_if_missing()
+    new_pin = create_admin_if_missing()
     if new_pin:
-        print("Birinchi marta ishga tushdi. O'qituvchi hisobi yaratildi:")
-        print("  Login: ustoz")
+        print("Birinchi marta ishga tushdi. Boshqaruvchi hisobi yaratildi:")
+        print("  Login: admin")
         print("  PIN:   %s" % new_pin)
         print("Bu ma'lumotni saqlab qo'ying - qayta ko'rsatilmaydi (keyin tiklash mumkin).")
     print('kundalik ishga tushdi, port %d' % PORT, flush=True)
