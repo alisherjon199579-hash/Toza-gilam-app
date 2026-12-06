@@ -590,6 +590,36 @@ def payment_status_for(c, student_id, class_id):
     return {'due_date': due, 'blocked': blocked, 'status': status}
 
 
+def due_date_scheduler():
+    """Har oyning 1-sanasida har bir sinf uchun to'lov sanasini avtomatik
+    shu kunga qo'yadi va ota-onalarga bildirishnoma yuboradi. Agar to'lov
+    sanasidan keyin bir kun o'tsa (ya'ni 2-sanaga o'tilsa) va to'lov
+    tasdiqlanmagan bo'lsa, kundalik payment_status_for orqali avtomatik
+    yopiladi (blocked=True) — bu allaqachon ishlab turibdi.
+    """
+    while True:
+        try:
+            c = db()
+            try:
+                first_of_month = today()[:8] + '01'
+                rows = c.execute('SELECT id FROM classes').fetchall()
+                for r in rows:
+                    cid = r['id']
+                    cur_due = get_due_date(c, cid)
+                    if cur_due != first_of_month:
+                        set_due_date(c, cid, first_of_month)
+                        c.commit()
+                        notify_parent_users(
+                            c, cid, "To'lov vaqti keldi",
+                            "Bu oy uchun oylik to'lovni amalga oshiring. Ertaga (2-sanagacha) "
+                            "to'lanmasa, kundalik vaqtincha yopiladi.", '/')
+            finally:
+                c.close()
+        except Exception:
+            pass
+        time.sleep(3600)
+
+
 def touch_login(c, user_id):
     c.execute('INSERT INTO logins(user_id, last_login_at) VALUES(?,?) '
               'ON CONFLICT(user_id) DO UPDATE SET last_login_at=excluded.last_login_at',
@@ -657,6 +687,13 @@ def notify_student_users(c, student_id, title, body, url='/', exclude_user_id=No
     rows = c.execute("SELECT id FROM users WHERE active=1 AND student_id=?", (student_id,)).fetchall()
     ids = [r['id'] for r in rows if r['id'] != exclude_user_id]
     notify_user_ids(c, ids, title, body, url)
+
+
+def notify_parent_users(c, class_id, title, body, url='/'):
+    rows = c.execute('''SELECT id FROM users WHERE active=1 AND role='parent' AND
+                        student_id IN (SELECT id FROM students WHERE class_id=? AND active=1)''',
+                      (class_id,)).fetchall()
+    notify_user_ids(c, [r['id'] for r in rows], title, body, url)
 
 
 def hash_pin(pin, salt):
@@ -2701,5 +2738,6 @@ if __name__ == '__main__':
         print("  Login: admin")
         print("  PIN:   %s" % new_pin)
         print("Bu ma'lumotni saqlab qo'ying - qayta ko'rsatilmaydi (keyin tiklash mumkin).")
+    threading.Thread(target=due_date_scheduler, daemon=True).start()
     print('kundalik ishga tushdi, port %d' % PORT, flush=True)
     S(('0.0.0.0', PORT), H).serve_forever()
