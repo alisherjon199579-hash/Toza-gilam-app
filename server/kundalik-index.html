@@ -93,17 +93,12 @@
 
 <div id="loginScreen" class="login-wrap">
   <h1 id="loginTitle">📔 Onlayn kundalik</h1>
-  <div class="card">
-    <div class="row" style="gap:6px;">
-      <button class="btn secondary" id="modeNameBtn" style="flex:1;">O'quvchi / Ota-ona</button>
-      <button class="btn secondary" id="modeStaffBtn" style="flex:1;">Xodim</button>
-    </div>
-  </div>
 
   <div class="card" id="nameLoginCard">
     <div class="row" style="gap:6px;">
       <button class="btn" id="roleStudentBtn" style="flex:1;">O'quvchiman</button>
       <button class="btn secondary" id="roleParentBtn" style="flex:1;">Ota-onaman</button>
+      <button class="btn secondary" id="roleStaffBtn" style="flex:1;">Xodimman</button>
     </div>
     <label style="margin-top:10px;">Ism Familiya</label>
     <input type="text" id="nl_name" placeholder="masalan: Aliyev Sardor">
@@ -115,19 +110,6 @@
       <button class="btn" id="nl_btn" style="width:100%">Kirish</button>
     </div>
     <div id="nl_err"></div>
-  </div>
-
-  <div class="card hidden" id="staffLoginCard">
-    <label>Login</label>
-    <input type="text" id="li_login" autocomplete="username">
-    <div id="li_pin_wrap" class="hidden">
-      <label>PIN</label>
-      <input type="password" inputmode="numeric" id="li_pin" autocomplete="current-password">
-    </div>
-    <div class="row" style="margin-top:16px;">
-      <button class="btn" id="li_btn" style="width:100%">Davom etish</button>
-    </div>
-    <div id="li_err"></div>
   </div>
 </div>
 
@@ -208,46 +190,27 @@
   var mainArea = document.getElementById('mainArea');
   var tabBar = document.getElementById('tabBar');
 
-  var pinNeeded = false;
-  var li_login = document.getElementById('li_login');
-  var li_pinWrap = document.getElementById('li_pin_wrap');
-  var li_pin = document.getElementById('li_pin');
-  var li_btn = document.getElementById('li_btn');
-
-  li_btn.addEventListener('click', doLoginStep);
-  li_login.addEventListener('keydown', function(e){ if(e.key === 'Enter') doLoginStep(); });
-  li_pin.addEventListener('keydown', function(e){ if(e.key === 'Enter') doLoginStep(); });
   document.getElementById('logoutBtn').addEventListener('click', function(){
     api('/api/logout', {method:'POST'}).then(function(){ location.reload(); });
   });
 
-  // ---- kirish rejimi: Xodim (login+PIN) yoki O'quvchi/Ota-ona (ism-familiya) ----
-  var modeNameBtn = document.getElementById('modeNameBtn');
-  var modeStaffBtn = document.getElementById('modeStaffBtn');
-  var nameLoginCard = document.getElementById('nameLoginCard');
-  var staffLoginCard = document.getElementById('staffLoginCard');
+  // ---- kirish: hamma (o'quvchi, ota-ona, xodim) ism-familiyasini yozib kiradi, parol yo'q ----
   var roleStudentBtn = document.getElementById('roleStudentBtn');
   var roleParentBtn = document.getElementById('roleParentBtn');
+  var roleStaffBtn = document.getElementById('roleStaffBtn');
   var nl_name = document.getElementById('nl_name');
   var nl_classWrap = document.getElementById('nl_classWrap');
   var nl_classSel = document.getElementById('nl_classSel');
   var nl_btn = document.getElementById('nl_btn');
   var nameLoginRole = 'student';
+  var roleBtns = [roleStudentBtn, roleParentBtn, roleStaffBtn];
 
-  function setActive(btn, other){
-    btn.className = 'btn'; other.className = 'btn secondary';
+  function setActive(btn){
+    roleBtns.forEach(function(b){ b.className = (b === btn) ? 'btn' : 'btn secondary'; });
   }
-  modeNameBtn.addEventListener('click', function(){
-    setActive(modeNameBtn, modeStaffBtn);
-    nameLoginCard.classList.remove('hidden'); staffLoginCard.classList.add('hidden');
-  });
-  modeStaffBtn.addEventListener('click', function(){
-    setActive(modeStaffBtn, modeNameBtn);
-    staffLoginCard.classList.remove('hidden'); nameLoginCard.classList.add('hidden');
-  });
-  roleStudentBtn.addEventListener('click', function(){ nameLoginRole = 'student'; setActive(roleStudentBtn, roleParentBtn); });
-  roleParentBtn.addEventListener('click', function(){ nameLoginRole = 'parent'; setActive(roleParentBtn, roleStudentBtn); });
-  modeNameBtn.click();
+  roleStudentBtn.addEventListener('click', function(){ nameLoginRole = 'student'; setActive(roleStudentBtn); });
+  roleParentBtn.addEventListener('click', function(){ nameLoginRole = 'parent'; setActive(roleParentBtn); });
+  roleStaffBtn.addEventListener('click', function(){ nameLoginRole = 'staff'; setActive(roleStaffBtn); });
 
   function doNameLogin(){
     var errEl = document.getElementById('nl_err');
@@ -266,7 +229,7 @@
           var o = document.createElement('option'); o.value = cl.class_id; o.textContent = cl.class_name;
           nl_classSel.appendChild(o);
         });
-        errEl.innerHTML = '<div class="muted">Bir xil ismli o\'quvchilar bor — sinfni tanlab, yana bosing.</div>';
+        errEl.innerHTML = '<div class="muted">Bir xil ismli odamlar bor — sinfni tanlab, yana bosing.</div>';
         return;
       }
       ME = r; boot();
@@ -274,36 +237,6 @@
   }
   nl_btn.addEventListener('click', doNameLogin);
   nl_name.addEventListener('keydown', function(e){ if(e.key === 'Enter') doNameLogin(); });
-
-  function doLoginStep(){
-    var errEl = document.getElementById('li_err');
-    errEl.innerHTML = '';
-    var login = li_login.value.trim();
-    if(!login){ errEl.innerHTML = '<div class="err">Login kiriting.</div>'; return; }
-    if(!pinNeeded){
-      api('/api/login_lookup', {method:'POST', body:{login:login}}).then(function(r){
-        if(r.needs_pin){
-          pinNeeded = true;
-          li_login.disabled = true;
-          li_pinWrap.classList.remove('hidden');
-          li_btn.textContent = 'Kirish';
-          li_pin.focus();
-        } else {
-          finishLogin(login, '');
-        }
-      }).catch(function(e){ errEl.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
-      return;
-    }
-    finishLogin(login, li_pin.value.trim());
-  }
-
-  function finishLogin(login, pin){
-    var errEl = document.getElementById('li_err');
-    api('/api/login', {method:'POST', body:{login:login, pin:pin}}).then(function(me){
-      ME = me;
-      boot();
-    }).catch(function(e){ errEl.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
-  }
 
   function roleLabel(r){
     if(r === 'admin') return 'Boshqaruvchi';
@@ -1550,7 +1483,8 @@
         api('/api/teachers/add', {method:'POST', body:{full_name: nm, class_name: cls}}).then(function(info){
           resultBox.innerHTML = '<div class="credbox">' +
             '<b>' + esc(info.full_name) + '</b> (' + esc(info.class_name) + ' sinfi) qo\'shildi.<br>' +
-            'Login: <b>' + esc(info.login) + '</b> · PIN: <b>' + esc(info.pin) + '</b>' +
+            "Kirish ekranida \"Xodimman\" tugmasini bosib, shu ism-familiyani (" + esc(info.full_name) +
+            ') yozib kirishi mumkin.' +
             '</div>';
           nameInp.value = ''; classInp.value = '';
           setTimeout(load, 6000);
@@ -1569,13 +1503,12 @@
         var wrap = el('div', '');
         wrap.style.borderTop = '1px solid var(--border)';
         wrap.style.padding = '10px 0';
-        wrap.appendChild(el('div', '', '<b>' + esc(t.name) + '</b><br><span class="muted">' + esc(t.class_name) + ' sinfi · login: ' + esc(t.login) + '</span>'));
+        wrap.appendChild(el('div', '', '<b>' + esc(t.name) + '</b><br><span class="muted">' + esc(t.class_name) + ' sinfi</span>'));
         var btns = el('div', 'row'); btns.style.marginTop = '8px'; btns.style.gap = '6px'; btns.style.flexWrap = 'wrap';
         var editBtn = el('button', 'btn secondary', "O'zgartirish");
-        var rpBtn = el('button', 'btn secondary', 'PIN tiklash');
         var delBtn = el('button', 'btn danger', "O'chirish");
-        editBtn.style.flex = '1 1 auto'; rpBtn.style.flex = '1 1 auto'; delBtn.style.flex = '1 1 auto';
-        btns.appendChild(editBtn); btns.appendChild(rpBtn); btns.appendChild(delBtn);
+        editBtn.style.flex = '1 1 auto'; delBtn.style.flex = '1 1 auto';
+        btns.appendChild(editBtn); btns.appendChild(delBtn);
         wrap.appendChild(btns);
         var editBox = el('div', 'hidden');
         editBox.innerHTML = '<label>Ism-familiya</label><input type="text" class="e_name">' +
@@ -1599,11 +1532,6 @@
             newName && newName !== t.name ? api('/api/teachers/rename', {method:'POST', body:{user_id:t.id, full_name:newName}}) : Promise.resolve(),
             newClass && newClass !== t.class_name ? api('/api/classes/rename', {method:'POST', body:{class_id:t.class_id, name:newClass}}) : Promise.resolve()
           ]).then(load).catch(function(e){ rpResult.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
-        });
-        rpBtn.addEventListener('click', function(){
-          api('/api/students/reset_pin', {method:'POST', body:{login: t.login}}).then(function(r){
-            rpResult.innerHTML = '<div class="ok">Yangi PIN: <b>' + esc(r.pin) + '</b></div>';
-          });
         });
         delBtn.addEventListener('click', function(){
           if(!confirmLike("O'chirilsinmi: " + t.name + '?')) return;
@@ -1640,26 +1568,6 @@
     nameCard.appendChild(nameMsg);
     mainArea.appendChild(nameCard);
     api('/api/app_info').then(function(info){ appNameInp.value = info.app_name || ''; });
-
-    // mening PIN'imni almashtirish
-    var pinCard = el('div', 'card');
-    pinCard.appendChild(el('div', 'section-title', "Mening PIN'imni almashtirish"));
-    pinCard.appendChild(el('label', '', 'Yangi PIN (4-8 raqam)'));
-    var newPinInp = el('input', ''); newPinInp.type = 'password'; newPinInp.inputMode = 'numeric';
-    pinCard.appendChild(newPinInp);
-    var savePinBtn = el('button', 'btn', 'Saqlash'); savePinBtn.style.width = '100%'; savePinBtn.style.marginTop = '10px';
-    var pinMsg = el('div', '');
-    savePinBtn.addEventListener('click', function(){
-      var v = newPinInp.value.trim();
-      if(!v) return;
-      api('/api/me/change_pin', {method:'POST', body:{new_pin: v}}).then(function(){
-        newPinInp.value = '';
-        pinMsg.innerHTML = '<div class="ok">PIN yangilandi.</div>';
-      }).catch(function(e){ pinMsg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
-    });
-    pinCard.appendChild(savePinBtn);
-    pinCard.appendChild(pinMsg);
-    mainArea.appendChild(pinCard);
 
     // fanlar
     var subCard = el('div', 'card');

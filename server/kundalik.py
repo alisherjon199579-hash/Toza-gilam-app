@@ -736,14 +736,14 @@ def create_admin_if_missing():
     if row:
         c.close()
         return None
-    salt = secrets.token_hex(8)
-    pin = os.environ.get('KUNDALIK_ADMIN_PIN') or (gen_pin() + gen_pin())  # 8 xonali
+    # Boshqaruvchida parol/PIN yo'q - kirish ekranida "Xodimman" tugmasi orqali
+    # "Boshqaruvchi" deb ism yozib kiradi (/api/name_login).
     c.execute('INSERT INTO users(role, login, pin_hash, salt, name, class_id, student_id, active) '
               'VALUES(?,?,?,?,?,?,?,1)',
-              ('admin', 'admin', hash_pin(pin, salt), salt, 'Boshqaruvchi', None, None))
+              ('admin', 'admin', None, None, 'Boshqaruvchi', None, None))
     c.commit()
     c.close()
-    return pin
+    return True
 
 
 def add_teacher(full_name, class_name):
@@ -756,13 +756,13 @@ def add_teacher(full_name, class_name):
         cur = c.execute('INSERT INTO classes(name) VALUES(?)', (class_name,))
         class_id = cur.lastrowid
         login = unique_login(c, slugify(full_name))
-        salt = secrets.token_hex(8)
-        pin = gen_pin()
+        # O'qituvchida parol/PIN yo'q - kirish ekranida "Xodimman" tugmasi orqali
+        # o'z to'liq ism-familiyasini yozib kiradi (/api/name_login).
         c.execute('INSERT INTO users(role, login, pin_hash, salt, name, class_id, student_id, active) '
                   'VALUES(?,?,?,?,?,?,?,1)',
-                  ('teacher', login, hash_pin(pin, salt), salt, full_name, class_id, None))
+                  ('teacher', login, None, None, full_name, class_id, None))
         c.commit()
-        return {'login': login, 'pin': pin, 'class_id': class_id, 'class_name': class_name, 'full_name': full_name}
+        return {'login': login, 'class_id': class_id, 'class_name': class_name, 'full_name': full_name}
     except Exception:
         c.rollback()
         raise
@@ -844,6 +844,18 @@ def find_login_candidates(c, role, full_name, class_id=None):
     matches = [r for r in rows if normalize_name(r['name']) == target]
     if class_id:
         matches = [r for r in matches if r['sc_class_id'] == int(class_id)]
+    return matches
+
+
+def find_staff_login_candidates(c, full_name, class_id=None):
+    """O'qituvchi/boshqaruvchi uchun ism-familiya bo'yicha kirish (parolsiz)."""
+    target = normalize_name(full_name)
+    if not target:
+        return []
+    rows = c.execute("SELECT * FROM users WHERE role IN ('teacher','admin') AND active=1").fetchall()
+    matches = [r for r in rows if normalize_name(r['name']) == target]
+    if class_id:
+        matches = [r for r in matches if r['class_id'] == int(class_id)]
     return matches
 
 
@@ -1318,7 +1330,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def api_name_login(self, b):
         role = b.get('role')
-        if role not in ('student', 'parent'):
+        if role not in ('student', 'parent', 'staff'):
             return self.send(400, {'error': "Noto'g'ri rol."})
         full_name = str(b.get('full_name', '')).strip()
         if not full_name:
@@ -1326,7 +1338,10 @@ class H(http.server.BaseHTTPRequestHandler):
         class_id = b.get('class_id')
         c = db()
         try:
-            matches = find_login_candidates(c, role, full_name, class_id)
+            if role == 'staff':
+                matches = find_staff_login_candidates(c, full_name, class_id)
+            else:
+                matches = find_login_candidates(c, role, full_name, class_id)
             if not matches:
                 time.sleep(0.3)
                 return self.send(404, {'error': "Bunday ism-familiya topilmadi. Diqqat bilan yozing yoki "
@@ -1335,8 +1350,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 seen = set()
                 classes = []
                 for m in matches:
-                    cid = m['sc_class_id']
-                    if cid in seen:
+                    cid = m['sc_class_id'] if role != 'staff' else m['class_id']
+                    if cid is None or cid in seen:
                         continue
                     seen.add(cid)
                     crow = c.execute('SELECT name FROM classes WHERE id=?', (cid,)).fetchone()
@@ -2845,12 +2860,17 @@ class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 if __name__ == '__main__':
     db().close()
-    new_pin = create_admin_if_missing()
-    if new_pin:
-        print("Birinchi marta ishga tushdi. Boshqaruvchi hisobi yaratildi:")
-        print("  Login: admin")
-        print("  PIN:   %s" % new_pin)
-        print("Bu ma'lumotni saqlab qo'ying - qayta ko'rsatilmaydi (keyin tiklash mumkin).")
+    created_admin = create_admin_if_missing()
+    if created_admin:
+        print("Birinchi marta ishga tushdi. Boshqaruvchi hisobi yaratildi.")
+        print("Kirish ekranida \"Xodimman\" tugmasini bosib, \"Boshqaruvchi\" deb ism yozib kiring (parol kerak emas).")
+    # Eski versiyada o'qituvchi/boshqaruvchida PIN bo'lgan - endi hammaga
+    # faqat ism-familiya bilan (parolsiz) kirish, shuning uchun saqlangan
+    # PIN'larni tozalaymiz.
+    _c = db()
+    _c.execute("UPDATE users SET pin_hash=NULL, salt=NULL WHERE role IN ('teacher','admin') AND pin_hash IS NOT NULL")
+    _c.commit()
+    _c.close()
     threading.Thread(target=due_date_scheduler, daemon=True).start()
     print('kundalik ishga tushdi, port %d' % PORT, flush=True)
     S(('0.0.0.0', PORT), H).serve_forever()
