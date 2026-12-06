@@ -13,6 +13,7 @@ o'z portida, o'z bazasida ishlaydi.
 Ishga tushirish:  python3 kundalik.py
 Portni/ma'lumotlar joyini o'zgartirish uchun KUNDALIK_PORT / KUNDALIK_DATA muhit o'zgaruvchilaridan foydalaning.
 """
+import base64
 import hashlib
 import hmac
 import http.server
@@ -31,9 +32,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get('KUNDALIK_DATA', '/var/lib/kundalik')
 os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(DATA_DIR, 'kundalik.db')
+LIBRARY_DIR = os.path.join(DATA_DIR, 'library')
+os.makedirs(LIBRARY_DIR, exist_ok=True)
 PORT = int(os.environ.get('KUNDALIK_PORT', '8092'))
 TZ = timezone(timedelta(hours=5))
 LOCK = threading.Lock()
+WEEKDAY_NAMES = ["Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba", "Yakshanba"]
 
 DEFAULT_SUBJECTS = [
     "Ona tili", "Matematika", "O'qish savodxonligi", "Tabiatshunoslik",
@@ -114,10 +118,56 @@ def db():
         key TEXT PRIMARY KEY,
         value TEXT
     )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS schedule(
+        class_id INTEGER NOT NULL,
+        weekday INTEGER NOT NULL,
+        period_order INTEGER NOT NULL,
+        subject_id INTEGER,
+        PRIMARY KEY(class_id, weekday, period_order)
+    )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS exams(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        class_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        created_at INTEGER,
+        active INTEGER NOT NULL DEFAULT 1
+    )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS exam_questions(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        exam_id INTEGER NOT NULL,
+        q_order INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        options TEXT NOT NULL,
+        correct_index INTEGER NOT NULL
+    )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS exam_submissions(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        exam_id INTEGER NOT NULL,
+        student_id INTEGER NOT NULL,
+        answers TEXT NOT NULL,
+        score INTEGER NOT NULL,
+        total INTEGER NOT NULL,
+        submitted_at INTEGER,
+        UNIQUE(exam_id, student_id)
+    )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS library_files(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        class_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        filename TEXT NOT NULL,
+        stored_name TEXT NOT NULL,
+        size INTEGER,
+        uploaded_by TEXT,
+        created_at INTEGER
+    )''')
     c.execute('CREATE INDEX IF NOT EXISTS grades_sd ON grades(student_id, date)')
     c.execute('CREATE INDEX IF NOT EXISTS hw_class_date ON homework(class_id, date)')
     c.execute('CREATE INDEX IF NOT EXISTS ann_class ON announcements(class_id)')
     c.execute('CREATE INDEX IF NOT EXISTS students_class ON students(class_id)')
+    c.execute('CREATE INDEX IF NOT EXISTS schedule_class ON schedule(class_id)')
+    c.execute('CREATE INDEX IF NOT EXISTS examq_exam ON exam_questions(exam_id)')
+    c.execute('CREATE INDEX IF NOT EXISTS examsub_exam ON exam_submissions(exam_id)')
+    c.execute('CREATE INDEX IF NOT EXISTS library_class ON library_files(class_id)')
     if not c.execute('SELECT 1 FROM subjects LIMIT 1').fetchone():
         for s in DEFAULT_SUBJECTS:
             c.execute('INSERT OR IGNORE INTO subjects(name) VALUES(?)', (s,))
@@ -127,6 +177,10 @@ def db():
 
 def today():
     return datetime.now(TZ).strftime('%Y-%m-%d')
+
+
+def today_weekday():
+    return datetime.now(TZ).weekday()
 
 
 def get_setting(c, key, default=None):
@@ -307,7 +361,7 @@ class H(http.server.BaseHTTPRequestHandler):
             ln = int(self.headers.get('Content-Length', 0) or 0)
         except Exception:
             ln = 0
-        if ln <= 0 or ln > 2_000_000:
+        if ln <= 0 or ln > 20_000_000:
             return {}
         try:
             return json.loads(self.rfile.read(ln).decode('utf-8') or '{}')
@@ -371,6 +425,22 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_teachers()
             if u.path == '/api/app_info':
                 return self.api_app_info()
+            if u.path == '/api/schedule':
+                return self.api_schedule_get(q)
+            if u.path == '/api/diary_today':
+                return self.api_diary_today()
+            if u.path == '/api/exams':
+                return self.api_exams_list()
+            if u.path == '/api/exam':
+                return self.api_exam_get(q)
+            if u.path == '/api/exam_results':
+                return self.api_exam_results(q)
+            if u.path == '/api/library':
+                return self.api_library_list()
+            if u.path == '/api/library/download':
+                return self.api_library_download(q)
+            if u.path == '/api/home':
+                return self.api_home()
             if u.path == '/ping':
                 return self.send(200, {'ok': True})
         except Exception as e:
@@ -427,6 +497,18 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_announcement_add(b)
             if u.path == '/api/announcements/delete':
                 return self.api_announcement_delete(b)
+            if u.path == '/api/schedule/set':
+                return self.api_schedule_set(b)
+            if u.path == '/api/exams/create':
+                return self.api_exam_create(b)
+            if u.path == '/api/exams/delete':
+                return self.api_exam_delete(b)
+            if u.path == '/api/exams/submit':
+                return self.api_exam_submit(b)
+            if u.path == '/api/library/upload':
+                return self.api_library_upload(b)
+            if u.path == '/api/library/delete':
+                return self.api_library_delete(b)
         except ValueError as e:
             return self.send(400, {'error': str(e)})
         except Exception as e:
@@ -961,6 +1043,417 @@ class H(http.server.BaseHTTPRequestHandler):
         c.commit()
         c.close()
         return self.send(200, {'ok': True})
+
+    # ---- dars jadvali ----
+    def api_schedule_get(self, q):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        c = db()
+        if me['role'] == 'admin':
+            class_id = q.get('class_id')
+            if not class_id:
+                c.close()
+                return self.send(400, {'error': "class_id kerak."})
+            class_id = int(class_id)
+        else:
+            class_id = self.my_class_id(me, c)
+        if not class_id:
+            c.close()
+            return self.send(200, {'list': []})
+        rows = c.execute('''SELECT sc.weekday, sc.period_order, sc.subject_id, sub.name as subject_name
+                             FROM schedule sc LEFT JOIN subjects sub ON sub.id=sc.subject_id
+                             WHERE sc.class_id=? ORDER BY sc.weekday, sc.period_order''', (class_id,)).fetchall()
+        c.close()
+        return self.send(200, {'list': [dict(r) for r in rows]})
+
+    def api_schedule_set(self, b):
+        me = self.auth()
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        c = db()
+        if me['role'] == 'admin':
+            class_id = b.get('class_id')
+            if not class_id:
+                c.close()
+                return self.send(400, {'error': "class_id kerak."})
+            class_id = int(class_id)
+            if not c.execute('SELECT 1 FROM classes WHERE id=?', (class_id,)).fetchone():
+                c.close()
+                return self.send(404, {'error': "Sinf topilmadi."})
+        else:
+            class_id = me['class_id']
+        entries = b.get('entries') or []
+        c.execute('DELETE FROM schedule WHERE class_id=?', (class_id,))
+        for e in entries:
+            try:
+                wd = int(e['weekday'])
+                po = int(e['period_order'])
+            except Exception:
+                continue
+            if not (0 <= wd <= 6) or po < 1:
+                continue
+            subid = e.get('subject_id')
+            subid = int(subid) if subid else None
+            if subid is None:
+                continue
+            c.execute('INSERT INTO schedule(class_id, weekday, period_order, subject_id) VALUES(?,?,?,?)',
+                      (class_id, wd, po, subid))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    # ---- mening kundaligim (bugungi kun) ----
+    def api_diary_today(self):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        c = db()
+        class_id = self.my_class_id(me, c)
+        d = today()
+        wd = today_weekday()
+        lessons = []
+        hw = []
+        if class_id:
+            rows = c.execute('''SELECT sc.period_order, sub.name as subject_name FROM schedule sc
+                                 LEFT JOIN subjects sub ON sub.id=sc.subject_id
+                                 WHERE sc.class_id=? AND sc.weekday=? ORDER BY sc.period_order''',
+                              (class_id, wd)).fetchall()
+            lessons = [dict(r) for r in rows]
+            rows = c.execute('''SELECT h.*, sub.name as subject_name FROM homework h
+                                 LEFT JOIN subjects sub ON sub.id=h.subject_id
+                                 WHERE h.date=? AND h.class_id=? ORDER BY h.id''', (d, class_id)).fetchall()
+            hw = [dict(r) for r in rows]
+        grades = []
+        if me['role'] in ('student', 'parent'):
+            rows = c.execute('''SELECT g.*, sub.name as subject_name FROM grades g
+                                 JOIN subjects sub ON sub.id=g.subject_id
+                                 WHERE g.student_id=? AND g.date=? ORDER BY g.id''',
+                              (me['student_id'], d)).fetchall()
+            grades = [dict(r) for r in rows]
+        elif me['role'] == 'teacher' and class_id:
+            rows = c.execute('''SELECT g.*, s.full_name, sub.name as subject_name FROM grades g
+                                 JOIN students s ON s.id=g.student_id
+                                 JOIN subjects sub ON sub.id=g.subject_id
+                                 WHERE s.class_id=? AND g.date=? ORDER BY g.id''', (class_id, d)).fetchall()
+            grades = [dict(r) for r in rows]
+        c.close()
+        return self.send(200, {'date': d, 'weekday': wd, 'weekday_name': WEEKDAY_NAMES[wd],
+                                'lessons': lessons, 'homework': hw, 'grades': grades})
+
+    # ---- imtihonlar ----
+    def api_exams_list(self):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        c = db()
+        class_id = self.my_class_id(me, c)
+        if not class_id:
+            c.close()
+            return self.send(200, {'list': []})
+        rows = c.execute('SELECT * FROM exams WHERE class_id=? AND active=1 ORDER BY id DESC', (class_id,)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d['question_count'] = c.execute('SELECT COUNT(*) n FROM exam_questions WHERE exam_id=?',
+                                              (r['id'],)).fetchone()['n']
+            if me['role'] == 'teacher':
+                d['submission_count'] = c.execute('SELECT COUNT(*) n FROM exam_submissions WHERE exam_id=?',
+                                                    (r['id'],)).fetchone()['n']
+            else:
+                sub = c.execute('SELECT score, total FROM exam_submissions WHERE exam_id=? AND student_id=?',
+                                 (r['id'], me['student_id'])).fetchone()
+                d['taken'] = bool(sub)
+                if sub:
+                    d['score'] = sub['score']
+                    d['total'] = sub['total']
+            out.append(d)
+        c.close()
+        return self.send(200, {'list': out})
+
+    def api_exam_get(self, q):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        eid = q.get('id')
+        if not eid:
+            return self.send(400, {'error': "id kerak."})
+        c = db()
+        exam = c.execute('SELECT * FROM exams WHERE id=?', (eid,)).fetchone()
+        if not exam:
+            c.close()
+            return self.send(404, {'error': "Topilmadi."})
+        class_id = self.my_class_id(me, c)
+        if exam['class_id'] != class_id:
+            c.close()
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        qs = c.execute('SELECT * FROM exam_questions WHERE exam_id=? ORDER BY q_order', (eid,)).fetchall()
+        already = None
+        if me['role'] in ('student', 'parent'):
+            already = c.execute('SELECT * FROM exam_submissions WHERE exam_id=? AND student_id=?',
+                                 (eid, me['student_id'])).fetchone()
+        c.close()
+        show_answers = (me['role'] == 'teacher') or bool(already)
+        questions = []
+        for r in qs:
+            qd = {'id': r['id'], 'text': r['text'], 'options': json.loads(r['options'])}
+            if show_answers:
+                qd['correct_index'] = r['correct_index']
+            questions.append(qd)
+        result = {'id': exam['id'], 'title': exam['title'], 'questions': questions}
+        if already:
+            result['my_submission'] = {'answers': json.loads(already['answers']),
+                                        'score': already['score'], 'total': already['total']}
+        return self.send(200, result)
+
+    def api_exam_create(self, b):
+        me = self.auth()
+        if not me or me['role'] != 'teacher':
+            return self.send(403, {'error': "Faqat o'qituvchi uchun."})
+        title = str(b.get('title') or '').strip()
+        questions = b.get('questions') or []
+        if not title:
+            return self.send(400, {'error': "Imtihon nomini kiriting."})
+        if not questions:
+            return self.send(400, {'error': "Kamida bitta savol kerak."})
+        clean_qs = []
+        for qq in questions:
+            text = str(qq.get('text') or '').strip()
+            opts = [str(o).strip() for o in (qq.get('options') or []) if str(o).strip()]
+            try:
+                ci = int(qq.get('correct_index'))
+            except Exception:
+                ci = -1
+            if not text or len(opts) < 2 or not (0 <= ci < len(opts)):
+                return self.send(400, {'error': "Savollarni to'liq to'ldiring (kamida 2 variant, to'g'ri javob belgilangan)."})
+            clean_qs.append((text, opts, ci))
+        c = db()
+        c.execute('INSERT INTO exams(class_id, title, created_at, active) VALUES(?,?,?,1)',
+                  (me['class_id'], title, int(time.time())))
+        eid = c.execute('SELECT last_insert_rowid() id').fetchone()['id']
+        for i, (text, opts, ci) in enumerate(clean_qs, 1):
+            c.execute('INSERT INTO exam_questions(exam_id, q_order, text, options, correct_index) VALUES(?,?,?,?,?)',
+                      (eid, i, text, json.dumps(opts, ensure_ascii=False), ci))
+        c.commit()
+        c.close()
+        return self.send(200, {'id': eid, 'ok': True})
+
+    def api_exam_delete(self, b):
+        me = self.auth()
+        if not me or me['role'] != 'teacher':
+            return self.send(403, {'error': "Faqat o'qituvchi uchun."})
+        eid = b.get('id')
+        c = db()
+        row = c.execute('SELECT class_id FROM exams WHERE id=?', (eid,)).fetchone()
+        if not row or row['class_id'] != me['class_id']:
+            c.close()
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        c.execute('UPDATE exams SET active=0 WHERE id=?', (eid,))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    def api_exam_submit(self, b):
+        me = self.auth()
+        if not me or me['role'] != 'student':
+            return self.send(403, {'error': "Faqat o'quvchi topshira oladi."})
+        eid = b.get('id')
+        answers = b.get('answers') or []
+        c = db()
+        exam = c.execute('SELECT * FROM exams WHERE id=? AND active=1', (eid,)).fetchone()
+        if not exam:
+            c.close()
+            return self.send(404, {'error': "Topilmadi."})
+        if exam['class_id'] != student_class_id(c, me['student_id']):
+            c.close()
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        existing = c.execute('SELECT 1 FROM exam_submissions WHERE exam_id=? AND student_id=?',
+                              (eid, me['student_id'])).fetchone()
+        if existing:
+            c.close()
+            return self.send(400, {'error': "Siz bu imtihonni allaqachon topshirgansiz."})
+        qs = c.execute('SELECT * FROM exam_questions WHERE exam_id=? ORDER BY q_order', (eid,)).fetchall()
+        score = 0
+        for i, qr in enumerate(qs):
+            a = answers[i] if i < len(answers) else None
+            try:
+                if int(a) == qr['correct_index']:
+                    score += 1
+            except Exception:
+                pass
+        c.execute('INSERT INTO exam_submissions(exam_id, student_id, answers, score, total, submitted_at) '
+                  'VALUES(?,?,?,?,?,?)',
+                  (eid, me['student_id'], json.dumps(answers), score, len(qs), int(time.time())))
+        c.commit()
+        c.close()
+        return self.send(200, {'score': score, 'total': len(qs)})
+
+    def api_exam_results(self, q):
+        me = self.auth()
+        if not me or me['role'] != 'teacher':
+            return self.send(403, {'error': "Faqat o'qituvchi uchun."})
+        eid = q.get('id')
+        c = db()
+        exam = c.execute('SELECT * FROM exams WHERE id=?', (eid,)).fetchone()
+        if not exam or exam['class_id'] != me['class_id']:
+            c.close()
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        rows = c.execute('''SELECT es.score, es.total, es.submitted_at, s.full_name FROM exam_submissions es
+                             JOIN students s ON s.id=es.student_id
+                             WHERE es.exam_id=? ORDER BY s.full_name''', (eid,)).fetchall()
+        c.close()
+        return self.send(200, {'list': [dict(r) for r in rows]})
+
+    # ---- kutubxona ----
+    def api_library_list(self):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        c = db()
+        class_id = self.my_class_id(me, c)
+        if not class_id:
+            c.close()
+            return self.send(200, {'list': []})
+        rows = c.execute('SELECT id, title, filename, size, created_at FROM library_files '
+                          'WHERE class_id=? ORDER BY id DESC', (class_id,)).fetchall()
+        c.close()
+        return self.send(200, {'list': [dict(r) for r in rows]})
+
+    def api_library_upload(self, b):
+        me = self.auth()
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        c = db()
+        if me['role'] == 'admin':
+            class_id = b.get('class_id')
+            if not class_id:
+                c.close()
+                return self.send(400, {'error': "class_id kerak."})
+            class_id = int(class_id)
+        else:
+            class_id = me['class_id']
+        title = str(b.get('title') or '').strip()
+        filename = str(b.get('filename') or '').strip()
+        content_b64 = b.get('content_base64') or ''
+        if not title or not filename or not content_b64:
+            c.close()
+            return self.send(400, {'error': "Fayl, nomi va sarlavhasini kiriting."})
+        try:
+            raw = base64.b64decode(content_b64)
+        except Exception:
+            c.close()
+            return self.send(400, {'error': "Fayl noto'g'ri."})
+        if len(raw) > 15_000_000:
+            c.close()
+            return self.send(400, {'error': "Fayl juda katta (15MB dan oshmasin)."})
+        stored_name = secrets.token_hex(16) + '_' + re.sub(r'[^A-Za-z0-9_.-]', '_', filename)[-120:]
+        with open(os.path.join(LIBRARY_DIR, stored_name), 'wb') as f:
+            f.write(raw)
+        c.execute('INSERT INTO library_files(class_id, title, filename, stored_name, size, uploaded_by, created_at) '
+                  'VALUES(?,?,?,?,?,?,?)',
+                  (class_id, title, filename, stored_name, len(raw), me['name'], int(time.time())))
+        c.commit()
+        c.close()
+        return self.send(200, {'ok': True})
+
+    def api_library_download(self, q):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        fid = q.get('id')
+        c = db()
+        row = c.execute('SELECT * FROM library_files WHERE id=?', (fid,)).fetchone()
+        if not row:
+            c.close()
+            return self.send(404, {'error': "Topilmadi."})
+        class_id = self.my_class_id(me, c)
+        c.close()
+        if row['class_id'] != class_id:
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        path = os.path.join(LIBRARY_DIR, row['stored_name'])
+        try:
+            data = open(path, 'rb').read()
+        except Exception:
+            return self.send(404, {'error': "Fayl topilmadi."})
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/octet-stream')
+        self.send_header('Content-Length', str(len(data)))
+        safe_name = row['filename'].replace('"', '')
+        self.send_header('Content-Disposition', 'attachment; filename="%s"' % safe_name)
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except Exception:
+            pass
+
+    def api_library_delete(self, b):
+        me = self.auth()
+        if not me or me['role'] not in ('teacher', 'admin'):
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        fid = b.get('id')
+        c = db()
+        row = c.execute('SELECT * FROM library_files WHERE id=?', (fid,)).fetchone()
+        if not row:
+            c.close()
+            return self.send(404, {'error': "Topilmadi."})
+        if me['role'] == 'teacher' and row['class_id'] != me['class_id']:
+            c.close()
+            return self.send(403, {'error': "Ruxsat yo'q."})
+        c.execute('DELETE FROM library_files WHERE id=?', (fid,))
+        c.commit()
+        c.close()
+        try:
+            os.remove(os.path.join(LIBRARY_DIR, row['stored_name']))
+        except Exception:
+            pass
+        return self.send(200, {'ok': True})
+
+    # ---- bosh sahifa ----
+    def api_home(self):
+        me = self.auth()
+        if not me:
+            return self.send(401, {'error': "Tizimga kiring."})
+        c = db()
+        out = {'role': me['role'], 'name': me['name']}
+        if me['role'] == 'admin':
+            out['teachers_count'] = c.execute(
+                "SELECT COUNT(*) n FROM users WHERE role='teacher' AND active=1").fetchone()['n']
+            out['classes_count'] = c.execute('SELECT COUNT(*) n FROM classes').fetchone()['n']
+        elif me['role'] == 'teacher':
+            out['students_count'] = c.execute(
+                'SELECT COUNT(*) n FROM students WHERE class_id=? AND active=1', (me['class_id'],)).fetchone()['n']
+            out['exams_count'] = c.execute(
+                'SELECT COUNT(*) n FROM exams WHERE class_id=? AND active=1', (me['class_id'],)).fetchone()['n']
+            out['today_homework_count'] = c.execute(
+                'SELECT COUNT(*) n FROM homework WHERE class_id=? AND date=?',
+                (me['class_id'], today())).fetchone()['n']
+            out['library_count'] = c.execute(
+                'SELECT COUNT(*) n FROM library_files WHERE class_id=?', (me['class_id'],)).fetchone()['n']
+        else:
+            class_id = student_class_id(c, me['student_id'])
+            out['class_name'] = None
+            if class_id:
+                row = c.execute('SELECT name FROM classes WHERE id=?', (class_id,)).fetchone()
+                out['class_name'] = row['name'] if row else None
+            last_grade = c.execute(
+                '''SELECT g.value, sub.name as subject_name, g.date FROM grades g
+                   JOIN subjects sub ON sub.id=g.subject_id
+                   WHERE g.student_id=? ORDER BY g.id DESC LIMIT 1''', (me['student_id'],)).fetchone()
+            out['last_grade'] = dict(last_grade) if last_grade else None
+            out['today_homework_count'] = c.execute(
+                'SELECT COUNT(*) n FROM homework WHERE class_id=? AND date=?',
+                (class_id, today())).fetchone()['n'] if class_id else 0
+            pending_exams = 0
+            if class_id:
+                all_exams = c.execute('SELECT id FROM exams WHERE class_id=? AND active=1', (class_id,)).fetchall()
+                for e in all_exams:
+                    taken = c.execute('SELECT 1 FROM exam_submissions WHERE exam_id=? AND student_id=?',
+                                       (e['id'], me['student_id'])).fetchone()
+                    if not taken:
+                        pending_exams += 1
+            out['pending_exams'] = pending_exams
+        c.close()
+        return self.send(200, out)
 
 
 class S(socketserver.ThreadingMixIn, http.server.HTTPServer):

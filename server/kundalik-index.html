@@ -29,11 +29,12 @@
   input, select, textarea{width:100%;padding:10px 11px;border:1.5px solid var(--border);border-radius:9px;font-size:14px;
         background:#fff;color:var(--text);font-family:inherit;}
   textarea{resize:vertical;min-height:70px;}
+  input[type="radio"], input[type="checkbox"]{width:auto;padding:0;flex:none;}
   input:focus, select:focus, textarea:focus{outline:none;border-color:var(--teal);}
   .tabbar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--border);
-          display:flex;padding:6px 4px;max-width:560px;margin:0 auto;}
-  .tabbar button{flex:1;border:none;background:none;display:flex;flex-direction:column;align-items:center;
-                 gap:2px;padding:6px 2px;font-size:10.5px;color:var(--muted);cursor:pointer;border-radius:10px;}
+          display:flex;padding:6px 4px;max-width:560px;margin:0 auto;overflow-x:auto;-webkit-overflow-scrolling:touch;}
+  .tabbar button{flex:0 0 auto;width:62px;border:none;background:none;display:flex;flex-direction:column;align-items:center;
+                 gap:2px;padding:6px 2px;font-size:10px;color:var(--muted);cursor:pointer;border-radius:10px;}
   .tabbar button.active{color:var(--teal);font-weight:700;}
   .tabbar .ic{font-size:19px;}
   .list-row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;gap:8px;}
@@ -202,24 +203,35 @@
   function tabsFor(role){
     if(role === 'admin'){
       return [
+        {id:'bosh_sahifa', ic:'🏠', label:'Bosh sahifa'},
         {id:'teachers', ic:'🧑‍🏫', label:"O'qituvchilar"},
+        {id:'schedule', ic:'🗓️', label:'Dars jadvali'},
         {id:'settings', ic:'⚙️', label:'Sozlamalar'}
       ];
     }
     if(role === 'teacher'){
       return [
+        {id:'bosh_sahifa', ic:'🏠', label:'Bosh sahifa'},
         {id:'attendance', ic:'📋', label:'Davomat'},
         {id:'students', ic:'🧒', label:"O'quvchilar"},
         {id:'grades', ic:'📝', label:'Baholar'},
+        {id:'schedule', ic:'🗓️', label:'Dars jadvali'},
         {id:'homework', ic:'📚', label:'Vazifa'},
-        {id:'news', ic:'📢', label:"E'lon"}
+        {id:'exams', ic:'🧪', label:'Imtihon'},
+        {id:'library', ic:'📂', label:'Kutubxona'},
+        {id:'news', ic:'📢', label:'Xabarlar'}
       ];
     }
     return [
+      {id:'bosh_sahifa', ic:'🏠', label:'Bosh sahifa'},
+      {id:'kundaligim', ic:'📔', label:'Kundaligim'},
       {id:'my_grades', ic:'📊', label:'Baholarim'},
       {id:'my_attendance', ic:'📋', label:'Davomatim'},
+      {id:'schedule', ic:'🗓️', label:'Dars jadvali'},
       {id:'homework', ic:'📚', label:'Vazifa'},
-      {id:'news', ic:'📢', label:"E'lon"}
+      {id:'exams', ic:'🧪', label:'Imtihon'},
+      {id:'library', ic:'📂', label:'Kutubxona'},
+      {id:'news', ic:'📢', label:'Xabarlar'}
     ];
   }
 
@@ -254,9 +266,478 @@
       homework: renderHomework,
       news: renderNews,
       my_grades: renderMyGrades,
-      my_attendance: renderMyAttendance
+      my_attendance: renderMyAttendance,
+      bosh_sahifa: renderHome,
+      kundaligim: renderKundaligim,
+      schedule: renderSchedule,
+      exams: renderExams,
+      library: renderLibrary
     };
     (renderers[id] || function(){ mainArea.innerHTML = ''; })();
+  }
+
+  var UZ_WEEKDAYS = ["Dushanba","Seshanba","Chorshanba","Payshanba","Juma","Shanba","Yakshanba"];
+
+  // ---------- Bosh sahifa ----------
+  function renderHome(){
+    mainArea.innerHTML = '<div class="empty-msg">Yuklanmoqda...</div>';
+    api('/api/home').then(function(d){
+      mainArea.innerHTML = '';
+      var card = el('div', 'card');
+      card.appendChild(el('div', 'section-title', 'Xush kelibsiz, ' + esc(ME.name)));
+      var stats = el('div', '');
+      if(d.role === 'admin'){
+        stats.innerHTML = "O'qituvchilar: <b>" + d.teachers_count + '</b><br>Sinflar: <b>' + d.classes_count + '</b>';
+      } else if(d.role === 'teacher'){
+        stats.innerHTML = "O'quvchilar: <b>" + d.students_count + '</b><br>' +
+          "Bugungi uyga vazifa: <b>" + d.today_homework_count + '</b><br>' +
+          "Imtihonlar: <b>" + d.exams_count + '</b><br>' +
+          "Kutubxonadagi fayllar: <b>" + d.library_count + '</b>';
+      } else {
+        stats.innerHTML = (d.class_name ? ('Sinf: <b>' + esc(d.class_name) + '</b><br>') : '') +
+          (d.last_grade ? ("Oxirgi baho: <b>" + d.last_grade.value + '</b> (' + esc(d.last_grade.subject_name) + ', ' + fmtDate(d.last_grade.date) + ')<br>') : '') +
+          "Bugungi uyga vazifa: <b>" + d.today_homework_count + '</b><br>' +
+          "Topshirilmagan imtihonlar: <b>" + d.pending_exams + '</b>';
+      }
+      card.appendChild(stats);
+      mainArea.appendChild(card);
+
+      var menuCard = el('div', 'card');
+      menuCard.appendChild(el('div', 'section-title', 'Asosiy menyu'));
+      var grid = el('div', 'row'); grid.style.flexWrap = 'wrap';
+      tabsFor(ME.role).forEach(function(t){
+        if(t.id === 'bosh_sahifa') return;
+        var b = el('button', 'btn secondary', t.ic + ' ' + esc(t.label));
+        b.style.flex = '1 1 45%'; b.style.margin = '4px';
+        b.addEventListener('click', function(){ setTab(t.id); });
+        grid.appendChild(b);
+      });
+      menuCard.appendChild(grid);
+      mainArea.appendChild(menuCard);
+    });
+  }
+
+  // ---------- Mening kundaligim (bugungi kun) ----------
+  function renderKundaligim(){
+    mainArea.innerHTML = '<div class="empty-msg">Yuklanmoqda...</div>';
+    api('/api/diary_today').then(function(d){
+      mainArea.innerHTML = '';
+      var card = el('div', 'card');
+      card.appendChild(el('div', 'section-title', d.weekday_name + ' · ' + fmtDate(d.date)));
+      var lessonsHtml = (d.lessons||[]).length
+        ? d.lessons.map(function(l){ return l.period_order + '. ' + esc(l.subject_name || '—'); }).join('<br>')
+        : '<span class="muted">Bugun dars jadvali kiritilmagan.</span>';
+      card.appendChild(el('div', '', '<b>Bugungi darslar:</b><br>' + lessonsHtml));
+      mainArea.appendChild(card);
+
+      var hwCard = el('div', 'card');
+      hwCard.appendChild(el('div', 'section-title', 'Bugungi uyga vazifa'));
+      if((d.homework||[]).length === 0){
+        hwCard.appendChild(el('div', 'empty-msg', "Bugun vazifa berilmagan."));
+      }
+      (d.homework||[]).forEach(function(h){
+        hwCard.appendChild(el('div', '', (h.subject_name ? '<b>' + esc(h.subject_name) + ':</b> ' : '') + esc(h.text)));
+      });
+      mainArea.appendChild(hwCard);
+
+      var gCard = el('div', 'card');
+      gCard.appendChild(el('div', 'section-title', ME.role === 'teacher' ? "Bugun qo'yilgan baholar (sinf)" : "Bugun qo'yilgan baholar"));
+      if((d.grades||[]).length === 0){
+        gCard.appendChild(el('div', 'empty-msg', "Bugun baho qo'yilmagan."));
+      }
+      (d.grades||[]).forEach(function(g){
+        gCard.appendChild(el('div', '', (g.full_name ? esc(g.full_name) + ' — ' : '') + esc(g.subject_name) + ': <b>' + g.value + '</b>'));
+      });
+      mainArea.appendChild(gCard);
+    });
+  }
+
+  // ---------- Dars jadvali ----------
+  function renderSchedule(){
+    mainArea.innerHTML = '<div class="empty-msg">Yuklanmoqda...</div>';
+    var canEdit = (ME.role === 'teacher' || ME.role === 'admin');
+
+    function loadSchedule(classId, holder){
+      var url = '/api/schedule' + (classId ? ('?class_id=' + classId) : '');
+      api(url).then(function(d){ draw(d.list || [], classId, holder); });
+    }
+
+    function draw(list, classId, holder){
+      var target = holder || mainArea;
+      target.innerHTML = '';
+      var grid = {};
+      list.forEach(function(r){
+        grid[r.weekday] = grid[r.weekday] || {};
+        grid[r.weekday][r.period_order] = r.subject_id;
+      });
+      for(var wd = 0; wd < 7; wd++){
+        (function(wd){
+          var dayCard = el('div', 'card');
+          dayCard.appendChild(el('div', 'section-title', UZ_WEEKDAYS[wd]));
+          var rowsHolder = el('div', '');
+          dayCard.appendChild(rowsHolder);
+          function addRow(period, subjectId){
+            var row = el('div', 'row'); row.style.marginTop = '6px'; row.style.alignItems = 'center';
+            var label = el('div', '', String(period) + '-dars'); label.style.flex = '0 0 55px';
+            row.appendChild(label);
+            if(canEdit){
+              var sel = el('select', 'subsel');
+              var empty = el('option', '', '—'); empty.value = '';
+              sel.appendChild(empty);
+              SUBJECTS.forEach(function(s){
+                var o = el('option', '', esc(s.name)); o.value = s.id;
+                if(subjectId && Number(subjectId) === s.id) o.selected = true;
+                sel.appendChild(o);
+              });
+              sel.setAttribute('data-period', period);
+              row.appendChild(sel);
+            } else {
+              var name = '—';
+              SUBJECTS.forEach(function(s){ if(s.id === subjectId) name = s.name; });
+              row.appendChild(el('div', '', esc(name)));
+            }
+            rowsHolder.appendChild(row);
+          }
+          var dayGrid = grid[wd] || {};
+          var periods = Object.keys(dayGrid).map(Number);
+          var dayMax = periods.length ? Math.max.apply(null, periods) : 0;
+          var count = canEdit ? Math.max(dayMax, 1) : dayMax;
+          for(var p = 1; p <= count; p++){ addRow(p, dayGrid[p]); }
+          if(canEdit){
+            var addBtn = el('button', 'btn secondary', "+ Dars qo'shish");
+            addBtn.style.marginTop = '8px'; addBtn.style.width = '100%';
+            addBtn.addEventListener('click', function(){
+              var existing = rowsHolder.querySelectorAll('.row').length;
+              addRow(existing + 1, null);
+            });
+            dayCard.appendChild(addBtn);
+          } else if(count === 0){
+            rowsHolder.appendChild(el('div', 'empty-msg', "Dars yo'q."));
+          }
+          target.appendChild(dayCard);
+        })(wd);
+      }
+      if(canEdit){
+        var saveBtn = el('button', 'btn', 'Jadvalni saqlash');
+        saveBtn.style.width = '100%'; saveBtn.style.marginTop = '4px';
+        var msg = el('div', '');
+        saveBtn.addEventListener('click', function(){
+          var entries = [];
+          Array.prototype.forEach.call(target.querySelectorAll('.card'), function(dayCard, wdIdx){
+            Array.prototype.forEach.call(dayCard.querySelectorAll('select.subsel'), function(sel){
+              var period = Number(sel.getAttribute('data-period'));
+              var subjectId = sel.value ? Number(sel.value) : null;
+              entries.push({weekday: wdIdx, period_order: period, subject_id: subjectId});
+            });
+          });
+          var body = {entries: entries};
+          if(ME.role === 'admin') body.class_id = classId;
+          api('/api/schedule/set', {method:'POST', body: body}).then(function(){
+            msg.innerHTML = '<div class="ok">Saqlandi.</div>';
+          }).catch(function(e){ msg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+        });
+        target.appendChild(saveBtn);
+        target.appendChild(msg);
+      }
+    }
+
+    if(ME.role === 'admin'){
+      api('/api/teachers').then(function(d){
+        mainArea.innerHTML = '';
+        var card = el('div', 'card');
+        card.appendChild(el('div', 'section-title', 'Sinfni tanlang'));
+        var list = d.list || [];
+        if(list.length === 0){
+          card.appendChild(el('div', 'empty-msg', "Hali sinf yo'q."));
+          mainArea.appendChild(card);
+          return;
+        }
+        var sel = el('select', '');
+        list.forEach(function(t){
+          var o = el('option', '', esc(t.class_name) + ' (' + esc(t.name) + ')');
+          o.value = t.class_id;
+          sel.appendChild(o);
+        });
+        card.appendChild(sel);
+        mainArea.appendChild(card);
+        var holder = el('div', '');
+        mainArea.appendChild(holder);
+        sel.addEventListener('change', function(){ loadSchedule(sel.value, holder); });
+        loadSchedule(sel.value, holder);
+      });
+    } else {
+      loadSchedule(null);
+    }
+  }
+
+  // ---------- Imtihonlar ----------
+  function renderExams(){
+    if(ME.role === 'teacher'){ renderExamsTeacher(); }
+    else { renderExamsStudent(); }
+  }
+
+  function renderExamsTeacher(){
+    function load(){ api('/api/exams').then(draw); }
+    function draw(d){
+      mainArea.innerHTML = '';
+      var createCard = el('div', 'card');
+      createCard.appendChild(el('div', 'section-title', 'Yangi imtihon yaratish'));
+      createCard.appendChild(el('label', '', 'Imtihon nomi'));
+      var titleInp = el('input', ''); titleInp.type = 'text'; titleInp.placeholder = "masalan: Matematika - 1-chorak";
+      createCard.appendChild(titleInp);
+      var qsHolder = el('div', '');
+      createCard.appendChild(qsHolder);
+
+      function addQuestion(){
+        var qBox = el('div', 'card'); qBox.style.background = '#f8fafc'; qBox.style.marginTop = '10px'; qBox.style.marginBottom = '0';
+        qBox.appendChild(el('label', '', 'Savol matni'));
+        var qText = el('input', ''); qText.type = 'text';
+        qBox.appendChild(qText);
+        var optsHolder = el('div', '');
+        qBox.appendChild(optsHolder);
+        qBox.appendChild(el('label', '', "To'g'ri javob"));
+        var correctSel = el('select', '');
+        qBox.appendChild(correctSel);
+
+        function refreshCorrectOptions(){
+          var cur = correctSel.value;
+          correctSel.innerHTML = '';
+          Array.prototype.forEach.call(optsHolder.querySelectorAll('input'), function(inp, idx){
+            var o = el('option', '', 'Variant ' + (idx+1) + ': ' + esc(inp.value || '—'));
+            o.value = idx;
+            correctSel.appendChild(o);
+          });
+          if(cur) correctSel.value = cur;
+        }
+        function addOption(){
+          var row = el('div', 'row'); row.style.marginTop = '4px';
+          var inp = el('input', ''); inp.type = 'text'; inp.placeholder = 'Variant matni';
+          inp.addEventListener('input', refreshCorrectOptions);
+          row.appendChild(inp);
+          optsHolder.appendChild(row);
+          refreshCorrectOptions();
+        }
+        addOption(); addOption();
+        var addOptBtn = el('button', 'btn secondary', "+ Variant qo'shish");
+        addOptBtn.style.marginTop = '6px'; addOptBtn.style.width = '100%';
+        addOptBtn.addEventListener('click', function(){ addOption(); });
+        qBox.appendChild(addOptBtn);
+        var delQBtn = el('button', 'btn danger', "Savolni o'chirish");
+        delQBtn.style.marginTop = '6px'; delQBtn.style.width = '100%';
+        delQBtn.addEventListener('click', function(){ qBox.remove(); });
+        qBox.appendChild(delQBtn);
+        qBox._getData = function(){
+          var opts = Array.prototype.map.call(optsHolder.querySelectorAll('input'), function(i){ return i.value.trim(); }).filter(Boolean);
+          return {text: qText.value.trim(), options: opts, correct_index: Number(correctSel.value)};
+        };
+        qsHolder.appendChild(qBox);
+      }
+      var addQBtn = el('button', 'btn secondary', "+ Savol qo'shish");
+      addQBtn.style.width = '100%'; addQBtn.style.marginTop = '8px';
+      addQBtn.addEventListener('click', addQuestion);
+      createCard.appendChild(addQBtn);
+      addQuestion();
+
+      var createBtn = el('button', 'btn', 'Imtihonni yaratish');
+      createBtn.style.width = '100%'; createBtn.style.marginTop = '10px';
+      var createMsg = el('div', '');
+      createBtn.addEventListener('click', function(){
+        var title = titleInp.value.trim();
+        if(!title){ titleInp.focus(); return; }
+        var questions = Array.prototype.map.call(qsHolder.children, function(qBox){ return qBox._getData(); });
+        api('/api/exams/create', {method:'POST', body:{title: title, questions: questions}}).then(function(){
+          createMsg.innerHTML = '<div class="ok">Imtihon yaratildi.</div>';
+          setTimeout(load, 1200);
+        }).catch(function(e){ createMsg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+      });
+      createCard.appendChild(createBtn);
+      createCard.appendChild(createMsg);
+      mainArea.appendChild(createCard);
+
+      var listCard = el('div', 'card');
+      listCard.appendChild(el('div', 'section-title', "Imtihonlar ro'yxati (" + (d.list||[]).length + ')'));
+      if((d.list||[]).length === 0) listCard.appendChild(el('div', 'empty-msg', "Hali imtihon yo'q."));
+      (d.list||[]).forEach(function(ex){
+        var wrap = el('div', ''); wrap.style.borderTop = '1px solid var(--border)'; wrap.style.padding = '10px 0';
+        wrap.appendChild(el('div', '', '<b>' + esc(ex.title) + '</b><br><span class="muted">' + ex.question_count +
+          " ta savol · " + ex.submission_count + " ta o'quvchi topshirgan</span>"));
+        var btns = el('div', 'row'); btns.style.marginTop = '8px'; btns.style.gap = '6px';
+        var resBtn = el('button', 'btn secondary', 'Natijalar');
+        var delBtn = el('button', 'btn danger', "O'chirish");
+        btns.appendChild(resBtn); btns.appendChild(delBtn);
+        wrap.appendChild(btns);
+        var resBox = el('div', 'hidden');
+        wrap.appendChild(resBox);
+        resBtn.addEventListener('click', function(){
+          resBox.classList.toggle('hidden');
+          if(!resBox.classList.contains('hidden')){
+            resBox.innerHTML = '<div class="empty-msg">Yuklanmoqda...</div>';
+            api('/api/exam_results?id=' + ex.id).then(function(r){
+              if((r.list||[]).length === 0){ resBox.innerHTML = '<div class="empty-msg">Hali hech kim topshirmagan.</div>'; return; }
+              resBox.innerHTML = r.list.map(function(s){
+                return '<div style="margin-top:6px;">' + esc(s.full_name) + ': <b>' + s.score + '/' + s.total + '</b></div>';
+              }).join('');
+            });
+          }
+        });
+        delBtn.addEventListener('click', function(){
+          if(!confirmLike("O'chirilsinmi: " + ex.title + '?')) return;
+          api('/api/exams/delete', {method:'POST', body:{id: ex.id}}).then(load);
+        });
+        listCard.appendChild(wrap);
+      });
+      mainArea.appendChild(listCard);
+    }
+    load();
+  }
+
+  function renderExamsStudent(){
+    function load(){ mainArea.innerHTML = '<div class="empty-msg">Yuklanmoqda...</div>'; api('/api/exams').then(draw); }
+    function draw(d){
+      mainArea.innerHTML = '';
+      var listCard = el('div', 'card');
+      listCard.appendChild(el('div', 'section-title', "Imtihonlar (" + (d.list||[]).length + ')'));
+      if((d.list||[]).length === 0) listCard.appendChild(el('div', 'empty-msg', "Hali imtihon yo'q."));
+      (d.list||[]).forEach(function(ex){
+        var wrap = el('div', ''); wrap.style.borderTop = '1px solid var(--border)'; wrap.style.padding = '10px 0';
+        var status = ex.taken ? ('Natija: <b>' + ex.score + '/' + ex.total + '</b>')
+          : (ME.role === 'student' ? '<span class="muted">Hali topshirilmagan</span>' : '<span class="muted">Farzandingiz hali topshirmagan</span>');
+        wrap.appendChild(el('div', '', '<b>' + esc(ex.title) + '</b><br>' + ex.question_count + ' ta savol<br>' + status));
+        if(ME.role === 'student'){
+          var btn = el('button', 'btn' + (ex.taken ? ' secondary' : ''), ex.taken ? "Ko'rish" : 'Topshirish');
+          btn.style.width = '100%'; btn.style.marginTop = '8px';
+          btn.addEventListener('click', function(){ openExam(ex.id); });
+          wrap.appendChild(btn);
+        }
+        listCard.appendChild(wrap);
+      });
+      mainArea.appendChild(listCard);
+    }
+
+    function openExam(id){
+      mainArea.innerHTML = '<div class="empty-msg">Yuklanmoqda...</div>';
+      api('/api/exam?id=' + id).then(function(ex){
+        mainArea.innerHTML = '';
+        var card = el('div', 'card');
+        card.appendChild(el('div', 'section-title', esc(ex.title)));
+        var already = ex.my_submission;
+        var groupNames = [];
+        ex.questions.forEach(function(q, qi){
+          var qBox = el('div', ''); qBox.style.marginTop = '12px';
+          qBox.appendChild(el('div', '', '<b>' + (qi+1) + '. ' + esc(q.text) + '</b>'));
+          var groupName = 'q' + qi;
+          var myAns = already ? already.answers[qi] : null;
+          q.options.forEach(function(optText, oi){
+            var row = el('label', '');
+            row.style.display = 'flex'; row.style.alignItems = 'center'; row.style.gap = '8px'; row.style.marginTop = '4px';
+            var inp = document.createElement('input'); inp.type = 'radio'; inp.name = groupName; inp.value = oi;
+            if(already){ inp.disabled = true; if(myAns === oi) inp.checked = true; }
+            row.appendChild(inp);
+            var span = document.createElement('span');
+            var txt = esc(optText);
+            if(already && ('correct_index' in q)){
+              if(oi === q.correct_index) txt = '<b style="color:var(--teal)">' + txt + ' ✓</b>';
+              else if(oi === myAns) txt = '<span style="color:var(--red)">' + txt + ' ✗</span>';
+            }
+            span.innerHTML = txt;
+            row.appendChild(span);
+            qBox.appendChild(row);
+          });
+          card.appendChild(qBox);
+          groupNames.push(groupName);
+        });
+        if(already){
+          card.appendChild(el('div', 'ok', 'Natija: ' + already.score + '/' + already.total));
+        } else {
+          var submitBtn = el('button', 'btn', 'Yuborish');
+          submitBtn.style.width = '100%'; submitBtn.style.marginTop = '14px';
+          var msg = el('div', '');
+          submitBtn.addEventListener('click', function(){
+            var answers = groupNames.map(function(name){
+              var checked = card.querySelector('input[name="' + name + '"]:checked');
+              return checked ? Number(checked.value) : -1;
+            });
+            api('/api/exams/submit', {method:'POST', body:{id: id, answers: answers}}).then(function(r){
+              msg.innerHTML = '<div class="ok">Natija: ' + r.score + '/' + r.total + '</div>';
+              setTimeout(function(){ renderExams(); }, 1500);
+            }).catch(function(e){ msg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+          });
+          card.appendChild(submitBtn);
+          card.appendChild(msg);
+        }
+        mainArea.appendChild(card);
+        var backBtn = el('button', 'btn secondary', '← Orqaga');
+        backBtn.style.width = '100%'; backBtn.style.marginTop = '10px';
+        backBtn.addEventListener('click', renderExams);
+        mainArea.appendChild(backBtn);
+      });
+    }
+    load();
+  }
+
+  // ---------- Kutubxona ----------
+  function renderLibrary(){
+    var canManage = (ME.role === 'teacher' || ME.role === 'admin');
+    function load(){ api('/api/library').then(draw); }
+    function draw(d){
+      mainArea.innerHTML = '';
+      if(canManage){
+        var upCard = el('div', 'card');
+        upCard.appendChild(el('div', 'section-title', 'Fayl yuklash'));
+        upCard.appendChild(el('label', '', 'Sarlavha'));
+        var titleInp = el('input', ''); titleInp.type = 'text'; titleInp.placeholder = 'masalan: Matematika darsligi';
+        upCard.appendChild(titleInp);
+        upCard.appendChild(el('label', '', 'Fayl'));
+        var fileInp = document.createElement('input'); fileInp.type = 'file';
+        upCard.appendChild(fileInp);
+        var upBtn = el('button', 'btn', 'Yuklash'); upBtn.style.width = '100%'; upBtn.style.marginTop = '10px';
+        var upMsg = el('div', '');
+        upBtn.addEventListener('click', function(){
+          var title = titleInp.value.trim();
+          var file = fileInp.files[0];
+          if(!title || !file){ upMsg.innerHTML = '<div class="err">Sarlavha va faylni tanlang.</div>'; return; }
+          if(file.size > 15*1024*1024){ upMsg.innerHTML = '<div class="err">Fayl 15MB dan katta bo\'lmasin.</div>'; return; }
+          upMsg.innerHTML = '<div class="muted">Yuklanmoqda...</div>';
+          var reader = new FileReader();
+          reader.onload = function(){
+            var b64 = String(reader.result).split(',')[1] || '';
+            api('/api/library/upload', {method:'POST', body:{title: title, filename: file.name, content_base64: b64}}).then(function(){
+              upMsg.innerHTML = '<div class="ok">Yuklandi.</div>';
+              titleInp.value = ''; fileInp.value = '';
+              setTimeout(load, 1000);
+            }).catch(function(e){ upMsg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
+          };
+          reader.readAsDataURL(file);
+        });
+        upCard.appendChild(upBtn);
+        upCard.appendChild(upMsg);
+        mainArea.appendChild(upCard);
+      }
+      var listCard = el('div', 'card');
+      listCard.appendChild(el('div', 'section-title', "Fayllar (" + (d.list||[]).length + ')'));
+      if((d.list||[]).length === 0) listCard.appendChild(el('div', 'empty-msg', "Hali fayl yo'q."));
+      (d.list||[]).forEach(function(f){
+        var wrap = el('div', ''); wrap.style.borderTop = '1px solid var(--border)'; wrap.style.padding = '10px 0';
+        var sizeKb = Math.round((f.size||0)/1024);
+        wrap.appendChild(el('div', '', '<b>' + esc(f.title) + '</b><br><span class="muted">' + esc(f.filename) + ' · ' + sizeKb + ' KB</span>'));
+        var btns = el('div', 'row'); btns.style.marginTop = '8px'; btns.style.gap = '6px';
+        var dl = el('a', 'btn secondary', 'Yuklab olish');
+        dl.href = '/api/library/download?id=' + f.id; dl.style.textDecoration = 'none'; dl.style.textAlign = 'center';
+        btns.appendChild(dl);
+        if(canManage){
+          var delBtn = el('button', 'btn danger', "O'chirish");
+          delBtn.addEventListener('click', function(){
+            if(!confirmLike("O'chirilsinmi: " + f.title + '?')) return;
+            api('/api/library/delete', {method:'POST', body:{id: f.id}}).then(load);
+          });
+          btns.appendChild(delBtn);
+        }
+        wrap.appendChild(btns);
+        listCard.appendChild(wrap);
+      });
+      mainArea.appendChild(listCard);
+    }
+    load();
   }
 
   // ---------- Davomat (o'qituvchi) ----------
