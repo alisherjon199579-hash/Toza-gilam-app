@@ -157,6 +157,28 @@
     if(html !== undefined) e.innerHTML = html;
     return e;
   }
+  // Telefon kamerasidagi katta (5-15MB) rasmlarni yuklashdan oldin kichraytiradi,
+  // shunda sekin mobil internetda so'rov "osilib qolmaydi" va tezroq yuboriladi.
+  function compressImageFile(file, maxDim, quality, cb){
+    var reader = new FileReader();
+    reader.onload = function(){
+      var img = new Image();
+      img.onload = function(){
+        var scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        var w = Math.max(1, Math.round(img.width * scale));
+        var h = Math.max(1, Math.round(img.height * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        var dataUrl = canvas.toDataURL('image/jpeg', quality);
+        cb(dataUrl.split(',')[1] || '');
+      };
+      img.onerror = function(){ cb(null); };
+      img.src = String(reader.result);
+    };
+    reader.onerror = function(){ cb(null); };
+    reader.readAsDataURL(file);
+  }
   function todayStr(){
     var d = new Date();
     var tz = new Date(d.getTime() - d.getTimezoneOffset()*60000);
@@ -408,16 +430,17 @@
       btn.addEventListener('click', function(){
         var file = fileInp.files[0];
         if(!file){ msg.innerHTML = '<div class="err">Chek rasmini tanlang.</div>'; return; }
-        if(file.size > 15*1024*1024){ msg.innerHTML = '<div class="err">Fayl 15MB dan katta bo\'lmasin.</div>'; return; }
-        var reader = new FileReader();
-        reader.onload = function(){
-          var b64 = String(reader.result).split(',')[1] || '';
+        if(file.size > 30*1024*1024){ msg.innerHTML = '<div class="err">Fayl juda katta. Iltimos, boshqa rasm tanlang.</div>'; return; }
+        msg.innerHTML = '<div class="muted">Tayyorlanmoqda...</div>';
+        // Telefon kamerasidagi asl rasm juda katta (5-15MB) bo'lishi mumkin -
+        // sekin internetda so'rov osilib qolmasligi uchun avval kichraytiramiz.
+        compressImageFile(file, 1600, 0.82, function(b64){
+          if(!b64){ msg.innerHTML = '<div class="err">Rasmni o\'qib bo\'lmadi. Boshqa rasm tanlang.</div>'; return; }
           msg.innerHTML = '<div class="muted">Yuborilmoqda...</div>';
-          api('/api/payment/submit', {method:'POST', body:{content_base64: b64, filename: file.name}}).then(function(){
+          api('/api/payment/submit', {method:'POST', body:{content_base64: b64, filename: 'chek.jpg'}}).then(function(){
             checkPaymentThenBoot();
           }).catch(function(e){ msg.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
-        };
-        reader.readAsDataURL(file);
+        });
       });
       card.appendChild(btn);
       card.appendChild(msg);

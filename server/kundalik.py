@@ -991,7 +991,19 @@ class H(http.server.BaseHTTPRequestHandler):
             ln = int(self.headers.get('Content-Length', 0) or 0)
         except Exception:
             ln = 0
-        if ln <= 0 or ln > 20_000_000:
+        if ln <= 0:
+            return {}
+        if ln > 90_000_000:
+            # Juda katta so'rovni ham oxirigacha o'qib tashlaymiz - aks holda
+            # soket to'liq o'qilmay qolib, mijoz tarafda so'rov "osilib qoladi"
+            # yoki ulanish uzilib ketadi (masalan, telefon kamerasidagi katta
+            # chek rasmini yuklashda shu muammo bo'lgan).
+            remaining = ln
+            while remaining > 0:
+                chunk = self.rfile.read(min(1 << 20, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
             return {}
         try:
             return json.loads(self.rfile.read(ln).decode('utf-8') or '{}')
