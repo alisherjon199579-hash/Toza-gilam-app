@@ -124,6 +124,23 @@
   function fmtDate(s){
     var p = s.split('-'); return p[2] + '.' + p[1] + '.' + p[0];
   }
+  function parentLink(token){
+    return location.origin + '/p/' + token;
+  }
+  function copyText(text, feedbackEl){
+    var done = function(){
+      if(feedbackEl){
+        var old = feedbackEl.textContent;
+        feedbackEl.textContent = 'Nusxalandi!';
+        setTimeout(function(){ feedbackEl.textContent = old; }, 1500);
+      }
+    };
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done).catch(function(){ done(); });
+    } else {
+      done();
+    }
+  }
 
   var loginScreen = document.getElementById('loginScreen');
   var appEl = document.getElementById('app');
@@ -330,7 +347,7 @@
             'Login: <b>' + esc(info.login) + '</b> · PIN: <b>' + esc(info.pin) + '</b>' +
             '</div>';
           nameInp.value = ''; classInp.value = '';
-          load();
+          setTimeout(load, 6000);
         }).catch(function(e){ resultBox.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
       });
       addCard.appendChild(addBtn);
@@ -508,10 +525,17 @@
           resultBox.innerHTML = '<div class="credbox">' +
             '<b>' + esc(info.full_name) + '</b> qo\'shildi.<br>' +
             "O'quvchi login: <b>" + esc(info.student_login) + '</b> · PIN: <b>' + esc(info.student_pin) + '</b><br>' +
-            'Ota-ona login: <b>' + esc(info.parent_login) + '</b> <span class="muted">(PIN kerak emas, faqat login)</span>' +
+            "Ota-onaga shu havolani yuboring (parol kerak emas):<br>" +
+            '<code style="word-break:break-all;">' + esc(parentLink(info.parent_login)) + '</code>' +
             '</div>';
+          var copyBtn = el('button', 'btn secondary', 'Havolani nusxalash');
+          copyBtn.style.width = '100%'; copyBtn.style.marginTop = '8px';
+          var copyFb = el('span', 'muted', '');
+          copyBtn.addEventListener('click', function(){ copyText(parentLink(info.parent_login), copyFb); });
+          resultBox.appendChild(copyBtn);
+          resultBox.appendChild(copyFb);
           nameInp.value = '';
-          load();
+          setTimeout(load, 15000);
         }).catch(function(e){ resultBox.innerHTML = '<div class="err">' + esc(e) + '</div>'; });
       });
       addCard.appendChild(addBtn);
@@ -538,10 +562,19 @@
         var detail = el('div', 'hidden');
         detail.innerHTML = '<div class="credbox">' +
           "O'quvchi login: <b>" + esc(s.student_login || '—') + '</b> ' +
-          '<a href="#" data-k="' + esc(s.student_login) + '" class="rp">(PIN tiklash)</a><br>' +
-          'Ota-ona login: <b>' + esc(s.parent_login || '—') + '</b> <span class="muted">(PIN kerak emas)</span>' +
-          '<div class="rpresult"></div></div>';
+          '<a href="#" data-k="' + esc(s.student_login) + '" class="rp">(PIN tiklash)</a>' +
+          '<div class="rpresult"></div>' +
+          '<div style="margin-top:8px;">Ota-ona havolasi (parol kerak emas):<br>' +
+          '<code class="plink" style="word-break:break-all;">' + esc(parentLink(s.parent_login)) + '</code></div>' +
+          '</div>';
+        var linkBtns = el('div', 'row'); linkBtns.style.gap = '6px'; linkBtns.style.marginTop = '8px';
+        var copyLinkBtn = el('button', 'btn secondary', 'Nusxalash');
+        var regenBtn = el('button', 'btn secondary', 'Yangi havola');
+        linkBtns.appendChild(copyLinkBtn); linkBtns.appendChild(regenBtn);
+        var linkFb = el('div', '');
         wrap.appendChild(detail);
+        detail.appendChild(linkBtns);
+        detail.appendChild(linkFb);
         toggleBtn.addEventListener('click', function(){ detail.classList.toggle('hidden'); });
         delBtn.addEventListener('click', function(){
           if(!confirmLike("O'chirilsinmi: " + s.full_name + '?')) return;
@@ -554,6 +587,17 @@
             api('/api/students/reset_pin', {method:'POST', body:{login: login}}).then(function(r){
               detail.querySelector('.rpresult').innerHTML = '<div class="ok">Yangi PIN (' + esc(login) + '): <b>' + esc(r.pin) + '</b></div>';
             });
+          });
+        });
+        copyLinkBtn.addEventListener('click', function(){
+          copyText(detail.querySelector('.plink').textContent, linkFb);
+        });
+        regenBtn.addEventListener('click', function(){
+          if(!confirmLike("Eski havola ishlamay qoladi. Yangi havola yaratilsinmi?")) return;
+          api('/api/students/regen_parent_link', {method:'POST', body:{student_id: s.student_id}}).then(function(r){
+            s.parent_login = r.parent_login;
+            detail.querySelector('.plink').textContent = parentLink(r.parent_login);
+            linkFb.innerHTML = '<div class="ok">Yangi havola tayyor.</div>';
           });
         });
         listCard.appendChild(wrap);
@@ -799,6 +843,11 @@
   }
 
   // ---------- ishga tushirish ----------
+  if(location.search.indexOf('havola_xato=1') !== -1){
+    document.getElementById('li_err').innerHTML =
+      '<div class="err">Bu havola endi ishlamaydi. O\'qituvchingizdan yangi havola so\'rang.</div>';
+    history.replaceState(null, '', location.pathname);
+  }
   api('/api/app_info').then(function(info){
     if(info && info.app_name){
       document.title = info.app_name;

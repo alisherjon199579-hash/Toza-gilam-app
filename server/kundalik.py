@@ -166,6 +166,13 @@ def unique_login(c, base):
     return login
 
 
+def unique_token(c):
+    while True:
+        tok = secrets.token_urlsafe(9)
+        if not c.execute('SELECT 1 FROM users WHERE login=?', (tok,)).fetchone():
+            return tok
+
+
 def create_admin_if_missing():
     c = db()
     row = c.execute("SELECT id FROM users WHERE role='admin' LIMIT 1").fetchone()
@@ -215,20 +222,20 @@ def add_student(class_id, full_name):
         sid = cur.lastrowid
         base = slugify(full_name)
         s_login = unique_login(c, base)
-        p_login = unique_login(c, base + 'ota')
+        p_token = unique_token(c)
         s_salt = secrets.token_hex(8)
         s_pin = gen_pin()
         c.execute('INSERT INTO users(role, login, pin_hash, salt, name, class_id, student_id, active) '
                   'VALUES(?,?,?,?,?,?,?,1)',
                   ('student', s_login, hash_pin(s_pin, s_salt), s_salt, full_name, None, sid))
-        # ota-ona: PIN YO'Q (pin_hash/salt = NULL) - faqat login bilan kiradi
+        # ota-ona: parol/login YO'Q - shaxsiy havola (token) orqali to'g'ridan-to'g'ri kiradi
         c.execute('INSERT INTO users(role, login, pin_hash, salt, name, class_id, student_id, active) '
                   'VALUES(?,?,?,?,?,?,?,1)',
-                  ('parent', p_login, None, None, full_name + ' (ota-ona)', None, sid))
+                  ('parent', p_token, None, None, full_name + ' (ota-ona)', None, sid))
         c.commit()
         return {'student_id': sid, 'full_name': full_name,
                 'student_login': s_login, 'student_pin': s_pin,
-                'parent_login': p_login}
+                'parent_login': p_token}
     except Exception:
         c.rollback()
         raise
@@ -251,6 +258,19 @@ def reset_pin(login):
     c.commit()
     c.close()
     return pin
+
+
+def regen_parent_link(student_id):
+    c = db()
+    row = c.execute("SELECT id FROM users WHERE student_id=? AND role='parent'", (student_id,)).fetchone()
+    if not row:
+        c.close()
+        return None
+    new_token = unique_token(c)
+    c.execute('UPDATE users SET login=? WHERE id=?', (new_token, row['id']))
+    c.commit()
+    c.close()
+    return new_token
 
 
 def cleanup_sessions(c):
@@ -327,6 +347,8 @@ class H(http.server.BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
         try:
+            if u.path.startswith('/p/'):
+                return self.parent_link_login(urllib.parse.unquote(u.path[len('/p/'):]))
             if u.path == '/' or u.path == '/index.html':
                 return self.serve_index()
             if u.path == '/api/me':
@@ -379,6 +401,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.api_student_delete(b)
             if u.path == '/api/students/reset_pin':
                 return self.api_reset_pin(b)
+            if u.path == '/api/students/regen_parent_link':
+                return self.api_regen_parent_link(b)
             if u.path == '/api/subjects/add':
                 return self.api_subject_add(b)
             if u.path == '/api/subjects/rename':
@@ -419,6 +443,27 @@ class H(http.server.BaseHTTPRequestHandler):
         return self.send(200, raw=data, ctype='text/html; charset=utf-8')
 
     # ---- auth ----
+    def parent_link_login(self, token):
+        c = db()
+        row = c.execute("SELECT id FROM users WHERE login=? AND role='parent' AND active=1", (token,)).fetchone()
+        if not row:
+            c.close()
+            self.send_response(302)
+            self.send_header('Location', '/?havola_xato=1')
+            self.end_headers()
+            return
+        tok = secrets.token_hex(24)
+        cleanup_sessions(c)
+        c.execute('INSERT INTO sessions(token, user_id, created_at) VALUES(?,?,?)',
+                  (tok, row['id'], int(time.time())))
+        c.commit()
+        c.close()
+        cookie = 'sid=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Lax' % (tok, SESSION_MAX_AGE)
+        self.send_response(302)
+        self.send_header('Location', '/')
+        self.send_header('Set-Cookie', cookie)
+        self.end_headers()
+
     def api_login_lookup(self, b):
         login = str(b.get('login', '')).strip()
         if not login:
@@ -653,6 +698,22 @@ class H(http.server.BaseHTTPRequestHandler):
         if pin is None:
             return self.send(404, {'error': "Topilmadi."})
         return self.send(200, {'login': login, 'pin': pin})
+
+    def api_regen_parent_link(self, b):
+        me = self.auth()
+        if not me or me['role'] != 'teacher':
+            return self.send(403, {'error': "Faqat o'qituvchi uchun."})
+        sid = b.get('student_id')
+        c = db()
+        row = c.execute('SELECT class_id FROM students WHERE id=?', (sid,)).fetchone()
+        if not row or row['class_id'] != me['class_id']:
+            c.close()
+            return self.send(403, {'error': "Bu o'quvchi sizning sinfingizda emas."})
+        c.close()
+        token = regen_parent_link(sid)
+        if token is None:
+            return self.send(404, {'error': "Topilmadi."})
+        return self.send(200, {'parent_login': token})
 
     # ---- fanlar (umumiy) ----
     def api_subjects(self):
