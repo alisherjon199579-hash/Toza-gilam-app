@@ -1,0 +1,118 @@
+{
+  "intents": {
+    "operator": [
+      "operator",
+      "odam bilan",
+      "оператор",
+      "menejer",
+      "menedjer"
+    ],
+    "order": [
+      "buyurtma",
+      "zakaz",
+      "заказ",
+      "olib keting",
+      "olib ketinglar",
+      "yuvdirmoqchi",
+      "yuvdirish kerak",
+      "yuvdirmoq"
+    ],
+    "term": [
+      "necha kun",
+      "qancha vaqt",
+      "qachon tayyor",
+      "muddat",
+      "срок",
+      "kunda"
+    ],
+    "price": [
+      "narx",
+      "qancha",
+      "necha pul",
+      "necha so'm",
+      "nech pul",
+      "цена",
+      "сколько",
+      "стоит",
+      "price",
+      "narxi",
+      "pulga",
+      "kvadrat"
+    ],
+    "address": [
+      "manzil",
+      "qayerda",
+      "qayerdasiz",
+      "adres",
+      "адрес",
+      "где",
+      "lokatsiya",
+      "joylashuv",
+      "location"
+    ],
+    "hours": [
+      "ish vaqti",
+      "soat nechada",
+      "nechagacha",
+      "qachon ochiq",
+      "график",
+      "ochiqmi",
+      "vaqti"
+    ],
+    "phone": [
+      "telefon",
+      "raqam",
+      "nomer",
+      "номер",
+      "tel ",
+      "aloqa",
+      "bog'lan"
+    ],
+    "delivery": [
+      "dostavka",
+      "yetkaz",
+      "доставка",
+      "olib kel",
+      "olib ket",
+      "bepul"
+    ],
+    "hello": [
+      "salom",
+      "assalom",
+      "привет",
+      "здравствуйте",
+      "hello",
+      "hi",
+      "xayrli",
+      "qalay"
+    ]
+  },
+  "comment_intents": [
+    "price",
+    "order",
+    "address",
+    "phone",
+    "delivery"
+  ],
+  "answers": {
+    "hello": "Assalomu alaykum! 👋 Toza Gilam — gilam yuvish xizmati.\n\nYozing:\n💰 «narx» — narxlar\n📍 «manzil» — manzil\n🚚 «yetkazish» — dostavka\n🧺 «buyurtma» — buyurtma berish",
+    "price": "💰 Narxlar:\n• Gilam — 12 000 so'm / kv.m\n• Adyol — 60 000 so'm\n• Ko'rpa — 70 000 so'm\n• Ko'rpacha: 2 m — 40 000, 2.5 m — 45 000, 3 m — 50 000 so'm\n• Yostiq — 30 000 so'm\n\n🚚 Olib ketish va yetkazish — BEPUL!\nBuyurtma berish uchun «buyurtma» deb yozing.",
+    "address": "📍 Gijduvon tumani, Sarvarida.\n🚚 Siz tomonga o'zimiz kelib, gilamni olib ketamiz va yuvib olib kelamiz — bepul.\n\nBuyurtma uchun «buyurtma» deb yozing.",
+    "hours": "⏰ Ish vaqti: 08:00 – 21:00 (har kuni).",
+    "phone": "📞 +998 93 841 89 00\nYoki shu yerda «buyurtma» deb yozing — o'zimiz bog'lanamiz.",
+    "delivery": "🚚 Olib ketish va yetkazib berish BEPUL. Gilam 6–7 kunda tayyor bo'ladi.\n«buyurtma» deb yozing — ma'lumotlaringizni olib, haydovchini yuboramiz.",
+    "term": "⏳ Gilam odatda 6–7 kunda tayyor bo'ladi, so'ng o'zimiz yetkazib beramiz."
+  },
+  "texts": {
+    "ask_name": "Buyurtma uchun ismingizni yozing 🙂\n(bekor qilish: «bekor»)",
+    "ask_phone": "Telefon raqamingizni yozing (masalan: +998901234567):",
+    "bad_phone": "Raqam noto'g'ri. Iltimos, +998901234567 ko'rinishida yozing:",
+    "ask_addr": "Manzilingizni yozing (tuman, mahalla, ko'cha, uy):",
+    "order_done": "✅ Rahmat! Buyurtmangiz qabul qilindi. Tez orada siz bilan bog'lanamiz.\n📞 +998 93 841 89 00",
+    "cancel": "Bekor qilindi. Yana yordam kerak bo'lsa, yozing 🙂",
+    "operator": "Operatorga xabar berdik, tez orada javob beradi 🙏\n📞 +998 93 841 89 00",
+    "fallback": "Xabaringiz uchun rahmat! 🙏 Operatorimiz tez orada javob beradi.\n\nShu orasida: «narx», «manzil», «yetkazish» yoki «buyurtma» deb yozishingiz mumkin.\n📞 +998 93 841 89 00",
+    "comment_reply": "Javobni Direct'ga yubordik 📩",
+    "more": "Buyurtma berish uchun «buyurtma» deb yozing 🙂"
+  }
+}
