@@ -222,6 +222,8 @@ const API_BASE = "https://toza-gilam.uz/davomat-api";
 const APP_VERSION = "1.0";
 const NATIVE = window.DavomatNative || null;
 const $ = id => document.getElementById(id);
+// xatolar foydalanuvchiga xabar sifatida ko'rsatiladi - konsolga qayta chiqarmaymiz
+window.addEventListener('unhandledrejection', e => e.preventDefault());
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const OYLAR = ['Yanvar','Fevral','Mart','Aprel','May','Iyun','Iyul','Avgust','Sentabr','Oktabr','Noyabr','Dekabr'];
 const KUNLAR = ['Yakshanba','Dushanba','Seshanba','Chorshanba','Payshanba','Juma','Shanba'];
@@ -236,7 +238,7 @@ const ERR = {
 let TOKEN = localStorage.getItem('davomat_token') || '';
 let ME = null;
 
-function toast(m, ms){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),ms||2800)}
+function toast(m, ms){document.querySelectorAll('.toast').forEach(x=>x.remove());const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),ms||2800)}
 function busy(txt){ if(txt===false){$('busy').classList.add('hidden');return} $('busyTxt').textContent=txt; $('busy').classList.remove('hidden') }
 function openModal(html){$('mBox').innerHTML=html;$('modal').classList.remove('hidden')}
 function closeModal(){$('modal').classList.add('hidden');$('mBox').innerHTML=''}
@@ -329,7 +331,7 @@ function getLocation(){
     }
     if(!navigator.geolocation) return reject(new Error("Joylashuv ishlamaydi"));
     navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy,mock:false}),
-      e=>reject(new Error(e.code===1?"Joylashuvga ruxsat bering":"Joylashuvni aniqlab bo'lmadi")),{enableHighAccuracy:true,timeout:20000,maximumAge:30000});
+      e=>reject(new Error(e.code===1?"Joylashuvga ruxsat bering":"Joylashuvni aniqlab bo'lmadi")),{enableHighAccuracy:true,timeout:20000,maximumAge:0});
   });
 }
 

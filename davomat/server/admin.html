@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Davomat — Rahbar paneli</title>
+<style>
+  :root{--bg:#f3f5f9;--card:#fff;--ink:#1d2433;--muted:#6b7385;--line:#e3e7ee;--pri:#0f766e;--pri2:#14b8a6;--ok:#16a34a;--warn:#d97706;--bad:#dc2626;--off:#64748b}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
+  header{background:var(--pri);color:#fff;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
+  header h1{margin:0;font-size:18px}
+  header button{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:8px;padding:7px 12px;font-size:14px}
+  nav{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:52px;z-index:4}
+  nav button{flex:0 0 auto;border:1px solid var(--line);background:#fff;border-radius:20px;padding:7px 14px;font-size:14px;color:var(--ink)}
+  nav button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+  main{padding:12px;max-width:980px;margin:0 auto}
+  .card{background:var(--card);border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .grow{flex:1}
+  input,select,textarea{font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;width:100%}
+  label{display:block;font-size:13px;color:var(--muted);margin:8px 0 4px}
+  .btn{border:0;border-radius:8px;padding:10px 14px;font:inherit;background:var(--pri);color:#fff;cursor:pointer}
+  .btn.sec{background:#e8edf3;color:var(--ink)}
+  .btn.bad{background:var(--bad)}
+  .btn.sm{padding:6px 10px;font-size:13px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+  .stat{background:#fff;border-radius:12px;padding:10px;text-align:center}
+  .stat b{display:block;font-size:22px}
+  .stat span{font-size:12px;color:var(--muted)}
+  .emp{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+  .emp:first-child{border-top:0}
+  .emp .info{flex:1;min-width:0}
+  .emp .name{font-weight:600}
+  .muted{color:var(--muted);font-size:13px}
+  .tag{display:inline-block;padding:2px 9px;border-radius:12px;font-size:12px;font-weight:600;color:#fff}
+  .t-keldi{background:var(--ok)}.t-kechikdi{background:var(--warn)}.t-kelmadi{background:var(--bad)}.t-dam{background:var(--off)}
+  .thumbs img{width:54px;height:54px;object-fit:cover;border-radius:8px;margin-right:4px;cursor:pointer;background:#ddd}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+  .scroll{overflow-x:auto}
+  .cell{cursor:pointer;border-radius:6px;padding:4px 6px;font-size:12px;text-align:center}
+  .cell.off{background:#eef1f5;color:var(--off)}
+  .cell.work{background:#e6f6f4;color:var(--pri)}
+  .cell.custom{outline:2px solid var(--pri2)}
+  #login{max-width:360px;margin:60px auto}
+  .hidden{display:none!important}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+  .modal .box{background:#fff;width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:16px;max-height:90vh;overflow:auto}
+  .modal img.big{width:100%;border-radius:10px}
+  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1d2433;color:#fff;padding:10px 16px;border-radius:10px;z-index:30;font-size:14px}
+  .days label{display:inline-flex;align-items:center;gap:4px;margin-right:10px;color:var(--ink);font-size:14px}
+  .days input{width:auto}
+  @media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div id="login" class="card">
+  <h2 style="margin-top:0">Rahbar paneli</h2>
+  <label>Parol</label>
+  <input id="pw" type="password" autocomplete="current-password">
+  <div style="height:10px"></div>
+  <button class="btn" style="width:100%" onclick="doLogin()">Kirish</button>
+  <p id="loginErr" class="muted" style="color:var(--bad)"></p>
+</div>
+
+<div id="app" class="hidden">
+  <header><h1 id="company">Davomat</h1><button onclick="logout()">Chiqish</button></header>
+  <nav id="tabs">
+    <button data-t="today" class="on">Bugun</button>
+    <button data-t="emps">Xodimlar</button>
+    <button data-t="report">Hisobot</button>
+    <button data-t="shifts">Smenalar</button>
+    <button data-t="ann">E'lonlar</button>
+    <button data-t="games">O'yinlar</button>
+    <button data-t="settings">Sozlamalar</button>
+  </nav>
+  <main>
+    <section id="t-today">
+      <div class="card row"><input type="date" id="dayPick" class="grow" onchange="loadDay()"><button class="btn sec" onclick="loadDay()">Yangilash</button></div>
+      <div class="stats" id="dayStats"></div>
+      <div class="card" id="dayList"></div>
+    </section>
+
+    <section id="t-emps" class="hidden">
+      <div class="card"><button class="btn" onclick="editEmp()">+ Yangi xodim</button></div>
+      <div class="card" id="empList"></div>
+    </section>
+
+    <section id="t-report" class="hidden">
+      <div class="card row"><input type="month" id="monthPick" class="grow" onchange="loadReport()"><button class="btn sec" onclick="downloadCsv()">Excel (CSV)</button></div>
+      <div class="card scroll" id="reportBox"></div>
+    </section>
+
+    <section id="t-shifts" class="hidden">
+      <div class="card row"><input type="date" id="shiftFrom" class="grow" onchange="loadShifts()"><button class="btn sec" onclick="shiftWeek(-7)">‹</button><button class="btn sec" onclick="shiftWeek(7)">›</button></div>
+      <div class="card scroll" id="shiftBox"></div>
+      <p class="muted">Katakni bosib smena vaqtini yoki dam olish kunini belgilang. Ramkali kataklar — maxsus belgilangan.</p>
+    </section>
+
+    <section id="t-ann" class="hidden">
+      <div class="card"><label>Yangi e'lon (barcha xodimlarga ko'rinadi)</label><textarea id="annText" rows="3"></textarea><div style="height:8px"></div><button class="btn" onclick="addAnn()">Yuborish</button></div>
+      <div class="card" id="annList"></div>
+    </section>
+
+    <section id="t-games" class="hidden"><div class="card" id="gamesBox"></div></section>
+
+    <section id="t-settings" class="hidden">
+      <div class="card">
+        <label>Firma nomi</label><input id="s_company_name">
+        <div class="row"><div class="grow"><label>Ish boshlanishi</label><input id="s_work_start" type="time"></div><div class="grow"><label>Ish tugashi</label><input id="s_work_end" type="time"></div></div>
+        <label>Ish kunlari</label>
+        <div class="days" id="s_days"></div>
+        <label>Kechikishga ruxsat (daqiqa)</label><input id="s_late_grace_min" type="number" min="0">
+        <label>Ish joyi koordinatasi (kenglik, uzunlik)</label>
+        <div class="row"><input id="s_work_lat" class="grow" placeholder="41.31"><input id="s_work_lng" class="grow" placeholder="69.28"></div>
+        <div style="height:6px"></div>
+        <button class="btn sec sm" onclick="useMyLocation()">Hozirgi joyimni ish joyi qilish</button>
+        <label>Ruxsat etilgan masofa (metr)</label><input id="s_radius_m" type="number" min="0">
+        <label><input type="checkbox" id="s_require_location" style="width:auto"> Joylashuv majburiy</label>
+        <label><input type="checkbox" id="s_require_selfie" style="width:auto"> Selfi majburiy</label>
+        <div style="height:10px"></div>
+        <button class="btn" onclick="saveSettings()">Saqlash</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="modal" class="modal hidden" onclick="if(event.target===this)closeModal()"><div class="box" id="modalBox"></div></div>
+
+<script>
+const API = location.pathname.replace(/\/admin\/?$/, '');
+let TOKEN = localStorage.getItem('davomat_admin_token') || '';
+const DAYNAMES = ['Du','Se','Cho','Pa','Ju','Sha','Ya'];
+const ERR = {
+  parol_xato:"Parol noto'g'ri", ism_va_telefon_kerak:"Ism va telefon kerak", bu_telefon_band:"Bu telefon raqam band",
+  parol_qisqa:"Parol kamida 4 belgi", vaqt_notogri:"Vaqt noto'g'ri", koordinata_notogri:"Koordinata noto'g'ri",
+  raqam_notogri:"Raqam noto'g'ri", matn_bosh:"Matn bo'sh", kelish_vaqti_kerak:"Kelish vaqti kerak", notogri:"Ma'lumot noto'g'ri"
+};
+const $ = id => document.getElementById(id);
+// xatolar foydalanuvchiga xabar sifatida ko'rsatiladi - konsolga qayta chiqarmaymiz
+window.addEventListener('unhandledrejection', e => e.preventDefault());
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(m){document.querySelectorAll('.toast').forEach(x=>x.remove());const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2500)}
+function localISO(d){return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
+function hm(min){min=Math.round(min||0);return Math.floor(min/60)+' soat '+(min%60)+' daq'}
+
+async function api(path, body){
+  const opt = {headers:{'X-Admin-Token':TOKEN}};
+  if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
+  let r, d;
+  try{ r = await fetch(API+path, opt); d = await r.json(); }
+  catch(e){ toast("Server bilan aloqa yo'q"); throw e; }
+  if(r.status===401 && path!=='/admin/login'){ logout(); throw new Error('auth'); }
+  if(!d.ok){ toast(ERR[d.error]||d.error||'Xato'); throw new Error(d.error); }
+  return d;
+}
+
+async function doLogin(){
+  $('loginErr').textContent='';
+  try{
+    const r = await fetch(API+'/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value})});
+    const d = await r.json();
+    if(!d.ok){$('loginErr').textContent=ERR[d.error]||'Xato';return}
+    TOKEN=d.token; localStorage.setItem('davomat_admin_token',TOKEN); start();
+  }catch(e){$('loginErr').textContent="Server bilan aloqa yo'q"}
+}
+$('pw').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin()});
+function logout(){TOKEN='';localStorage.removeItem('davomat_admin_token');$('app').classList.add('hidden');$('login').classList.remove('hidden')}
+
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>showTab(b.dataset.t));
+function showTab(t){
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  document.querySelectorAll('main section').forEach(s=>s.classList.toggle('hidden',s.id!=='t-'+t));
+  ({today:loadDay,emps:loadEmps,report:loadReport,shifts:loadShifts,ann:loadAnn,games:loadGames,settings:loadSettings})[t]();
+}
+function openModal(html){$('modalBox').innerHTML=html;$('modal').classList.remove('hidden')}
+function closeModal(){$('modal').classList.add('hidden')}
+
+async function start(){
+  $('login').classList.add('hidden');$('app').classList.remove('hidden');
+  const now=new Date(); $('dayPick').value=localISO(now); $('monthPick').value=localISO(now).slice(0,7); $('shiftFrom').value=localISO(now);
+  try{const s=await api('/admin/settings'); $('company').textContent=s.settings.company_name||'Davomat';}catch(e){return}
+  loadDay();
+}
+
+// ---- Bugun
+const ST = {keldi:'Keldi',kechikdi:'Kechikdi',kelmadi:'Kelmadi',dam:'Dam olish'};
+function selfieUrl(eid,day,kind){return API+'/admin/selfie?employee_id='+eid+'&day='+day+'&kind='+kind+'&token='+encodeURIComponent(TOKEN)}
+async function loadDay(){
+  const day=$('dayPick').value; const d=await api('/admin/day?date='+day);
+  const c=d.counts;
+  $('dayStats').innerHTML=['keldi','kechikdi','kelmadi','dam'].map(k=>`<div class="stat"><b>${c[k]||0}</b><span>${ST[k]}</span></div>`).join('');
+  if(!d.items.length){$('dayList').innerHTML='<p class="muted">Hali xodim yo\'q. "Xodimlar" bo\'limidan qo\'shing.</p>';return}
+  $('dayList').innerHTML=d.items.map(it=>{
+    const a=it.attendance, e=it.employee;
+    let lines=`<div class="muted">Smena: ${it.shift.off?'dam olish kuni':esc(it.shift.start)+' – '+esc(it.shift.end)}</div>`;
+    if(a&&a.check_in){
+      lines+=`<div class="muted">Keldi: <b>${esc(a.check_in.slice(0,5))}</b>${a.late_min?` (${a.late_min} daq kechikdi)`:''}${a.in_dist!=null?` · ${Math.round(a.in_dist)} m`:''}${it.in_loc?` · <a target="_blank" href="https://maps.google.com/?q=${it.in_loc[0]},${it.in_loc[1]}">xarita</a>`:''}</div>`;
+      lines+=`<div class="muted">Ketdi: <b>${a.check_out?esc(a.check_out.slice(0,5)):'—'}</b>${a.worked_min?` · ${hm(a.worked_min)}`:''}${it.out_loc?` · <a target="_blank" href="https://maps.google.com/?q=${it.out_loc[0]},${it.out_loc[1]}">xarita</a>`:''}</div>`;
+      if(a.note) lines+=`<div class="muted">Izoh: ${esc(a.note)}</div>`;
+    }
+    const th=a?`<div class="thumbs">${a.in_selfie?`<img loading="lazy" src="${selfieUrl(e.id,d.date,'in')}" onclick="bigImg(this.src)">`:''}${a.out_selfie?`<img loading="lazy" src="${selfieUrl(e.id,d.date,'out')}" onclick="bigImg(this.src)">`:''}</div>`:'';
+    return `<div class="emp"><div class="info"><div class="row"><span class="name">${esc(e.name)}</span><span class="tag t-${it.status}">${ST[it.status]}</span></div>${lines}
+      <button class="btn sec sm" style="margin-top:6px" onclick='editAtt(${e.id},${esc(JSON.stringify(e.name))},"${d.date}",${esc(JSON.stringify(a?a.check_in:""))},${esc(JSON.stringify(a?a.check_out:""))})'>Tuzatish</button></div>${th}</div>`;
+  }).join('');
+}
+function bigImg(src){openModal(`<img class="big" src="${src}"><div style="height:10px"></div><button class="btn sec" style="width:100%" onclick="closeModal()">Yopish</button>`)}
+function editAtt(eid,name,day,cin,cout){
+  openModal(`<h3 style="margin-top:0">${esc(name)} — ${day}</h3>
+   <label>Kelgan vaqt</label><input id="a_in" type="time" value="${(cin||'').slice(0,5)}">
+   <label>Ketgan vaqt</label><input id="a_out" type="time" value="${(cout||'').slice(0,5)}">
+   <label><input type="checkbox" id="a_nolate" style="width:auto"> Kechikish hisoblanmasin</label>
+   <label>Izoh</label><input id="a_note" placeholder="Masalan: rahbar ruxsati bilan">
+   <p class="muted">Ikkala vaqtni bo'sh qoldirsangiz — bu kungi yozuv o'chiriladi.</p>
+   <div class="row"><button class="btn grow" onclick="saveAtt(${eid},'${day}')">Saqlash</button><button class="btn sec" onclick="closeModal()">Bekor</button></div>`);
+}
+async function saveAtt(eid,day){
+  await api('/admin/attendance',{employee_id:eid,day,check_in:$('a_in').value,check_out:$('a_out').value,no_late:$('a_nolate').checked,note:$('a_note').value||undefined});
+  closeModal();toast('Saqlandi');loadDay();
+}
+
+// ---- Xodimlar
+let EMPS=[];
+async function loadEmps(){
+  const d=await api('/admin/employees'); EMPS=d.employees;
+  if(!EMPS.length){$('empList').innerHTML='<p class="muted">Hali xodim yo\'q.</p>';return}
+  $('empList').innerHTML=EMPS.map(e=>`<div class="emp"><div class="info"><div class="name">${esc(e.name)} ${e.active?'':'<span class="tag t-dam">o\'chirilgan</span>'}</div>
+    <div class="muted">+${esc(e.phone)}${e.position?' · '+esc(e.position):''}</div></div>
+    <button class="btn sec sm" onclick="editEmp(${e.id})">Tahrirlash</button>
+    <button class="btn sm ${e.active?'bad':''}" onclick="toggleEmp(${e.id},${e.active?0:1})">${e.active?'O\'chirish':'Tiklash'}</button></div>`).join('');
+}
+function editEmp(id){
+  const e=EMPS.find(x=>x.id===id)||{name:'',phone:'',position:''};
+  openModal(`<h3 style="margin-top:0">${id?'Xodimni tahrirlash':'Yangi xodim'}</h3>
+   <label>Ism familiya</label><input id="e_name" value="${esc(e.name)}">
+   <label>Telefon (kirish uchun)</label><input id="e_phone" inputmode="tel" placeholder="90 123 45 67" value="${esc(e.phone)}">
+   <label>Lavozim</label><input id="e_pos" value="${esc(e.position)}">
+   <label>${id?'Yangi parol (o\'zgartirmasangiz bo\'sh qoldiring)':'Parol (kamida 4 belgi)'}</label><input id="e_pw">
+   <div style="height:10px"></div>
+   <div class="row"><button class="btn grow" onclick="saveEmp(${id||0})">Saqlash</button><button class="btn sec" onclick="closeModal()">Bekor</button></div>`);
+}
+async function saveEmp(id){
+  await api('/admin/employees',{id,name:$('e_name').value,phone:$('e_phone').value,position:$('e_pos').value,password:$('e_pw').value});
+  closeModal();toast('Saqlandi');loadEmps();
+}
+async function toggleEmp(id,active){
+  if(!active && !confirm('Xodim o\'chirilsinmi? U ilovaga kira olmaydi (ma\'lumotlari saqlanadi).'))return;
+  await api('/admin/employees/active',{id,active:!!active});loadEmps();
+}
+
+// ---- Hisobot
+async function loadReport(){
+  const d=await api('/admin/report?month='+$('monthPick').value);
+  if(!d.report.length){$('reportBox').innerHTML='<p class="muted">Ma\'lumot yo\'q.</p>';return}
+  $('reportBox').innerHTML=`<table><tr><th>Xodim</th><th>Keldi</th><th>Kechikdi</th><th>Jami kechikish</th><th>Ishladi</th><th>Kelmadi</th></tr>`+
+   d.report.map(r=>`<tr><td>${esc(r.employee.name)}</td><td>${r.present_days}</td><td>${r.late_days}</td><td>${r.late_total_min} daq</td><td>${hm(r.worked_min)}</td><td style="color:${r.absent_days?'var(--bad)':'inherit'}">${r.absent_days}</td></tr>`).join('')+'</table>';
+}
+function downloadCsv(){location.href=API+'/admin/report.csv?month='+$('monthPick').value+'&token='+encodeURIComponent(TOKEN)}
+
+// ---- Smenalar
+function shiftWeek(n){const d=new Date($('shiftFrom').value+'T12:00:00');d.setDate(d.getDate()+n);$('shiftFrom').value=localISO(d);loadShifts()}
+async function loadShifts(){
+  const d=await api('/admin/shifts?from='+$('shiftFrom').value+'&days=7');
+  if(!d.rows.length){$('shiftBox').innerHTML='<p class="muted">Hali xodim yo\'q.</p>';return}
+  const head=d.days.map(x=>{const dt=new Date(x+'T12:00:00');return `<th>${DAYNAMES[(dt.getDay()+6)%7]}<br><span class="muted">${x.slice(8)}.${x.slice(5,7)}</span></th>`}).join('');
+  $('shiftBox').innerHTML=`<table><tr><th>Xodim</th>${head}</tr>`+d.rows.map(r=>`<tr><td>${esc(r.employee.name)}</td>`+
+    r.days.map(s=>`<td><div class="cell ${s.off?'off':'work'} ${s.custom?'custom':''}" onclick='editShift(${r.employee.id},${esc(JSON.stringify(r.employee.name))},"${s.day}",${esc(JSON.stringify(s))})'>${s.off?'dam':esc(s.start)+'<br>'+esc(s.end)}</div></td>`).join('')+'</tr>').join('')+'</table>';
+}
+function editShift(eid,name,day,s){
+  openModal(`<h3 style="margin-top:0">${esc(name)} — ${day}</h3>
+   <label><input type="checkbox" id="sh_off" style="width:auto" ${s.off?'checked':''}> Dam olish kuni</label>
+   <div class="row"><div class="grow"><label>Boshlanishi</label><input id="sh_start" type="time" value="${esc(s.start)}"></div><div class="grow"><label>Tugashi</label><input id="sh_end" type="time" value="${esc(s.end)}"></div></div>
+   <label>Izoh</label><input id="sh_note" value="${esc(s.note||'')}">
+   <div style="height:10px"></div>
+   <div class="row"><button class="btn grow" onclick="saveShift(${eid},'${day}')">Saqlash</button>${s.custom?`<button class="btn sec" onclick="resetShift(${eid},'${day}')">Odatiyga qaytarish</button>`:''}<button class="btn sec" onclick="closeModal()">Bekor</button></div>`);
+}
+async function saveShift(eid,day){await api('/admin/shifts',{employee_id:eid,day,off:$('sh_off').checked,start:$('sh_start').value,end:$('sh_end').value,note:$('sh_note').value});closeModal();loadShifts()}
+async function resetShift(eid,day){await api('/admin/shifts',{employee_id:eid,day,reset:true});closeModal();loadShifts()}
+
+// ---- E'lonlar
+async function loadAnn(){
+  const d=await api('/admin/announcements');
+  $('annList').innerHTML=d.announcements.length?d.announcements.map(a=>`<div class="emp"><div class="info"><div style="white-space:pre-wrap">${esc(a.text)}</div><div class="muted">${esc(a.created_at.replace('T',' ').slice(0,16))}</div></div><button class="btn sm bad" onclick="delAnn(${a.id})">O'chirish</button></div>`).join(''):'<p class="muted">E\'lon yo\'q.</p>';
+}
+async function addAnn(){const t=$('annText').value.trim();if(!t)return;await api('/admin/announcements',{text:t});$('annText').value='';toast('Yuborildi');loadAnn()}
+async function delAnn(id){if(!confirm('O\'chirilsinmi?'))return;await api('/admin/announcements/delete',{id});loadAnn()}
+
+// ---- O'yinlar
+const GN={shaxmat:'Shaxmat',sudoku:'Sudoku',krestik:'Krestik-nolik',xotira:'Xotira'};
+async function loadGames(){
+  const d=await api('/admin/games');
+  $('gamesBox').innerHTML=d.top.length?`<table><tr><th>Xodim</th><th>O'yin</th><th>G'alaba</th><th>O'ynagan</th></tr>${d.top.map(r=>`<tr><td>${esc(r.name)}</td><td>${GN[r.game]||esc(r.game)}</td><td>${r.wins}</td><td>${r.played}</td></tr>`).join('')}</table>`:'<p class="muted">Hali hech kim o\'ynamagan.</p>';
+}
+
+// ---- Sozlamalar
+const SKEYS=['company_name','work_start','work_end','late_grace_min','work_lat','work_lng','radius_m'];
+async function loadSettings(){
+  const s=(await api('/admin/settings')).settings;
+  SKEYS.forEach(k=>$('s_'+k).value=s[k]||'');
+  $('s_require_location').checked=s.require_location==='1';$('s_require_selfie').checked=s.require_selfie==='1';
+  const wd=(s.work_days||'').split(',');
+  $('s_days').innerHTML=DAYNAMES.map((n,i)=>`<label><input type="checkbox" value="${i+1}" ${wd.includes(String(i+1))?'checked':''}>${n}</label>`).join('');
+}
+async function saveSettings(){
+  const b={};SKEYS.forEach(k=>b[k]=$('s_'+k).value);
+  b.require_location=$('s_require_location').checked?'1':'0';b.require_selfie=$('s_require_selfie').checked?'1':'0';
+  b.work_days=[...document.querySelectorAll('#s_days input:checked')].map(x=>x.value).join(',');
+  const d=await api('/admin/settings',b);$('company').textContent=d.settings.company_name||'Davomat';toast('Saqlandi');
+}
+function useMyLocation(){
+  if(!navigator.geolocation){toast('Joylashuv ishlamaydi');return}
+  toast('Joylashuv aniqlanmoqda...');
+  navigator.geolocation.getCurrentPosition(p=>{$('s_work_lat').value=p.coords.latitude.toFixed(6);$('s_work_lng').value=p.coords.longitude.toFixed(6);toast('Topildi. "Saqlash"ni bosing')},
+    ()=>toast('Joylashuvga ruxsat berilmadi'),{enableHighAccuracy:true,timeout:15000});
+}
+
+if(TOKEN) start();
+</script>
+</body>
+</html>
