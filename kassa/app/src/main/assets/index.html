@@ -148,8 +148,42 @@
   var K_USERS = "uykassa_users_v1";
   var K_SPENDERS = "uykassa_spenders_v1";
   var S_SESSION = "uykassa_session_user";
+  var K_DEVICE = "uykassa_device_id";
+  var K_PUSH_SEEN = "uykassa_push_seen";
 
   var entries = [], initialBalance = {UZS:0, USD:0}, savings = [], debts = [], bills = [], users = [], spenders = [];
+
+  // ============================================================ SYNC (oila a'zolari o'rtasida umumiy ma'lumot)
+  // Ilova asosan telefon ichida (localStorage) ishlaydi - internet bo'lmasa ham kirim-chiqim kiritish davom etadi.
+  // Internet bo'lsa, o'zgarishlar serverga yuboriladi va boshqa telefonlarga bildirishnoma orqali yetadi.
+  var SYNC_URL = "https://toza-gilam.uz/kassa-api";
+  var SYNC_KEY = "uk_9f3a7c2e51";
+  var deviceId = null;
+  try{
+    deviceId = localStorage.getItem(K_DEVICE);
+    if(!deviceId){ deviceId = uid(); localStorage.setItem(K_DEVICE, deviceId); }
+  }catch(e){ deviceId = uid(); }
+
+  function syncFetch(path, opts, timeoutMs){
+    if(typeof fetch !== "function") return Promise.reject(new Error("no fetch"));
+    var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+    var o = Object.assign({}, opts || {});
+    if(ctrl) o.signal = ctrl.signal;
+    var t = ctrl ? setTimeout(function(){ ctrl.abort(); }, timeoutMs || 5000) : null;
+    return fetch(SYNC_URL + path, o).finally(function(){ if(t) clearTimeout(t); });
+  }
+
+  // Har bir save* chaqirilganda, agar internet bo'lsa, shu qiymatni serverga yuboradi
+  // va (xabar matni berilsa) boshqa telefonlarga bildirishnoma navbatiga qo'yadi.
+  function syncToServer(key, value, notifTitle, notifBody){
+    try{
+      syncFetch("/api/state?key=" + encodeURIComponent(SYNC_KEY), {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({k:key, v:value, device:deviceId, title:notifTitle||"", body:notifBody||""})
+      }, 6000).catch(function(){});
+    }catch(e){}
+  }
 
   function loadAll(){
     try{ entries = JSON.parse(localStorage.getItem(K_ENTRIES) || "[]"); }catch(e){ entries = []; }
@@ -167,14 +201,76 @@
       try{ spenders = JSON.parse(spRaw) || []; }catch(e){ spenders = []; }
     }
   }
-  function saveEntries(){ try{ localStorage.setItem(K_ENTRIES, JSON.stringify(entries)); }catch(e){} }
-  function saveInitial(){ try{ localStorage.setItem(K_INITIAL, JSON.stringify(initialBalance)); }catch(e){} }
-  function saveSavings(){ try{ localStorage.setItem(K_SAVINGS, JSON.stringify(savings)); }catch(e){} }
-  function saveDebts(){ try{ localStorage.setItem(K_DEBTS, JSON.stringify(debts)); }catch(e){} }
-  function saveBills(){ try{ localStorage.setItem(K_BILLS, JSON.stringify(bills)); }catch(e){} }
-  function saveUsers(){ try{ localStorage.setItem(K_USERS, JSON.stringify(users)); }catch(e){} }
+
+  // Ilova ochilganda serverdagi umumiy holatni olishga urinadi (bor bo'lsa, shu ustun turadi).
+  // Internet bo'lmasa yoki server javob bermasa, telefonning o'zidagi (localStorage) nusxa bilan davom etiladi.
+  function fetchServerState(){
+    return syncFetch("/api/state?key=" + encodeURIComponent(SYNC_KEY), {method:"GET"}, 4000)
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(st){
+        if(!st) return false;
+        if(st.users && st.users.length){ users = st.users; try{ localStorage.setItem(K_USERS, JSON.stringify(users)); }catch(e){} }
+        if(st.entries){ entries = st.entries; try{ localStorage.setItem(K_ENTRIES, JSON.stringify(entries)); }catch(e){} }
+        if(st.initialBalance){ initialBalance = st.initialBalance; try{ localStorage.setItem(K_INITIAL, JSON.stringify(initialBalance)); }catch(e){} }
+        if(st.savings){ savings = st.savings; try{ localStorage.setItem(K_SAVINGS, JSON.stringify(savings)); }catch(e){} }
+        if(st.debts){ debts = st.debts; try{ localStorage.setItem(K_DEBTS, JSON.stringify(debts)); }catch(e){} }
+        if(st.bills){ bills = st.bills; try{ localStorage.setItem(K_BILLS, JSON.stringify(bills)); }catch(e){} }
+        if(st.spenders){ spenders = st.spenders; try{ localStorage.setItem(K_SPENDERS, JSON.stringify(spenders)); }catch(e){} }
+        return true;
+      })
+      .catch(function(){ return false; });
+  }
+
+  function saveEntries(){
+    try{ localStorage.setItem(K_ENTRIES, JSON.stringify(entries)); }catch(e){}
+    var last = entries[entries.length-1];
+    var txt = "Yozuvlar yangilandi";
+    if(last){
+      txt = (last.income ? ("+"+fmt(last.income,last.currency)+" "+curLabel(last.currency)+" kirim qo'shildi")
+                          : ("-"+fmt(last.expense,last.currency)+" "+curLabel(last.currency)+" chiqim qo'shildi"));
+    }
+    syncToServer("entries", entries, "Uy kassasi", txt);
+  }
+  function saveInitial(){
+    try{ localStorage.setItem(K_INITIAL, JSON.stringify(initialBalance)); }catch(e){}
+    syncToServer("initialBalance", initialBalance, "Uy kassasi", "Boshlang'ich qoldiq o'zgartirildi");
+  }
+  function saveSavings(){
+    try{ localStorage.setItem(K_SAVINGS, JSON.stringify(savings)); }catch(e){}
+    syncToServer("savings", savings, "Uy kassasi", "Jamg'arma yangilandi");
+  }
+  function saveDebts(){
+    try{ localStorage.setItem(K_DEBTS, JSON.stringify(debts)); }catch(e){}
+    syncToServer("debts", debts, "Uy kassasi", "Qarzlar ro'yxati yangilandi");
+  }
+  function saveBills(){
+    try{ localStorage.setItem(K_BILLS, JSON.stringify(bills)); }catch(e){}
+    syncToServer("bills", bills, "Uy kassasi", "To'lovlar yangilandi");
+  }
+  function saveUsers(){
+    try{ localStorage.setItem(K_USERS, JSON.stringify(users)); }catch(e){}
+    syncToServer("users", users, "", "");
+  }
   function saveSpenders(){ try{ localStorage.setItem(K_SPENDERS, JSON.stringify(spenders)); }catch(e){} }
   function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+
+  // Boshqa telefonlarda bo'lgan o'zgarishlarni tekshirib, bildirishnoma ko'rsatadi.
+  // Ilova ochiq turganda har 10 soniyada; yopiq bo'lsa, ilovaning android qismi buni alohida tekshiradi.
+  function pollPush(){
+    var since = 0;
+    try{ since = parseInt(localStorage.getItem(K_PUSH_SEEN) || "0", 10) || 0; }catch(e){}
+    syncFetch("/api/push/last?since=" + since + "&device=" + encodeURIComponent(deviceId) + "&key=" + encodeURIComponent(SYNC_KEY), {method:"GET"}, 4000)
+      .then(function(r){ return r.ok ? r.json() : []; })
+      .then(function(list){
+        if(!list || !list.length) return;
+        list.forEach(function(n){
+          try{ if(window.UyKassaApp) window.UyKassaApp.notify(n.title||"Uy kassasi", n.body||"", n.tag||""); }catch(e){}
+          since = Math.max(since, n.id);
+        });
+        try{ localStorage.setItem(K_PUSH_SEEN, String(since)); }catch(e){}
+      })
+      .catch(function(){});
+  }
 
   // ============================================================ HELPERS
   function fmt(n, cur){
@@ -234,15 +330,24 @@
   var lockSub = document.getElementById("lockSub");
   var loggedInUserId = null;
   var lockSelectedId = null;
+  var lockBooted = false; // serverni tekshirib bo'lingach true bo'ladi
 
   function showLock(){ lockOverlay.classList.remove("hidden"); renderLock(); }
   function hideLock(){ lockOverlay.classList.add("hidden"); }
 
   function renderLock(){
     lockBody.innerHTML = "";
-    if(users.length === 0){ renderLockSetup(); return; }
+    if(users.length === 0){ renderLockWait(); return; }
     if(!lockSelectedId){ renderLockUserList(); return; }
     renderLockPin();
+  }
+
+  // Serverdan hali javob kelmagan bo'lsa (internet tekshirilyapti), bir zum kutish ekrani.
+  // Agar serverda ham hech kim bo'lmasa (juda kam uchraydi), birinchi marta sozlash so'raladi.
+  function renderLockWait(){
+    if(lockBooted){ renderLockSetup(); return; }
+    lockSub.textContent = "Tekshirilmoqda...";
+    lockBody.appendChild(el("div","muted","Bir lahza kuting."));
   }
 
   function renderLockSetup(){
@@ -263,7 +368,7 @@
       if(!name){ err.textContent = "Ismingizni kiriting."; err.classList.remove("hidden"); return; }
       if(p1.length < 4 || !/^\d+$/.test(p1)){ err.textContent = "PIN kamida 4 ta raqam bo'lsin."; err.classList.remove("hidden"); return; }
       if(p1 !== p2){ err.textContent = "PIN kodlar mos emas."; err.classList.remove("hidden"); return; }
-      var u = {id: uid(), name: name, pin: p1};
+      var u = {id: uid(), name: name, pin: p1, owner: true};
       users.push(u); saveUsers();
       loggedInUserId = u.id;
       try{ sessionStorage.setItem(S_SESSION, u.id); }catch(e){}
@@ -386,56 +491,83 @@
     });
 
     // ---- Foydalanuvchilar ----
+    // Faqat administrator (birinchi marta ilovani sozlagan kishi) login/PIN'larni qo'sha, o'chira yoki almashtira oladi.
+    function isOwner(u){
+      if(!u) return false;
+      if(u.owner === true) return true;
+      return !users.some(function(x){ return x.owner === true; }) && users.length && u.id === users[0].id;
+    }
+    var meOwner = isOwner(users.filter(function(u){ return u.id === loggedInUserId; })[0]);
+
     var uCard = el("div","card");
-    uCard.appendChild(el("div","",'<div style="font-weight:700;margin-bottom:8px;">Foydalanuvchilar</div>'));
+    uCard.appendChild(el("div","",'<div style="font-weight:700;margin-bottom:8px;">Foydalanuvchilar</div>' +
+      (meOwner ? '' : '<div class="muted" style="margin-bottom:8px;">Login va PIN kodlarni faqat administrator o\'zgartira oladi.</div>')));
     var uList = el("div","");
     users.forEach(function(u){
       var row = el("div","user-row");
-      row.appendChild(el("span","", escapeHtml(u.name) + (u.id === loggedInUserId ? ' <span class="muted">(siz)</span>' : "")));
-      if(users.length > 1){
-        var delBtn = el("button","btn small secondary","O'chirish");
-        delBtn.addEventListener("click", function(){
-          if(u.id === loggedInUserId){ alert("O'zingizni o'chira olmaysiz. Avval boshqa odam kirsin."); return; }
-          if(!confirm(u.name + "ni o'chirasizmi?")) return;
-          users = users.filter(function(x){ return x.id !== u.id; });
+      row.appendChild(el("span","", escapeHtml(u.name) + (isOwner(u) ? ' <span class="muted">(admin)</span>' : "") + (u.id === loggedInUserId ? ' <span class="muted">(siz)</span>' : "")));
+      if(meOwner){
+        var pinBtn = el("button","btn small secondary","PINni almashtirish");
+        pinBtn.style.marginRight = "6px";
+        pinBtn.addEventListener("click", function(){
+          var p1 = prompt(u.name + " uchun yangi PIN (4-6 raqam):");
+          if(p1 === null) return;
+          p1 = p1.trim();
+          if(p1.length < 4 || !/^\d+$/.test(p1)){ alert("PIN kamida 4 ta raqam bo'lsin."); return; }
+          u.pin = p1;
           saveUsers();
-          go("settings");
+          alert(u.name + " uchun PIN yangilandi.");
         });
-        row.appendChild(delBtn);
+        row.appendChild(pinBtn);
+        if(users.length > 1){
+          var delBtn = el("button","btn small secondary","O'chirish");
+          delBtn.addEventListener("click", function(){
+            if(u.id === loggedInUserId){ alert("O'zingizni o'chira olmaysiz. Avval boshqa odam kirsin."); return; }
+            if(!confirm(u.name + "ni o'chirasizmi?")) return;
+            users = users.filter(function(x){ return x.id !== u.id; });
+            saveUsers();
+            go("settings");
+          });
+          row.appendChild(delBtn);
+        }
       }
       uList.appendChild(row);
     });
     uCard.appendChild(uList);
 
-    var addUserBtn = el("button","btn secondary","+ Yangi odam qo'shish");
-    addUserBtn.style.marginTop = "10px";
-    var addUserForm = el("div","hidden");
-    addUserForm.innerHTML =
-      '<label>Ismi</label><input type="text" id="nu_name">' +
-      '<label>PIN kod (4-6 raqam)</label><input type="password" inputmode="numeric" maxlength="6" id="nu_pin1">' +
-      '<label>PIN kodni takrorlang</label><input type="password" inputmode="numeric" maxlength="6" id="nu_pin2">' +
-      '<div class="pin-error hidden" id="nu_err"></div>' +
-      '<div class="row" style="margin-top:10px;"><button class="btn" id="nu_save">Saqlash</button></div>';
-    addUserBtn.addEventListener("click", function(){
-      addUserForm.classList.remove("hidden");
-      addUserBtn.classList.add("hidden");
-    });
-    uCard.appendChild(addUserBtn);
-    uCard.appendChild(addUserForm);
-    mainEl.appendChild(uCard);
+    if(meOwner){
+      var addUserBtn = el("button","btn secondary","+ Yangi odam qo'shish");
+      addUserBtn.style.marginTop = "10px";
+      var addUserForm = el("div","hidden");
+      addUserForm.innerHTML =
+        '<label>Ismi</label><input type="text" id="nu_name">' +
+        '<label>PIN kod (4-6 raqam)</label><input type="password" inputmode="numeric" maxlength="6" id="nu_pin1">' +
+        '<label>PIN kodni takrorlang</label><input type="password" inputmode="numeric" maxlength="6" id="nu_pin2">' +
+        '<div class="pin-error hidden" id="nu_err"></div>' +
+        '<div class="row" style="margin-top:10px;"><button class="btn" id="nu_save">Saqlash</button></div>';
+      addUserBtn.addEventListener("click", function(){
+        addUserForm.classList.remove("hidden");
+        addUserBtn.classList.add("hidden");
+      });
+      uCard.appendChild(addUserBtn);
+      uCard.appendChild(addUserForm);
+      mainEl.appendChild(uCard);
 
-    addUserForm.querySelector("#nu_save").addEventListener("click", function(){
-      var name = document.getElementById("nu_name").value.trim();
-      var p1 = document.getElementById("nu_pin1").value.trim();
-      var p2 = document.getElementById("nu_pin2").value.trim();
-      var err = document.getElementById("nu_err");
-      if(!name){ err.textContent = "Ismni kiriting."; err.classList.remove("hidden"); return; }
-      if(p1.length < 4 || !/^\d+$/.test(p1)){ err.textContent = "PIN kamida 4 ta raqam bo'lsin."; err.classList.remove("hidden"); return; }
-      if(p1 !== p2){ err.textContent = "PIN kodlar mos emas."; err.classList.remove("hidden"); return; }
-      users.push({id: uid(), name: name, pin: p1});
-      saveUsers();
-      go("settings");
-    });
+      addUserForm.querySelector("#nu_save").addEventListener("click", function(){
+        var name = document.getElementById("nu_name").value.trim();
+        var p1 = document.getElementById("nu_pin1").value.trim();
+        var p2 = document.getElementById("nu_pin2").value.trim();
+        var err = document.getElementById("nu_err");
+        if(!name){ err.textContent = "Ismni kiriting."; err.classList.remove("hidden"); return; }
+        if(p1.length < 4 || !/^\d+$/.test(p1)){ err.textContent = "PIN kamida 4 ta raqam bo'lsin."; err.classList.remove("hidden"); return; }
+        if(p1 !== p2){ err.textContent = "PIN kodlar mos emas."; err.classList.remove("hidden"); return; }
+        users.push({id: uid(), name: name, pin: p1, owner: false});
+        saveUsers();
+        go("settings");
+      });
+    } else {
+      mainEl.appendChild(uCard);
+    }
 
     // ---- Puldan kim foydalanadi (chiqim uchun) ----
     var spCard = el("div","card");
@@ -1044,6 +1176,14 @@
     showLock();
   }
   render();
+
+  // Fonda serverni tekshiradi: agar u yerda foydalanuvchilar/ma'lumot bor bo'lsa, shu yerga tortib oladi.
+  fetchServerState().then(function(){
+    lockBooted = true;
+    if(!loggedInUserId){ renderLock(); }
+  });
+  setInterval(pollPush, 10000);
+  pollPush();
 })();
 </script>
 </body>
