@@ -1,0 +1,37 @@
+name: OSON AI dasturi
+
+on:
+  push:
+    paths:
+      - 'osonai/**'
+      - '.github/workflows/osonai.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: APK yig'ish
+        run: gradle -p osonai assembleDebug --no-daemon
+      - name: Faylni tayyorlash
+        run: cp osonai/app/build/outputs/apk/debug/app-debug.apk oson-ai.apk
+      - name: Yuklab olish sahifasiga qo'yish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete osonai --yes --cleanup-tag || true
+          gh release create osonai oson-ai.apk \
+            --target "$GITHUB_SHA" \
+            --title "OSON AI" \
+            --notes "AI-suhbat ilovasi: matn, rasm va fayl tahlili, xotira, kunlik bepul limit."

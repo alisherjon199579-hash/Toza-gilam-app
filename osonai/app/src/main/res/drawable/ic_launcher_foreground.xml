@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Suhbat pufakchasi (chat bubble) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M28,36 a10,10 0 0,1 10,-10 h32 a10,10 0 0,1 10,10 v22 a10,10 0 0,1 -10,10 h-24 l-10,10 v-10 h-8 a10,10 0 0,1 -10,-10 z" />
+    <!-- Ichidagi uchta nuqta -->
+    <path android:fillColor="#4338CA" android:pathData="M44,47 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" />
+    <path android:fillColor="#4338CA" android:pathData="M54,47 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" />
+    <path android:fillColor="#4338CA" android:pathData="M64,47 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" />
+    <!-- Yulduzcha (AI belgisi) -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M76,66 L79.5,75 L89,78 L79.5,81 L76,90 L72.5,81 L63,78 L72.5,75 Z" />
+</vector>
