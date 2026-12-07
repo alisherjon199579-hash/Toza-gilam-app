@@ -864,11 +864,17 @@ def games_top(c):
     return [dict(r) for r in rows]
 
 
+class Server(http.server.ThreadingHTTPServer):
+    # ertalab hamma bir vaqtda kelganda ulanishlar rad etilmasligi uchun navbat kattaroq
+    request_queue_size = 128
+    daemon_threads = True
+
+
 def main():
     if not ADMIN_PASSWORD:
         print("OGOHLANTIRISH: DAVOMAT_ADMIN_PASSWORD o'rnatilmagan - rahbar paneliga kirib bo'lmaydi")
     init_db()
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    srv = Server(("127.0.0.1", PORT), Handler)
     print(f"Davomat server 127.0.0.1:{PORT} da ishlayapti")
     srv.serve_forever()
 
