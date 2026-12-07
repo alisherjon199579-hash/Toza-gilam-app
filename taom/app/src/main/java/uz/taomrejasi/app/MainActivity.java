@@ -49,6 +49,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void savePlan(String json){
             DataStore.savePlan(activity, json);
+            // Reja o'zgardi - eslatmalarni (har bir taomning o'z vaqtida) shu zahoti qayta hisoblaymiz
+            AlarmScheduler.scheduleAll(activity);
         }
 
         @JavascriptInterface
@@ -59,6 +61,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void saveShopping(String json){
             DataStore.saveShopping(activity, json);
+        }
+
+        @JavascriptInterface
+        public void notifyOut(String itemName){
+            // Mahsulot "Yo'q" deb belgilangan zahoti, darhol telefon bildirishnomasi
+            int notifId = 7000 + Math.abs(itemName.hashCode() % 1000);
+            NotificationHelper.show(activity, notifId, "Ombor",
+                    "\"" + itemName + "\" tugadi — bozor ro'yxatiga qo'shildi.");
         }
     }
 }

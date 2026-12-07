@@ -502,6 +502,7 @@
           saveOmbor();
           if(!it.bor){
             showToast(cat.name + ": \"" + it.name + "\" tugadi — qolmadi!");
+            try{ if(window.AndroidBridge) window.AndroidBridge.notifyOut(it.name); }catch(e){}
           }
           renderOmbor();
         });
@@ -700,8 +701,16 @@
     }
   }
 
+  // Haqiqiy Android ilovada (APK) bildirishnoma allaqachon ishlaydi - shu izohni yashiramiz
+  function hideWebOnlyNotes(){
+    if(window.AndroidBridge){
+      document.querySelectorAll(".note").forEach(function(n){ n.classList.add("hidden"); });
+    }
+  }
+
   loadSafe();
   renderAll();
+  hideWebOnlyNotes();
   syncToNative();
 })();
 </script>
