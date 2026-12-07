@@ -175,14 +175,44 @@
 
   // Har bir save* chaqirilganda, agar internet bo'lsa, shu qiymatni serverga yuboradi
   // va (xabar matni berilsa) boshqa telefonlarga bildirishnoma navbatiga qo'yadi.
+  // Agar serverga yetib bormasa (internet uzilgan, server vaqtincha o'chgan va h.k.),
+  // o'zgarish YO'QOLMASIN uchun navbatga qo'yiladi va internet qaytganda avtomatik qayta yuboriladi.
+  var K_PENDING = "uykassa_pending_sync_v1";
+  function loadPending(){
+    try{ return JSON.parse(localStorage.getItem(K_PENDING) || "[]"); }catch(e){ return []; }
+  }
+  function savePending(list){
+    try{ localStorage.setItem(K_PENDING, JSON.stringify(list)); }catch(e){}
+  }
   function syncToServer(key, value, notifTitle, notifBody){
-    try{
-      syncFetch("/api/state?key=" + encodeURIComponent(SYNC_KEY), {
-        method: "POST",
-        headers: {"Content-Type":"application/json"},
-        body: JSON.stringify({k:key, v:value, device:deviceId, title:notifTitle||"", body:notifBody||""})
-      }, 6000).catch(function(){});
-    }catch(e){}
+    var item = {k:key, v:value, device:deviceId, title:notifTitle||"", body:notifBody||"", at: Date.now()};
+    var pending = loadPending();
+    // shu kalit uchun eski, hali yuborilmagan yozuv bo'lsa - yangisi bilan almashtiramiz (keraksiz takror yubormaslik uchun)
+    pending = pending.filter(function(p){ return p.k !== key; });
+    pending.push(item);
+    savePending(pending);
+    flushPending();
+  }
+  var flushingPending = false;
+  function flushPending(){
+    if(flushingPending) return;
+    var pending = loadPending();
+    if(!pending.length) return;
+    flushingPending = true;
+    var next = pending[0];
+    syncFetch("/api/state?key=" + encodeURIComponent(SYNC_KEY), {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(next)
+    }, 6000).then(function(r){
+      if(!r.ok) throw new Error("bad status");
+      var rest = loadPending().filter(function(p){ return p.at !== next.at; });
+      savePending(rest);
+      flushingPending = false;
+      if(rest.length) flushPending();
+    }).catch(function(){
+      flushingPending = false; // internet/server hali ham yo'q - keyingi urinishda (pollPush bilan birga) qayta sinaladi
+    });
   }
 
   function loadAll(){
@@ -257,6 +287,7 @@
   // Boshqa telefonlarda bo'lgan o'zgarishlarni tekshirib, bildirishnoma ko'rsatadi.
   // Ilova ochiq turganda har 10 soniyada; yopiq bo'lsa, ilovaning android qismi buni alohida tekshiradi.
   function pollPush(){
+    flushPending();
     var since = 0;
     try{ since = parseInt(localStorage.getItem(K_PUSH_SEEN) || "0", 10) || 0; }catch(e){}
     syncFetch("/api/push/last?since=" + since + "&device=" + encodeURIComponent(deviceId) + "&key=" + encodeURIComponent(SYNC_KEY), {method:"GET"}, 4000)
