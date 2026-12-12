@@ -353,13 +353,181 @@
       });
     }
   }
+
+  // ==== SYNC BEGIN ====
+  // Telefonlar o'rtasida umumiy reja va ombor. Har bir taom/bo'lim/mahsulot alohida yozuv:
+  // kimning o'zgarishi yangiroq (u) bo'lsa, o'sha yutadi - bir-birining ishi ustidan yozilmaydi.
+  var SYNC_URL = "https://toza-gilam.uz/taom-api";
+  var SYNC_KEY = "tm_4b8e1d7a96";
+  var K_ENTS = "taomrejasi_ents_v1";
+  var K_SYNCED = "taomrejasi_synced_v1";
+  var ents = {};
+  var loaded = false;
+  var syncBusy = false, syncAgain = false, pendingRender = false, syncTimer = null;
+  try{ ents = JSON.parse(localStorage.getItem(K_ENTS) || "{}") || {}; }catch(e){ ents = {}; }
+  function saveEnts(){ try{ localStorage.setItem(K_ENTS, JSON.stringify(ents)); }catch(e){} }
+
+  function flatten(){
+    var out = {};
+    DAYS.forEach(function(d){
+      (plan[d] || []).forEach(function(m){
+        out["m" + m.id] = {t:"m", i:m.id, p:d, tm:m.time, n:m.name};
+      });
+    });
+    ombor.forEach(function(cat){
+      out["c" + cat.id] = {t:"c", i:cat.id, n:cat.name};
+      (cat.items || []).forEach(function(it){
+        var e = {t:"i", i:it.id, p:"c" + cat.id, n:it.name, b: it.bor ? 1 : 0};
+        if(it.unit) e.un = it.unit;
+        out["i" + it.id] = e;
+      });
+    });
+    return out;
+  }
+  function sameFields(a, b){
+    return a.t === b.t && a.p === b.p && a.tm === b.tm && a.n === b.n && a.b === b.b && a.un === b.un;
+  }
+  // Telefondagi hozirgi holatni "ents" bilan solishtirib, o'zgargan yozuvlarga vaqt (u) qo'yadi.
+  function restamp(){
+    var cur = flatten(), now = Date.now(), seq = 0;
+    Object.keys(cur).forEach(function(k){
+      var c = cur[k], o = ents[k];
+      if(o && !o.d && sameFields(o, c)) return;
+      c.u = now; c.d = 0;
+      c.c = (o && o.c) ? o.c : now * 1000 + (seq++);
+      ents[k] = c;
+    });
+    Object.keys(ents).forEach(function(k){
+      var o = ents[k];
+      if(!o.d && !cur[k]) ents[k] = {t:o.t, i:o.i, c:o.c, u:now, d:1};
+    });
+  }
+  function tieKey(e){ return (e.n || "") + "|" + (e.tm || "") + "|" + (e.b || 0) + "|" + (e.p || ""); }
+  function mergeEnts(a, b){
+    var out = {}, keys = {};
+    Object.keys(a).forEach(function(k){ keys[k] = 1; });
+    Object.keys(b).forEach(function(k){ keys[k] = 1; });
+    Object.keys(keys).forEach(function(k){
+      var x = a[k], y = b[k];
+      if(!x) out[k] = y;
+      else if(!y) out[k] = x;
+      else if(x.u > y.u) out[k] = x;
+      else if(y.u > x.u) out[k] = y;
+      else if(!!x.d !== !!y.d) out[k] = x.d ? x : y;
+      else out[k] = tieKey(x) >= tieKey(y) ? x : y;
+    });
+    return out;
+  }
+  function byC(a, b){ return (a.c - b.c) || (String(a.i) < String(b.i) ? -1 : 1); }
+  function buildFromEnts(){
+    var np = {}, cats = [], items = [], meals = [];
+    DAYS.forEach(function(d){ np[d] = []; });
+    Object.keys(ents).forEach(function(k){
+      var e = ents[k];
+      if(e.d) return;
+      if(e.t === "m") meals.push(e); else if(e.t === "c") cats.push(e); else if(e.t === "i") items.push(e);
+    });
+    meals.sort(byC).forEach(function(e){
+      if(np[e.p]) np[e.p].push({id:e.i, time:e.tm, name:e.n});
+    });
+    var catMap = {}, no = [];
+    cats.sort(byC).forEach(function(e){
+      var c = {id:e.i, name:e.n, items:[]};
+      catMap["c" + e.i] = c; no.push(c);
+    });
+    items.sort(byC).forEach(function(e){
+      var c = catMap[e.p];
+      if(!c) return;
+      var it = {id:e.i, name:e.n, bor: !!e.b};
+      if(e.un) it.unit = e.un;
+      c.items.push(it);
+    });
+    return {plan:np, ombor:no};
+  }
+  // Serverdan kelgan o'zgarishni telefondagi reja/omborga qo'llaydi. O'zgargan bo'lsa true.
+  function applyEnts(){
+    var nb = buildFromEnts();
+    if(JSON.stringify(nb.plan) === JSON.stringify(plan) && JSON.stringify(nb.ombor) === JSON.stringify(ombor)) return false;
+    plan = nb.plan; ombor = nb.ombor;
+    try{ localStorage.setItem(KEY, JSON.stringify(plan)); localStorage.setItem(K_OMBOR, JSON.stringify(ombor)); }catch(e){}
+    syncToNative();
+    return true;
+  }
+  function refreshUI(){
+    var a = document.activeElement;
+    var typing = a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT");
+    var formOpen = !addForm.classList.contains("hidden");
+    if(typing || formOpen){ pendingRender = true; return; }
+    pendingRender = false;
+    if(mode === "ombor") renderOmbor(); else renderAll();
+  }
+  function onLocalChange(){
+    if(!loaded) return;
+    restamp(); saveEnts();
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(doSync, 300);
+  }
+  function syncFetch(path, opts, timeoutMs){
+    if(typeof fetch !== "function") return Promise.reject(new Error("no fetch"));
+    var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+    var o = Object.assign({}, opts || {});
+    if(ctrl) o.signal = ctrl.signal;
+    var t = ctrl ? setTimeout(function(){ ctrl.abort(); }, timeoutMs || 6000) : null;
+    return fetch(SYNC_URL + path + "?key=" + encodeURIComponent(SYNC_KEY), o)
+      .then(function(r){ if(t) clearTimeout(t); if(!r.ok) throw new Error("bad status"); return r.json(); },
+            function(e){ if(t) clearTimeout(t); throw e; });
+  }
+  function doSync(){
+    if(syncBusy){ syncAgain = true; return Promise.resolve(); }
+    syncBusy = true; syncAgain = false;
+    var first = !localStorage.getItem(K_SYNCED);
+    var p;
+    if(first){
+      // Birinchi ulanish: serverda reja bor bo'lsa, shuni olamiz (ikki telefonda ikki xil boshlang'ich reja bo'lib qolmasin).
+      p = syncFetch("/api/state", {method:"GET"}, 6000).then(function(doc){
+        if(doc && doc.ents && Object.keys(doc.ents).length){
+          ents = doc.ents; saveEnts();
+          var ch = applyEnts();
+          try{ localStorage.setItem(K_SYNCED, "1"); }catch(e){}
+          if(ch) refreshUI();
+          return null;
+        }
+        restamp(); saveEnts();
+        return push().then(function(){ try{ localStorage.setItem(K_SYNCED, "1"); }catch(e){} });
+      });
+    } else {
+      if(pendingRender) refreshUI();
+      p = push();
+    }
+    return p.catch(function(){}).then(function(){
+      syncBusy = false;
+      if(syncAgain) setTimeout(doSync, 50);
+    });
+  }
+  function push(){
+    return syncFetch("/api/state", {
+      method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ents: ents})
+    }, 8000).then(function(doc){
+      var remote = (doc && doc.ents) || {};
+      ents = mergeEnts(ents, remote);   // sorov paytida kiritilgan yangi o'zgarishlar yo'qolmaydi
+      saveEnts();
+      if(applyEnts()) refreshUI();
+      // serverdagidan yangiroq mahalliy o'zgarish qolgan bo'lsa, yana yuboramiz
+      var newer = Object.keys(ents).some(function(k){ return remote[k] ? ents[k].u > remote[k].u : !ents[k].d; });
+      if(newer) syncAgain = true;
+    });
+  }
+  // ==== SYNC END ====
+
   function saveSafe(){
     try{ localStorage.setItem(KEY, JSON.stringify(plan)); }catch(e){}
     syncToNative();
+    onLocalChange();
   }
   function saveOmbor(){
     try{ localStorage.setItem(K_OMBOR, JSON.stringify(ombor)); }catch(e){}
     syncToNative();
+    onLocalChange();
   }
   function syncToNative(){
     try{
@@ -709,9 +877,14 @@
   }
 
   loadSafe();
+  loaded = true; restamp(); saveEnts();
   renderAll();
   hideWebOnlyNotes();
   syncToNative();
+  doSync();
+  setInterval(doSync, 8000);
+  document.addEventListener("visibilitychange", function(){ if(!document.hidden) doSync(); });
+  window.addEventListener("online", doSync);
 })();
 </script>
 </body>
