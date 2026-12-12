@@ -642,6 +642,24 @@
       shopping.forEach(function(t){
         alertCard.appendChild(el("div","row2", escapeHtml(t)));
       });
+      // Bozorlik qilingach: hamma "Yo'q" mahsulotlar yana "Bor" bo'ladi (boshqa telefonlarga ham o'tadi)
+      var doneBtn = el("button","btn","✅ Bozorlik qildim");
+      doneBtn.style.marginTop = "10px";
+      var armed = false, armTimer = null;
+      doneBtn.addEventListener("click", function(){
+        if(!armed){
+          armed = true;
+          doneBtn.textContent = "Aniq? Yana bir marta bosing";
+          armTimer = setTimeout(function(){ armed = false; doneBtn.textContent = "✅ Bozorlik qildim"; }, 4000);
+          return;
+        }
+        clearTimeout(armTimer);
+        ombor.forEach(function(cat){ (cat.items || []).forEach(function(it){ it.bor = true; }); });
+        saveOmbor();
+        renderOmbor();
+        showToast("Hammasi \"Bor\" qilindi");
+      });
+      alertCard.appendChild(doneBtn);
       shopCardEl.appendChild(alertCard);
     }
 
