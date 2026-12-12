@@ -22,7 +22,7 @@ MODULE = r'''"""CRM ichidagi AI yordamchi. Bazani faqat o'qiydi; parol va kalitl
 import datetime, json, os, re, sqlite3, urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SECRET = re.compile(r'pass|pwd|parol|hash|salt|token|secret|api_?key|^pin$|session|card', re.I)
+SECRET = re.compile(r'pass|pwd|parol|hash|salt|token|secret|api_?key|^pin$|session|card_?(num|no|holder|name|qr)', re.I)
 TZ = datetime.timezone(datetime.timedelta(hours=5))
 USED = {}
 
