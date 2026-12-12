@@ -151,6 +151,7 @@
   var K_DEVICE = "uykassa_device_id";
   var K_PUSH_SEEN = "uykassa_push_seen";
 
+  var deadEntries = []; // o'chirilgan yozuvlar (id) - boshqa telefonlarda qayta paydo bo'lmasligi uchun
   var entries = [], initialBalance = {UZS:0, USD:0}, savings = [], debts = [], bills = [], users = [], spenders = [];
 
   // ============================================================ SYNC (oila a'zolari o'rtasida umumiy ma'lumot)
@@ -200,11 +201,22 @@
     if(!pending.length) return;
     flushingPending = true;
     var next = pending[0];
-    syncFetch("/api/state?key=" + encodeURIComponent(SYNC_KEY), {
+    var prep = Promise.resolve();
+    if(next.k === "entries"){
+      // yuborishdan oldin serverdagi yangi yozuvlarni olib birlashtiramiz - boshqa telefon yozuvlari o'chib ketmasin
+      prep = syncFetch("/api/state?key=" + encodeURIComponent(SYNC_KEY), {method:"GET"}, 4000)
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(st){
+          if(st && st.entries) mergeEntries(st.entries);
+          try{ localStorage.setItem(K_ENTRIES, JSON.stringify(allEntriesForSave())); }catch(e){}
+          next.v = allEntriesForSave();
+        });
+    }
+    prep.then(function(){ return syncFetch("/api/state?key=" + encodeURIComponent(SYNC_KEY), {
       method: "POST",
       headers: {"Content-Type":"application/json"},
       body: JSON.stringify(next)
-    }, 6000).then(function(r){
+    }, 6000); }).then(function(r){
       if(!r.ok) throw new Error("bad status");
       var rest = loadPending().filter(function(p){ return p.at !== next.at; });
       savePending(rest);
@@ -215,8 +227,33 @@
     });
   }
 
+  function splitEntries(arr){
+    entries = []; deadEntries = [];
+    (arr || []).forEach(function(e){ if(e && e.deleted) deadEntries.push({id:e.id, deleted:true}); else if(e) entries.push(e); });
+  }
+  // Server va telefondagi yozuvlarni id bo'yicha BIRLASHTIRADI: hech kimning yozuvi ustidan yozilmaydi.
+  function mergeEntries(remote){
+    var dead = {};
+    deadEntries.forEach(function(d){ dead[d.id] = true; });
+    (remote || []).forEach(function(e){ if(e && e.deleted) dead[e.id] = true; });
+    var map = {}, order = [];
+    function add(e){
+      if(!e || e.deleted || dead[e.id] || map[e.id]) return;
+      map[e.id] = e; order.push(e);
+    }
+    (remote || []).forEach(add);
+    entries.forEach(add);
+    var before = JSON.stringify(entries) + JSON.stringify(deadEntries);
+    entries = order;
+    deadEntries = Object.keys(dead).map(function(id){ return {id:id, deleted:true}; });
+    return before !== (JSON.stringify(entries) + JSON.stringify(deadEntries));
+  }
+  function allEntriesForSave(){ return entries.concat(deadEntries); }
+
   function loadAll(){
-    try{ entries = JSON.parse(localStorage.getItem(K_ENTRIES) || "[]"); }catch(e){ entries = []; }
+    var rawE = [];
+    try{ rawE = JSON.parse(localStorage.getItem(K_ENTRIES) || "[]"); }catch(e){ rawE = []; }
+    splitEntries(rawE);
     entries.forEach(function(e){ if(!e.currency) e.currency = "UZS"; });
     try{ initialBalance = JSON.parse(localStorage.getItem(K_INITIAL) || "null") || {UZS:0,USD:0}; }catch(e){ initialBalance = {UZS:0,USD:0}; }
     try{ savings = JSON.parse(localStorage.getItem(K_SAVINGS) || "[]"); }catch(e){ savings = []; }
@@ -239,27 +276,28 @@
       .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(st){
         if(!st) return false;
+        var changed = false;
         if(st.users && st.users.length){ users = st.users; try{ localStorage.setItem(K_USERS, JSON.stringify(users)); }catch(e){} }
-        if(st.entries){ entries = st.entries; try{ localStorage.setItem(K_ENTRIES, JSON.stringify(entries)); }catch(e){} }
+        if(st.entries){ if(mergeEntries(st.entries)) changed = true; try{ localStorage.setItem(K_ENTRIES, JSON.stringify(allEntriesForSave())); }catch(e){} }
         if(st.initialBalance){ initialBalance = st.initialBalance; try{ localStorage.setItem(K_INITIAL, JSON.stringify(initialBalance)); }catch(e){} }
         if(st.savings){ savings = st.savings; try{ localStorage.setItem(K_SAVINGS, JSON.stringify(savings)); }catch(e){} }
         if(st.debts){ debts = st.debts; try{ localStorage.setItem(K_DEBTS, JSON.stringify(debts)); }catch(e){} }
         if(st.bills){ bills = st.bills; try{ localStorage.setItem(K_BILLS, JSON.stringify(bills)); }catch(e){} }
         if(st.spenders){ spenders = st.spenders; try{ localStorage.setItem(K_SPENDERS, JSON.stringify(spenders)); }catch(e){} }
-        return true;
+        return changed ? "changed" : true;
       })
       .catch(function(){ return false; });
   }
 
   function saveEntries(){
-    try{ localStorage.setItem(K_ENTRIES, JSON.stringify(entries)); }catch(e){}
+    try{ localStorage.setItem(K_ENTRIES, JSON.stringify(allEntriesForSave())); }catch(e){}
     var last = entries[entries.length-1];
     var txt = "Yozuvlar yangilandi";
     if(last){
       txt = (last.income ? ("+"+fmt(last.income,last.currency)+" "+curLabel(last.currency)+" kirim qo'shildi")
                           : ("-"+fmt(last.expense,last.currency)+" "+curLabel(last.currency)+" chiqim qo'shildi"));
     }
-    syncToServer("entries", entries, "Uy kassasi", txt);
+    syncToServer("entries", allEntriesForSave(), "Uy kassasi", txt);
   }
   function saveInitial(){
     try{ localStorage.setItem(K_INITIAL, JSON.stringify(initialBalance)); }catch(e){}
@@ -286,8 +324,20 @@
 
   // Boshqa telefonlarda bo'lgan o'zgarishlarni tekshirib, bildirishnoma ko'rsatadi.
   // Ilova ochiq turganda har 10 soniyada; yopiq bo'lsa, ilovaning android qismi buni alohida tekshiradi.
+  // Boshqa telefonlarda kiritilgan yozuvlarni ham ko'rsatish uchun serverdan holatni vaqti-vaqti bilan yangilaydi.
+  function refreshShared(){
+    if(!loggedInUserId) return;
+    fetchServerState().then(function(res){
+      if(res !== "changed") return;
+      var a = document.activeElement;
+      var typing = a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT");
+      if(typing){ renderHeaderBalance(); } else { render(); }
+    });
+  }
+  document.addEventListener("visibilitychange", function(){ if(!document.hidden) refreshShared(); });
   function pollPush(){
     flushPending();
+    refreshShared();
     var since = 0;
     try{ since = parseInt(localStorage.getItem(K_PUSH_SEEN) || "0", 10) || 0; }catch(e){}
     syncFetch("/api/push/last?since=" + since + "&device=" + encodeURIComponent(deviceId) + "&key=" + encodeURIComponent(SYNC_KEY), {method:"GET"}, 4000)
@@ -402,7 +452,7 @@
       var u = {id: uid(), name: name, pin: p1, owner: true};
       users.push(u); saveUsers();
       loggedInUserId = u.id;
-      try{ sessionStorage.setItem(S_SESSION, u.id); }catch(e){}
+      try{ localStorage.setItem(S_SESSION, u.id); }catch(e){}
       screen = "home"; hideLock(); render();
     });
   }
@@ -434,7 +484,7 @@
       var val = document.getElementById("lk_pin_try").value.trim();
       if(val === u.pin){
         loggedInUserId = u.id;
-        try{ sessionStorage.setItem(S_SESSION, u.id); }catch(e){}
+        try{ localStorage.setItem(S_SESSION, u.id); }catch(e){}
         lockSelectedId = null;
         screen = "home"; hideLock(); render();
       } else {
@@ -641,7 +691,7 @@
     mainEl.appendChild(logoutWrap);
     logoutBtn.addEventListener("click", function(){
       loggedInUserId = null;
-      try{ sessionStorage.removeItem(S_SESSION); }catch(e){}
+      try{ localStorage.removeItem(S_SESSION); sessionStorage.removeItem(S_SESSION); }catch(e){}
       lockSelectedId = null;
       showLock();
     });
@@ -736,6 +786,7 @@
         var del = el("button","del","✕");
         del.addEventListener("click", function(){
           entries = entries.filter(function(x){ return x.id !== e.id; });
+          deadEntries.push({id:e.id, deleted:true});
           saveEntries(); render();
         });
         row.appendChild(del);
@@ -1199,7 +1250,7 @@
   // ============================================================ INIT
   loadAll();
   var savedSession = null;
-  try{ savedSession = sessionStorage.getItem(S_SESSION); }catch(e){}
+  try{ savedSession = localStorage.getItem(S_SESSION) || sessionStorage.getItem(S_SESSION); }catch(e){}
   if(users.length > 0 && savedSession && users.some(function(u){ return u.id === savedSession; })){
     loggedInUserId = savedSession;
     hideLock();
@@ -1209,9 +1260,10 @@
   render();
 
   // Fonda serverni tekshiradi: agar u yerda foydalanuvchilar/ma'lumot bor bo'lsa, shu yerga tortib oladi.
-  fetchServerState().then(function(){
+  fetchServerState().then(function(res){
     lockBooted = true;
     if(!loggedInUserId){ renderLock(); }
+    else if(res === "changed"){ render(); }
   });
   setInterval(pollPush, 10000);
   pollPush();
