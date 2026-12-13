@@ -18,7 +18,7 @@ import sys
 import time
 import urllib.request
 
-RAW_BASE = "https://raw.githubusercontent.com/alisherjon199579-hash/toza-gilam-app/2b1eb4382436a7ef0078fbf26c7b14608195effc/server"
+RAW_BASE = "https://raw.githubusercontent.com/alisherjon199579-hash/toza-gilam-app/8997063ee2659c4d9792bc594970bc568a2c8de3/server"
 
 INSTALL_DIR = os.environ.get("KUNDALIK_DIR", "/opt/kundalik")
 DATA_DIR = os.environ.get("KUNDALIK_DATA", "/var/lib/kundalik")
@@ -76,6 +76,27 @@ def health_check(port, tries=12):
             pass
         time.sleep(1)
     return False
+
+
+def caddy_add(port, path="/etc/caddy/Caddyfile"):
+    """kundalik.* https manzilini Caddy'ga qo'shadi; xato bo'lsa eski fayl qaytadi."""
+    host = "kundalik.162-250-122-181.sslip.io"
+    if not os.path.exists(path):
+        return
+    text = open(path, encoding="utf-8").read()
+    if host in text:
+        return
+    bak = backup(path)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("\n%s {\n    reverse_proxy 127.0.0.1:%s\n}\n" % (host, port))
+    ok = subprocess.run(["caddy", "validate", "--config", path, "--adapter", "caddyfile"],
+                        capture_output=True).returncode == 0
+    if ok:
+        ok = subprocess.run(["systemctl", "reload", "caddy"]).returncode == 0
+    if not ok:
+        shutil.copy2(bak, path)
+        subprocess.run(["systemctl", "reload", "caddy"])
+        print("  Ogohlantirish: https manzil qo'shilmadi, Caddy eski holida qoldi.")
 
 
 def server_ip():
@@ -176,10 +197,12 @@ WantedBy=multi-user.target
             shutil.copy2(bak_html, html_path)
         sys.exit("O'rnatish muvaffaqiyatsiz tugadi. Jurnalni ko'ring: journalctl -u %s -n 50 --no-pager" % SERVICE)
 
+    caddy_add(PORT)
     ip = server_ip()
     print("")
     print("=== Tayyor ===")
-    print("Manzil: http://%s:%s" % (ip, PORT))
+    print("Manzil: https://kundalik.162-250-122-181.sslip.io")
+    print("Zaxira manzil: http://%s:%s" % (ip, PORT))
     if admin_pin:
         print("Boshqaruvchi hisobi:")
         print("  Login: admin")
