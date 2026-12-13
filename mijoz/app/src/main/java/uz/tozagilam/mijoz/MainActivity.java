@@ -1,6 +1,14 @@
 package uz.tozagilam.mijoz;
 
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.os.Build;
+import android.provider.Settings;
+import android.webkit.JavascriptInterface;
+import java.io.File;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -13,6 +21,21 @@ import android.widget.Toast;
 /** Toza Gilam mijozlar ilovasi: sahifa APK ichida, tashqi havolalar telefon dasturlarida ochiladi. */
 public class MainActivity extends Activity {
     private WebView web;
+    private long dlId = -1;
+    private BroadcastReceiver dlReceiver;
+
+    /** Sahifadagi "Yangilash" tugmasi uchun. Faqat APK ichidagi sahifa ochiladi. */
+    class Bridge {
+        @JavascriptInterface
+        public boolean hasUpdate() {
+            return Updater.available();
+        }
+
+        @JavascriptInterface
+        public void update() {
+            runOnUiThread(() -> startUpdate());
+        }
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -22,6 +45,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setTextZoom(100);
+        web.addJavascriptInterface(new Bridge(), "App");
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -37,6 +61,88 @@ public class MainActivity extends Activity {
         });
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Updater.check(has -> {
+            if (has) runOnUiThread(() -> web.evaluateJavascript("window.showUpdate&&window.showUpdate()", null));
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (dlReceiver != null) {
+            try {
+                unregisterReceiver(dlReceiver);
+            } catch (Exception ignored) {
+            }
+        }
+        super.onDestroy();
+    }
+
+    private void startUpdate() {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            Toast.makeText(this, "Avval shu ilovaga o'rnatishga ruxsat bering, keyin qaytib \"Yangilash\"ni bosing",
+                    Toast.LENGTH_LONG).show();
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception ignored) {
+            }
+            return;
+        }
+        if (dlId != -1) {
+            Toast.makeText(this, "Yuklanmoqda…", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            final DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            File dir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS);
+            if (dir != null) {
+                new File(dir, "toza-gilam-mijoz.apk").delete();
+            }
+            DownloadManager.Request rq = new DownloadManager.Request(Uri.parse(Updater.APK_URL))
+                    .setTitle("Toza Gilam yangilanishi")
+                    .setMimeType("application/vnd.android.package-archive")
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+                    .setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, "toza-gilam-mijoz.apk");
+            if (dlReceiver == null) {
+                dlReceiver = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context c, Intent i) {
+                        if (i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1) != dlId) {
+                            return;
+                        }
+                        long id = dlId;
+                        dlId = -1;
+                        Uri apk = dm.getUriForDownloadedFile(id);
+                        if (apk == null) {
+                            Toast.makeText(MainActivity.this, "Yuklab bo'lmadi. Internetni tekshirib, qayta urinib ko'ring",
+                                    Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW)
+                                    .setDataAndType(apk, "application/vnd.android.package-archive")
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+                        } catch (Exception ignored) {
+                        }
+                    }
+                };
+                IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+                if (Build.VERSION.SDK_INT >= 33) {
+                    registerReceiver(dlReceiver, f, Context.RECEIVER_EXPORTED);
+                } else {
+                    registerReceiver(dlReceiver, f);
+                }
+            }
+            dlId = dm.enqueue(rq);
+            Toast.makeText(this, "Yangi versiya yuklanmoqda…", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            dlId = -1;
+        }
     }
 
     @Override
