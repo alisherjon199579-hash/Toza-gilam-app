@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Toza Gilam</title>
+<style>
+:root{--p:#0f766e;--pd:#064e4a;--gold:#e0a526;--bg:#f5f7f6;--ink:#12211f;--mut:#6b7c79;--card:#fff;--line:#e5ecea}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font-family:system-ui,-apple-system,Roboto,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:92px}
+button,input,textarea{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;text-align:left}
+a{color:inherit;text-decoration:none}
+svg{display:block}
+.ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+header{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.96);display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:10px;flex:1}
+.logo b{display:block;font-size:20px;line-height:1.1;color:var(--pd)}
+.logo small{color:var(--gold);font-weight:700;font-size:11px;letter-spacing:.3px}
+.round{width:42px;height:42px;border-radius:50%;background:#e8f3f1;color:var(--p);display:flex;align-items:center;justify-content:center}
+main{padding:14px 16px;max-width:560px;margin:auto}
+section{display:none;animation:in .25s ease}
+section.on{display:block}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+h2{font-size:22px;margin:6px 0 14px}
+h3{font-size:19px;margin:22px 0 12px}
+.slides{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;scrollbar-width:none;border-radius:24px}
+.slides::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;scroll-snap-align:center;position:relative;height:172px;border-radius:24px;overflow:hidden;padding:22px 20px;color:#fff;background:linear-gradient(135deg,#0f766e,#064e4a)}
+.slide:nth-child(2){background:linear-gradient(135deg,#c98a12,#8a5a06)}
+.slide:nth-child(3){background:linear-gradient(135deg,#1d6fa5,#0b3f63)}
+.slide p{font-size:13px;opacity:.85}
+.slide h1{font-size:29px;line-height:1.05;margin:8px 0 10px;max-width:62%;position:relative;z-index:1}
+.slide span{display:inline-block;background:rgba(255,255,255,.18);border-radius:99px;padding:5px 12px;font-size:12px;font-weight:700}
+.slide svg{position:absolute;right:-8px;bottom:-4px;width:158px}
+.dots{display:flex;justify-content:center;gap:6px;margin:10px 0 14px}
+.dots i{width:7px;height:7px;border-radius:9px;background:#cfdcd9;transition:.3s}
+.dots i.on{width:26px;background:var(--p)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;position:relative;border-radius:22px;padding:16px;min-height:128px;overflow:hidden;font-weight:800;font-size:17px;line-height:1.2;box-shadow:0 4px 14px rgba(6,78,74,.07)}
+.tile .go{position:absolute;left:14px;bottom:14px;width:34px;height:34px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center}
+.tile .art{position:absolute;right:4px;bottom:6px;width:72px;height:72px}
+.t1{background:linear-gradient(150deg,#e3f4f0,#c9e9e2)}
+.t2{background:linear-gradient(150deg,#fff6e0,#fde8b4)}
+.t3{grid-row:1 / span 2;grid-column:2;background:linear-gradient(170deg,#0f766e,#064e4a);color:#fff;font-size:21px}
+.t3 .art{width:132px;height:142px;right:8px;bottom:50px}
+.t3 .go{color:var(--pd)}
+.card{background:var(--card);border-radius:20px;padding:16px;box-shadow:0 4px 16px rgba(6,78,74,.07);margin-bottom:12px}
+.bonus{display:flex;align-items:center;gap:14px;margin-top:14px}
+.coin{width:52px;height:52px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe9a8,#e0a526 60%,#a87410);display:flex;align-items:center;justify-content:center;color:#fff;font-size:24px;flex:none}
+.bonus b{display:block;font-size:17px}
+.mut{color:var(--mut);font-size:13px;line-height:1.45}
+.feat{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.feat div{background:#fff;border-radius:18px;padding:14px 8px;text-align:center;font-size:12px;font-weight:700;box-shadow:0 4px 14px rgba(6,78,74,.06)}
+.feat .round{margin:0 auto 8px}
+.steps{counter-reset:s}
+.steps div{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.steps div:last-child{border:0}
+.steps div::before{counter-increment:s;content:counter(s);width:28px;height:28px;border-radius:50%;background:var(--p);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}
+.item{display:flex;align-items:center;gap:12px}
+.pic{width:62px;height:62px;border-radius:16px;background:#eaf5f3;display:flex;align-items:center;justify-content:center;flex:none}
+.pic svg{width:46px}
+.item .t{flex:1;min-width:0}
+.item b{display:block;font-size:16px}
+.price{color:var(--p);font-weight:800;font-size:15px}
+.add{width:40px;height:40px;border-radius:14px;background:var(--p);color:#fff;font-size:24px;display:flex;align-items:center;justify-content:center;flex:none}
+.sizes{display:flex;gap:6px;margin-top:6px}
+.sizes button{padding:4px 10px;border-radius:99px;background:#eef3f2;font-size:12px;font-weight:700}
+.sizes button.on{background:var(--pd);color:#fff}
+.qty{display:flex;align-items:center;gap:10px}
+.qty button{width:34px;height:34px;border-radius:11px;background:#e8f3f1;color:var(--pd);font-size:20px;font-weight:800;text-align:center}
+.qty b{min-width:26px;text-align:center}
+label{display:block;font-weight:700;font-size:13px;margin:12px 0 6px}
+input,textarea{width:100%;border:1.5px solid var(--line);border-radius:14px;padding:13px 14px;background:#fff;outline:0}
+input:focus,textarea:focus{border-color:var(--p)}
+.row{display:flex;justify-content:space-between;gap:10px;padding:6px 0}
+.big{width:100%;text-align:center;background:linear-gradient(135deg,#0f766e,#064e4a);color:#fff;font-weight:800;border-radius:16px;padding:15px;margin-top:12px;display:block;box-shadow:0 8px 20px rgba(15,118,110,.3)}
+.big.alt{background:#fff;color:var(--pd);border:1.5px solid var(--p);box-shadow:none}
+.empty{text-align:center;padding:44px 20px}
+.empty .art{width:150px;margin:0 auto 14px}
+.menu a,.menu button{display:flex;align-items:center;gap:12px;width:100%;padding:14px 0;border-bottom:1px solid var(--line);font-weight:700}
+.menu>:last-child{border:0}
+.menu small{display:block;font-weight:400;color:var(--mut)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:#fff;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding:8px 4px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.05)}
+nav button{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;font-weight:700;color:var(--mut)}
+nav button.on{color:var(--p)}
+nav .cart{position:relative}
+nav .cart i{width:58px;height:58px;margin-top:-30px;border-radius:50%;background:linear-gradient(135deg,#14948a,#064e4a);color:#fff;display:flex;align-items:center;justify-content:center;border:4px solid #fff;box-shadow:0 8px 18px rgba(15,118,110,.4)}
+#badge{position:absolute;top:-28px;right:calc(50% - 32px);min-width:22px;height:22px;border-radius:11px;background:var(--gold);color:#fff;font-style:normal;text-align:center;line-height:22px;font-size:12px;padding:0 5px}
+#badge:empty{display:none}
+#toast{position:fixed;left:50%;bottom:104px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;border-radius:99px;padding:10px 18px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.25s;white-space:nowrap;z-index:9}
+#toast.on{opacity:1;transform:translateX(-50%)}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="roll" viewBox="0 0 160 110">
+    <ellipse cx="80" cy="102" rx="70" ry="6" fill="#000" opacity=".12"/>
+    <rect x="34" y="14" width="104" height="38" rx="19" fill="#f3e6c8"/>
+    <circle cx="53" cy="33" r="19" fill="#fff4dc"/><path d="M53 33a5 5 0 115 5a10 10 0 11-2-20a15 15 0 11-14 22" fill="none" stroke="#d3b477" stroke-width="2.5"/>
+    <rect x="14" y="52" width="120" height="46" rx="23" fill="#e9d6ad"/>
+    <circle cx="37" cy="75" r="23" fill="#fff4dc"/><path d="M37 75a6 6 0 116 6a12 12 0 11-2-24a18 18 0 11-17 27" fill="none" stroke="#c9a666" stroke-width="3"/>
+    <path d="M84 52h14v46H84zM100 14h11v38h-11z" fill="#e0a526"/>
+    <path d="M142 62l3 9 9 3-9 3-3 9-3-9-9-3 9-3z" fill="#fff"/>
+  </symbol>
+  <symbol id="washer" viewBox="0 0 140 150">
+    <rect x="18" y="14" width="104" height="128" rx="18" fill="#fff"/>
+    <rect x="18" y="14" width="104" height="30" rx="14" fill="#e6f2f0"/>
+    <circle cx="36" cy="29" r="6" fill="#e0a526"/><rect x="70" y="24" width="38" height="10" rx="5" fill="#9fd0c8"/>
+    <circle cx="70" cy="93" r="38" fill="#d5ebe7"/><circle cx="70" cy="93" r="29" fill="#1d8fa8"/>
+    <path d="M42 98c10-10 18 8 30 0s18-6 27 0a29 29 0 01-57 0z" fill="#7fd3e3"/>
+    <circle cx="60" cy="82" r="6" fill="#fff" opacity=".8"/><circle cx="82" cy="76" r="4" fill="#fff" opacity=".7"/>
+    <circle cx="124" cy="24" r="10" fill="#fff" opacity=".5"/><circle cx="12" cy="56" r="7" fill="#fff" opacity=".4"/>
+  </symbol>
+  <symbol id="list" viewBox="0 0 80 80">
+    <rect x="16" y="10" width="44" height="62" rx="9" fill="#0f766e"/><rect x="21" y="18" width="34" height="49" rx="5" fill="#fff"/>
+    <rect x="28" y="5" width="20" height="12" rx="5" fill="#e0a526"/>
+    <path d="M26 30l3 3 6-6M26 45l3 3 6-6" fill="none" stroke="#0f766e" stroke-width="3" stroke-linecap="round"/>
+    <path d="M40 31h10M40 46h10M26 58h24" stroke="#b9d5d0" stroke-width="3" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="box" viewBox="0 0 80 80">
+    <rect x="10" y="30" width="46" height="40" rx="7" fill="#e0a526"/><rect x="8" y="24" width="50" height="14" rx="5" fill="#f4c04e"/>
+    <path d="M29 24h8v46h-8z" fill="#fff" opacity=".85"/>
+    <circle cx="58" cy="56" r="17" fill="#fff" stroke="#0f766e" stroke-width="4"/><path d="M58 47v9l7 4" fill="none" stroke="#0f766e" stroke-width="3.500" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="gilam" viewBox="0 0 48 48">
+    <rect x="7" y="9" width="34" height="30" rx="3" fill="#0f766e"/><rect x="11" y="13" width="26" height="22" rx="2" fill="none" stroke="#f3e6c8" stroke-width="2"/><path d="M24 17l8 7-8 7-8-7z" fill="#e0a526"/>
+    <path d="M10 5v4M17 5v4M24 5v4M31 5v4M38 5v4M10 39v4M17 39v4M24 39v4M31 39v4M38 39v4" stroke="#0f766e" stroke-width="2"/>
+  </symbol>
+  <symbol id="adyol" viewBox="0 0 48 48">
+    <rect x="6" y="12" width="36" height="28" rx="7" fill="#5aa9c9"/><path d="M6 19h36v7H6z" fill="#fff" opacity=".75"/><path d="M6 31h36" stroke="#2d7d9e" stroke-width="2.500"/><rect x="10" y="7" width="28" height="10" rx="5" fill="#8cc8de"/>
+  </symbol>
+  <symbol id="korpa" viewBox="0 0 48 48">
+    <rect x="6" y="8" width="36" height="32" rx="7" fill="#e0a526"/><path d="M6 19h36M6 29h36M18 8v32M30 8v32" stroke="#fff4dc" stroke-width="1.800" stroke-dasharray="3 3"/>
+  </symbol>
+  <symbol id="korpacha" viewBox="0 0 48 48">
+    <rect x="4" y="16" width="40" height="16" rx="8" fill="#c2607a"/><path d="M13 16v16M24 16v16M35 16v16" stroke="#fbe3ea" stroke-width="2"/><path d="M8 37h32" stroke="#e8b8c5" stroke-width="3" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="yostiq" viewBox="0 0 48 48">
+    <path d="M7 12c10 4 24 4 34 0-4 8-4 16 0 24-10-4-24-4-34 0 4-8 4-16 0-24z" fill="#9fd0c8" stroke="#0f766e" stroke-width="2" stroke-linejoin="round"/><circle cx="24" cy="24" r="3" fill="#0f766e"/>
+  </symbol>
+</svg>
+
+<header>
+  <div class="logo">
+    <svg width="42" height="42" viewBox="0 0 48 48"><rect width="48" height="48" rx="14" fill="#064e4a"/><use href="#gilam" x="8" y="8" width="32" height="32"/><rect x="13" y="15" width="22" height="18" rx="2" fill="#fff4dc"/><path d="M24 18l7 6-7 6-7-6z" fill="#e0a526"/></svg>
+    <div><b>Toza Gilam</b><small>GIJDUVON · GILAM YUVISH</small></div>
+  </div>
+  <a class="round" href="tel:+998938418900" aria-label="Qo'ng'iroq"><svg class="ic" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.500 1.500a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></svg></a>
+</header>
+
+<main>
+  <section id="home" class="on">
+    <div class="slides" id="slides">
+      <div class="slide"><p>Tozalikni bizga ishoning</p><h1>Gilam yuvish</h1><span>1 m² — 12 000 so'm</span><svg viewBox="0 0 160 110"><use href="#roll"/></svg></div>
+      <div class="slide"><p>Uydan chiqmasdan</p><h1>Bepul olib ketish</h1><span>Olib kelish ham bepul</span><svg viewBox="0 0 160 110"><use href="#roll"/></svg></div>
+      <div class="slide"><p>Adyol, ko'rpa, yostiq</p><h1>6–7 kunda tayyor</h1><span>Har kuni 08:00–21:00</span><svg viewBox="0 0 140 150" style="width:112px;right:10px"><use href="#washer"/></svg></div>
+    </div>
+    <div class="dots" id="dots"><i class="on"></i><i></i><i></i></div>
+
+    <div class="grid">
+      <button class="tile t1" data-go="services"><b>Buyurtma<br>berish</b><svg class="art" viewBox="0 0 80 80"><use href="#list"/></svg><span class="go"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>
+      <button class="tile t3" data-go="services"><b>Xizmatlar<br>va narxlar</b><svg class="art" viewBox="0 0 140 150"><use href="#washer"/></svg><span class="go"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>
+      <button class="tile t2" data-go="orders"><b>Zakazlarim</b><svg class="art" viewBox="0 0 80 80"><use href="#box"/></svg><span class="go"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>
+    </div>
+
+    <div class="card bonus"><div class="coin">★</div><div><b>Bonus dasturi</b><span class="mut">Tez orada: har bir buyurtmadan bonus yig'iladi.</span></div></div>
+
+    <h3>Qanday ishlaydi?</h3>
+    <div class="card steps"><div>Buyurtma yuborasiz</div><div>Gilamlarni uyingizdan olib ketamiz</div><div>O'lchab, aniq narxni aytamiz</div><div>Yuvib, quritib, uyingizga keltiramiz</div></div>
+
+    <h3>Nega biz?</h3>
+    <div class="feat">
+      <div><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M2 7h11v9H2zM13 10h5l3 3v3h-8M6 19a2 2 0 100-4 2 2 0 000 4zM17 19a2 2 0 100-4 2 2 0 000 4z"/></svg></span>Bepul yetkazish</div>
+      <div><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-5"/></svg></span>3 yillik tajriba</div>
+      <div><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M9 11a4 4 0 100-8 4 4 0 000 8zM2 21a7 7 0 0114 0M17 4a4 4 0 010 7M22 21a7 7 0 00-4-6"/></svg></span>5000+ mijoz</div>
+    </div>
+  </section>
+
+  <section id="services">
+    <h2>Xizmatlar</h2>
+    <p class="mut" style="margin:-8px 0 14px">Kerakli narsalarni savatchaga qo'shing. Gilam narxi o'lchovdan keyin aniqlanadi.</p>
+    <div id="svc"></div>
+  </section>
+
+  <section id="cart">
+    <h2>Savatcha</h2>
+    <div id="cartBody"></div>
+  </section>
+
+  <section id="orders">
+    <h2>Zakazlarim</h2>
+    <div id="orderBody"></div>
+  </section>
+
+  <section id="profile">
+    <h2>Profil</h2>
+    <div class="card">
+      <label for="pn" style="margin-top:0">Ismingiz</label><input id="pn" autocomplete="name" placeholder="Ism">
+      <label for="pp">Telefon raqam</label><input id="pp" type="tel" inputmode="tel" placeholder="+998 90 123 45 67">
+    </div>
+    <div class="card menu">
+      <a href="tel:+998938418900"><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.500 1.500a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></svg></span><div>+998 93 841 89 00<small>Qo'ng'iroq qilish</small></div></a>
+      <a href="https://www.instagram.com/gilam_yuvish_korxonasii"><span class="round"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/></svg></span><div>Instagram<small>gilam_yuvish_korxonasii</small></div></a>
+      <a href="geo:0,0?q=Sarvarida,Gijduvon"><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 11.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z"/></svg></span><div>Gijduvon tumani, Sarvarida<small>Ish vaqti: 08:00–21:00</small></div></a>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button class="on" data-go="home"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></svg>Asosiy</button>
+  <button data-go="services"><svg class="ic" viewBox="0 0 24 24"><path d="M14 3l-3 9M6 12h10l2 9H4zM9 21v-4M13 21v-4"/></svg>Xizmatlar</button>
+  <button class="cart" data-go="cart"><i><svg class="ic" viewBox="0 0 24 24"><path d="M5 8h14l-1 13H6zM9 8V6a3 3 0 016 0v2"/></svg></i>Savatcha<em id="badge"></em></button>
+  <button data-go="orders"><svg class="ic" viewBox="0 0 24 24"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6"/></svg>Zakazlarim</button>
+  <button data-go="profile"><svg class="ic" viewBox="0 0 24 24"><path d="M12 12a4 4 0 100-8 4 4 0 000 8zM4 21a8 8 0 0116 0"/></svg>Profil</button>
+</nav>
+<div id="toast" role="status"></div>
+
+<script>
+const PHONE='+998938418900';
+const SV=[
+ {id:'gilam',n:'Gilam',d:"1 m² uchun",p:12000,u:'m²'},
+ {id:'adyol',n:'Adyol',d:'1 dona',p:60000,u:'ta'},
+ {id:'korpa',n:"Ko'rpa",d:'1 dona',p:70000,u:'ta'},
+ {id:'korpacha',n:"Ko'rpacha",d:'1 dona',u:'ta',sizes:[['2 m',40000],['2,5 m',45000],['3 m',50000]]},
+ {id:'yostiq',n:'Yostiq',d:'1 dona',p:30000,u:'ta'}];
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const load=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch(e){return f}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let cart=load('cart',{}), orders=load('orders',[]), me=load('me',{}), size={korpacha:0}, stack=['home'], draft={addr:'',note:''};
+const money=n=>String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+" so'm";
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function info(key){const [id,i]=key.split(':'), s=SV.find(x=>x.id===id);
+  return s.sizes?{s,name:s.n+' '+s.sizes[+i][0],price:s.sizes[+i][1]}:{s,name:s.n,price:s.p}}
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e.t);e.t=setTimeout(()=>e.classList.remove('on'),1800)}
+function go(id,back){
+  if(!back&&stack[stack.length-1]!==id)stack.push(id);
+  $$('section').forEach(s=>s.classList.toggle('on',s.id===id));
+  $$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.go===id));
+  if(id==='cart')drawCart(); if(id==='orders')drawOrders(); scrollTo(0,0)}
+window.goBack=()=>{if(stack.length<2)return false;stack.pop();go(stack[stack.length-1],true);return true};
+function drawServices(){
+  $('#svc').innerHTML=SV.map(s=>{const price=s.sizes?s.sizes[size[s.id]][1]:s.p;
+    return `<div class="card item"><div class="pic"><svg viewBox="0 0 48 48"><use href="#${s.id}"/></svg></div><div class="t"><b>${s.n}</b><span class="price">${money(price)}</span> <span class="mut">/ ${s.d}</span>${
+      s.sizes?`<div class="sizes">${s.sizes.map((z,i)=>`<button class="${i===size[s.id]?'on':''}" data-size="${i}" data-id="${s.id}">${z[0]}</button>`).join('')}</div>`:''}</div><button class="add" data-add="${s.id}" aria-label="${s.n} qo'shish">+</button></div>`}).join('')}
+function badge(){const n=Object.values(cart).reduce((a,b)=>a+b,0);$('#badge').textContent=n||''}
+function total(){return Object.entries(cart).reduce((a,[k,q])=>a+info(k).price*q,0)}
+function drawCart(){
+  const keys=Object.keys(cart);
+  if(!keys.length){$('#cartBody').innerHTML=`<div class="empty"><svg class="art" viewBox="0 0 160 110"><use href="#roll"/></svg><b>Savatcha bo'sh</b><p class="mut">Xizmatlardan keraklisini tanlang.</p><button class="big" data-go="services">Xizmatlarni ko'rish</button></div>`;return}
+  $('#cartBody').innerHTML=keys.map(k=>{const x=info(k);return `<div class="card item"><div class="pic"><svg viewBox="0 0 48 48"><use href="#${x.s.id}"/></svg></div><div class="t"><b>${x.name}</b><span class="price">${money(x.price*cart[k])}</span></div><div class="qty"><button data-q="-1" data-k="${k}" aria-label="Kamaytirish">−</button><b>${cart[k]}${x.s.u==='m²'?' m²':''}</b><button data-q="1" data-k="${k}" aria-label="Ko'paytirish">+</button></div></div>`}).join('')
+  +`<div class="card"><div class="row"><span>Olib ketish va keltirish</span><b class="price">Bepul</b></div><div class="row"><b>Taxminiy jami</b><b class="price">${money(total())}</b></div><p class="mut">Aniq narx gilam o'lchangandan keyin aytiladi.</p></div>
+  <div class="card"><label style="margin-top:0" for="on">Ismingiz</label><input id="on" value="${esc(me.name)}" autocomplete="name"><label for="op">Telefon raqam</label><input id="op" type="tel" value="${esc(me.phone)}" placeholder="+998 90 123 45 67"><label for="oa">Manzil</label><input id="oa" value="${esc(draft.addr)}" placeholder="Mahalla, ko'cha, uy"><label for="oc">Izoh</label><textarea id="oc" rows="2" placeholder="Qulay vaqt va boshqalar">${esc(draft.note)}</textarea><button class="big" id="send">SMS orqali buyurtma yuborish</button><a class="big alt" href="tel:${PHONE}">Qo'ng'iroq qilib buyurtma berish</a></div>`}
+function smsText(o){return `Buyurtma (ilova)\n${o.name}, ${o.phone}\nManzil: ${o.addr}\n${o.items}\nTaxminan: ${money(o.total)}${o.note?'\nIzoh: '+o.note:''}`}
+function smsLink(o){return 'sms:'+PHONE+'?body='+encodeURIComponent(smsText(o))}
+function drawOrders(){
+  if(!orders.length){$('#orderBody').innerHTML=`<div class="empty"><svg class="art" viewBox="0 0 80 80" style="width:110px"><use href="#box"/></svg><b>Hali buyurtma yo'q</b><p class="mut">Buyurtmalaringiz shu yerda turadi.</p><button class="big" data-go="services">Buyurtma berish</button></div>`;return}
+  $('#orderBody').innerHTML=orders.map((o,i)=>`<div class="card"><div class="row"><b>${esc(o.date)}</b><b class="price">≈ ${money(o.total)}</b></div><p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br>${esc(o.addr)}</p><a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a></div>`).join('')
+  +`<p class="mut" style="text-align:center">Holatini bilish uchun +998 93 841 89 00 raqamiga qo'ng'iroq qiling.</p>`}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  if(b.dataset.go)go(b.dataset.go);
+  else if(b.dataset.size){size[b.dataset.id]=+b.dataset.size;drawServices()}
+  else if(b.dataset.add){const s=SV.find(x=>x.id===b.dataset.add),k=s.id+(s.sizes?':'+size[s.id]:'');cart[k]=(cart[k]||0)+1;save('cart',cart);badge();toast(info(k).name+" qo'shildi")}
+  else if(b.dataset.q){const k=b.dataset.k;cart[k]+=+b.dataset.q;if(cart[k]<1)delete cart[k];save('cart',cart);badge();drawCart()}
+  else if(b.id==='send'){
+    const o={name:$('#on').value.trim(),phone:$('#op').value.trim(),addr:$('#oa').value.trim(),note:$('#oc').value.trim()};
+    if(!o.name){toast('Ismingizni yozing');return $('#on').focus()}
+    if(o.phone.replace(/\D/g,'').length<9){toast("Telefon raqamni to'liq yozing");return $('#op').focus()}
+    if(!o.addr){toast('Manzilni yozing');return $('#oa').focus()}
+    o.items=Object.entries(cart).map(([k,q])=>`${info(k).name} x ${q}${info(k).s.u==='m²'?' m²':''}`).join('\n');
+    o.total=total();o.date=new Date().toLocaleDateString('ru-RU');
+    me={name:o.name,phone:o.phone};save('me',me);$('#pn').value=o.name;$('#pp').value=o.phone;
+    orders.unshift(o);orders=orders.slice(0,30);save('orders',orders);cart={};draft={addr:'',note:''};save('cart',cart);badge();
+    location.href=smsLink(o);go('orders');toast("SMS oynasida «Yuborish»ni bosing")}
+});
+document.addEventListener('input',e=>{const t=e.target;
+  if(t.id==='oa')draft.addr=t.value; if(t.id==='oc')draft.note=t.value;
+  if(t.id==='on'||t.id==='pn'){me.name=t.value;save('me',me)} if(t.id==='op'||t.id==='pp'){me.phone=t.value;save('me',me)}
+  if(t.id==='on')$('#pn').value=t.value; if(t.id==='op')$('#pp').value=t.value});
+const sl=$('#slides');
+sl.addEventListener('scroll',()=>{const i=Math.round(sl.scrollLeft/(sl.clientWidth+12));$$('#dots i').forEach((d,n)=>d.classList.toggle('on',n===i))});
+setInterval(()=>{if(!$('#home').classList.contains('on'))return;const i=Math.round(sl.scrollLeft/(sl.clientWidth+12));sl.scrollTo({left:((i+1)%3)*(sl.clientWidth+12),behavior:'smooth'})},4500);
+$('#pn').value=me.name||'';$('#pp').value=me.phone||'';
+drawServices();badge();
+</script>
+</body>
+</html>

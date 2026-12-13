@@ -1,0 +1,37 @@
+name: Toza Gilam mijoz ilovasi
+
+on:
+  push:
+    paths:
+      - 'mijoz/**'
+      - '.github/workflows/mijoz.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: APK yig'ish
+        run: gradle -p mijoz assembleDebug --no-daemon -PverCode=${{ github.run_number }}
+      - name: Faylni tayyorlash
+        run: cp mijoz/app/build/outputs/apk/debug/app-debug.apk toza-gilam-mijoz.apk
+      - name: Yuklab olish sahifasiga qo'yish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete mijoz --yes --cleanup-tag || true
+          gh release create mijoz toza-gilam-mijoz.apk \
+            --target "$GITHUB_SHA" \
+            --title "Toza Gilam mijoz ilovasi (1.0.${{ github.run_number }})" \
+            --notes "Xizmatlar, narx kalkulyatori, buyurtma berish."
