@@ -76,6 +76,7 @@ input:focus,textarea:focus{border-color:var(--p)}
 .row{display:flex;justify-content:space-between;gap:10px;padding:6px 0}
 .big{width:100%;text-align:center;background:linear-gradient(135deg,#e3232b,#a50e15);color:#fff;font-weight:800;border-radius:16px;padding:15px;margin-top:12px;display:block;box-shadow:0 8px 20px rgba(213,21,29,.3)}
 .big.alt{background:#fff;color:var(--pd);border:1.5px solid var(--p);box-shadow:none}
+.big[hidden]{display:none}
 .empty{text-align:center;padding:44px 20px}
 .empty .art{width:150px;margin:0 auto 14px}
 .menu a,.menu button{display:flex;align-items:center;gap:12px;width:100%;padding:14px 0;border-bottom:1px solid var(--line);font-weight:700}
@@ -88,7 +89,7 @@ nav .cart{position:relative}
 nav .cart i{width:58px;height:58px;margin-top:-30px;border-radius:50%;background:linear-gradient(135deg,#ee3a41,#b70f16);color:#fff;display:flex;align-items:center;justify-content:center;border:4px solid #fff;box-shadow:0 8px 18px rgba(213,21,29,.4)}
 #badge{position:absolute;top:-28px;right:calc(50% - 32px);min-width:22px;height:22px;border-radius:11px;background:var(--gold);color:#fff;font-style:normal;text-align:center;line-height:22px;font-size:12px;padding:0 5px}
 #badge:empty{display:none}
-#toast{z-index:30;position:fixed;left:50%;bottom:104px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;border-radius:99px;padding:10px 18px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.25s;white-space:nowrap}
+#toast{width:max-content;max-width:88vw;text-align:center;z-index:30;position:fixed;left:50%;bottom:104px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;border-radius:20px;padding:10px 18px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.25s;white-space:nowrap}
 #toast.on{opacity:1;transform:translateX(-50%)}
 
 .hdr-logo{flex:1;display:flex;align-items:center;gap:6px;min-width:0}
@@ -298,7 +299,13 @@ nav button{text-align:center;min-width:0}
 <div id="toast" role="status"></div>
 
 <script>
-const PHONE='+998938418900';
+const PHONE='+998938418900', CRM='https://162-250-122-181.sslip.io';
+const HOLAT={wait:'Kutilmoqda',new:'Qabul qilindi',washing:'Yuvilmoqda',washed:'Yuvildi',packed:'Tayyor',delivered:'Yetkazildi',cancelled:'Bekor qilindi'};
+async function api(path,data){
+  const c=new AbortController(), t=setTimeout(()=>c.abort(),15000);
+  try{const r=await fetch(CRM+'/api/public/'+path,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(data),signal:c.signal});
+    const j=await r.json(); if(!r.ok||!j.ok)throw new Error(j.error||r.status); return j}
+  finally{clearTimeout(t)}}
 const SV=[
  {id:'gilam',n:'Gilam',d:"1 m² uchun",p:12000,u:'m²'},
  {id:'adyol',n:'Adyol',d:'1 dona',p:60000,u:'ta'},
@@ -317,7 +324,7 @@ const money=n=>String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+" so'm
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function info(key){const [id,i]=key.split(':'), s=SV.find(x=>x.id===id);
   return s.sizes?{s,name:s.n+' '+s.sizes[+i][0],price:s.sizes[+i][1]}:{s,name:s.n,price:s.p}}
-function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e.t);e.t=setTimeout(()=>e.classList.remove('on'),1800)}
+function toast(t,ms){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e.t);e.t=setTimeout(()=>e.classList.remove('on'),ms||1800)}
 function go(id,back){
   if(!back&&stack[stack.length-1]!==id)stack.push(id);
   $$('section').forEach(s=>s.classList.toggle('on',s.id===id));
@@ -335,29 +342,53 @@ function drawCart(){
   if(!keys.length){$('#cartBody').innerHTML=`<div class="empty"><svg class="art" viewBox="0 0 160 110"><use href="#roll"/></svg><b>Hali hech narsa tanlanmagan</b><p class="mut">Xizmatlardan keraklisini tanlang.</p><button class="big" data-go="services">Xizmatlarni ko'rish</button></div>`;return}
   $('#cartBody').innerHTML=keys.map(k=>{const x=info(k);return `<div class="card item"><div class="pic"><img src="img/${x.s.id==='korpa'?'adyol':x.s.id}.jpg" alt=""></div><div class="t"><b>${x.name}</b><span class="price">${x.price?money(x.price*cart[k]):"kelishiladi"}</span></div><div class="qty"><button data-q="-1" data-k="${k}" aria-label="Kamaytirish">−</button><b>${cart[k]}${x.s.u==='m²'?' m²':''}</b><button data-q="1" data-k="${k}" aria-label="Ko'paytirish">+</button></div></div>`}).join('')
   +`<div class="card"><div class="row"><span>Olib ketish va keltirish</span><b class="price">Bepul</b></div><div class="row"><b>Taxminiy jami</b><b class="price">${money(total())}</b></div><p class="mut">Aniq narx gilam o'lchangandan keyin aytiladi. Aksiya chegirmasi ham shunda hisoblanadi.</p></div>
-  <div class="card"><label style="margin-top:0" for="on">Ismingiz</label><input id="on" value="${esc(me.name)}" autocomplete="name"><label for="op">Telefon raqam</label><input id="op" type="tel" value="${esc(me.phone)}" placeholder="+998 90 123 45 67"><label for="oa">Manzil</label><input id="oa" value="${esc(draft.addr)}" placeholder="Mahalla, ko'cha, uy"><label for="oc">Izoh</label><textarea id="oc" rows="2" placeholder="Qulay vaqt va boshqalar">${esc(draft.note)}</textarea><button class="big" id="send">SMS orqali buyurtma yuborish</button><a class="big alt" href="tel:${PHONE}">Qo'ng'iroq qilib buyurtma berish</a></div>`}
+  <div class="card"><label style="margin-top:0" for="on">Ismingiz</label><input id="on" value="${esc(me.name)}" autocomplete="name"><label for="op">Telefon raqam</label><input id="op" type="tel" value="${esc(me.phone)}" placeholder="+998 90 123 45 67"><label for="oa">Manzil</label><input id="oa" value="${esc(draft.addr)}" placeholder="Mahalla, ko'cha, uy"><label for="oc">Izoh</label><textarea id="oc" rows="2" placeholder="Qulay vaqt va boshqalar">${esc(draft.note)}</textarea><button class="big" id="send">Buyurtmani yuborish</button><button class="big alt" id="sms" hidden>SMS orqali buyurtma yuborish</button><a class="big alt" href="tel:${PHONE}">Qo'ng'iroq qilib buyurtma berish</a></div>`}
 function smsText(o){return `Buyurtma (ilova)\n${o.name}, ${o.phone}\nManzil: ${o.area}, ${o.addr}\n${o.items}\nTaxminan: ${money(o.total)}${o.note?'\nIzoh: '+o.note:''}`}
 function smsLink(o){return 'sms:'+PHONE+'?body='+encodeURIComponent(smsText(o))}
-function drawOrders(){
+function orderCard(o){
+  return `<div class="card"><div class="row"><b>${o.no?'№'+esc(o.no)+' · ':''}${esc(o.date)}</b><b class="price">${o.sum?money(o.sum):'≈ '+money(o.total)}</b></div>${o.st?`<div class="row"><span>Holati</span><b class="price">${HOLAT[o.st]||esc(o.st)}</b></div>`:''}<p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br><span data-notr>${esc(o.addr)}</span></p>${o.key?'':`<a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a>`}</div>`}
+function renderOrders(){
   if(!orders.length){$('#orderBody').innerHTML=`<div class="empty"><svg class="art" viewBox="0 0 80 80" style="width:110px"><use href="#box"/></svg><b>Hali buyurtma yo'q</b><p class="mut">Buyurtmalaringiz shu yerda turadi.</p><button class="big" data-go="services">Buyurtma berish</button></div>`;return}
-  $('#orderBody').innerHTML=orders.map((o,i)=>`<div class="card"><div class="row"><b>${esc(o.date)}</b><b class="price">≈ ${money(o.total)}</b></div><p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br><span data-notr>${esc(o.addr)}</span></p><a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a></div>`).join('')
+  $('#orderBody').innerHTML=orders.map(orderCard).join('')
   +`<p class="mut" style="text-align:center">Holatini bilish uchun +998 93 841 89 00 raqamiga qo'ng'iroq qiling.</p>`}
+async function drawOrders(){
+  renderOrders();
+  const keys=orders.map(o=>o.key).filter(Boolean); if(!keys.length)return;
+  try{const r=await api('status',{keys});
+    orders.forEach(o=>{const s=r.orders[o.key];if(s){o.st=s.st;o.no=s.no;o.sum=s.total}});
+    save('orders',orders);renderOrders()}catch(e){}}
+function readOrder(){
+  const o={name:$('#on').value.trim(),phone:$('#op').value.trim(),addr:$('#oa').value.trim(),area:$('#area').value,note:$('#oc').value.trim()};
+  if(!o.name){toast('Ismingizni yozing');$('#on').focus();return}
+  if(digits(o.phone).length!==9){toast("Telefon raqamni to'liq yozing");$('#op').focus();return}
+  if(!o.addr){toast('Manzilni yozing');$('#oa').focus();return}
+  o.items=Object.entries(cart).map(([k,q])=>`${info(k).name} x ${q}${info(k).s.u==='m²'?' m²':''}`).join('\n');
+  o.total=total();o.date=new Date().toLocaleDateString('ru-RU');
+  return o}
+function keep(o){
+  me={...me,name:o.name,phone:o.phone};save('me',me);$('#pn').value=o.name;$('#pp').value=o.phone;
+  orders.unshift(o);orders=orders.slice(0,30);save('orders',orders);cart={};draft={addr:'',note:''};save('cart',cart);badge();go('orders')}
+let sending=false;
+async function sendOrder(btn){
+  const o=readOrder(); if(!o||sending)return;
+  sending=true;btn.disabled=true;btn.textContent='Yuborilmoqda...';
+  try{
+    const r=await api('order',{name:o.name,phone:'998'+digits(o.phone),address:o.area+', '+o.addr,note:o.note,
+      items:o.items.replace(/\n/g,', ')+(o.total?' (taxminan '+money(o.total)+')':'')});
+    if(r.dup){toast("Oldingi buyurtmangiz hali kutilmoqda. Qo'shimcha bo'lsa, qo'ng'iroq qiling.",5000)}
+    else{o.key=r.key;o.no=r.no;o.st='wait';keep(o);toast("Buyurtmangiz qabul qilindi. Tez orada qo'ng'iroq qilamiz.",5000);return}
+  }catch(e){
+    toast("Yuborilmadi. Internetni tekshiring yoki SMS yuboring.",5000);
+    const s=$('#sms'); if(s)s.hidden=false}
+  finally{sending=false;btn.disabled=false;btn.textContent='Buyurtmani yuborish'}}
 document.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b)return;
   if(b.dataset.go)go(b.dataset.go);
   else if(b.dataset.size){size[b.dataset.id]=+b.dataset.size;drawServices()}
   else if(b.dataset.add){const s=SV.find(x=>x.id===b.dataset.add),k=s.id+(s.sizes?':'+size[s.id]:'');cart[k]=(cart[k]||0)+1;save('cart',cart);badge();toast(info(k).name+" qo'shildi")}
   else if(b.dataset.q){const k=b.dataset.k;cart[k]+=+b.dataset.q;if(cart[k]<1)delete cart[k];save('cart',cart);badge();drawCart()}
-  else if(b.id==='send'){
-    const o={name:$('#on').value.trim(),phone:$('#op').value.trim(),addr:$('#oa').value.trim(),area:$('#area').value,note:$('#oc').value.trim()};
-    if(!o.name){toast('Ismingizni yozing');return $('#on').focus()}
-    if(o.phone.replace(/\D/g,'').length<9){toast("Telefon raqamni to'liq yozing");return $('#op').focus()}
-    if(!o.addr){toast('Manzilni yozing');return $('#oa').focus()}
-    o.items=Object.entries(cart).map(([k,q])=>`${info(k).name} x ${q}${info(k).s.u==='m²'?' m²':''}`).join('\n');
-    o.total=total();o.date=new Date().toLocaleDateString('ru-RU');
-    me={...me,name:o.name,phone:o.phone};save('me',me);$('#pn').value=o.name;$('#pp').value=o.phone;
-    orders.unshift(o);orders=orders.slice(0,30);save('orders',orders);cart={};draft={addr:'',note:''};save('cart',cart);badge();
-    location.href=smsLink(o);go('orders');toast("SMS oynasida «Yuborish»ni bosing")}
+  else if(b.id==='send')sendOrder(b);
+  else if(b.id==='sms'){const o=readOrder();if(o){keep(o);location.href=smsLink(o);toast("SMS oynasida «Yuborish»ni bosing")}}
 });
 document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='oa')draft.addr=t.value; if(t.id==='oc')draft.note=t.value;
