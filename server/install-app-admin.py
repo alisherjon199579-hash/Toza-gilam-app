@@ -72,6 +72,9 @@ def phone998(v):
 def ensure(srv):
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_users(dev TEXT PRIMARY KEY, phone TEXT, name TEXT, area TEXT, lang TEXT, ver TEXT, first INTEGER, last INTEGER, opens INTEGER)')
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_bonus(phone TEXT PRIMARY KEY, sum INTEGER, ts INTEGER)')
+    if not srv.DB.execute("SELECT 1 FROM sqlite_master WHERE name='app_dev'").fetchone():
+        srv.DB.execute('CREATE TABLE app_dev(dev TEXT PRIMARY KEY, phone TEXT)')
+        srv.DB.execute('INSERT OR IGNORE INTO app_dev SELECT dev,phone FROM app_users WHERE phone IN (SELECT phone FROM app_bonus)')
 
 
 def config(srv):
@@ -161,9 +164,21 @@ def used_bonus(rows, phone):
     return total
 
 
-def grant(srv, phone, cfg):
-    if cfg['bonusOn'] and cfg['bonus'] and limit('grant', 500, 86400):
-        srv.DB.execute('INSERT OR IGNORE INTO app_bonus(phone,sum,ts) VALUES(?,?,?)', (phone, cfg['bonus'], int(time.time())))
+def grant(srv, phone, cfg, dev):
+    """Boshlang'ich bonus: bir nomerga bir marta va bitta telefonga bitta nomer (nomer almashtirib yig'ib bo'lmaydi)."""
+    if not (cfg['bonusOn'] and cfg['bonus'] and len(dev) >= 12):
+        return
+    if srv.DB.execute('SELECT 1 FROM app_bonus WHERE phone=?', (phone,)).fetchone():
+        return
+    r = srv.DB.execute('SELECT phone FROM app_dev WHERE dev=?', (dev,)).fetchone()
+    if (r and r[0] != phone) or not limit('grant', 1000, 86400):
+        return
+    srv.DB.execute('INSERT OR IGNORE INTO app_dev(dev,phone) VALUES(?,?)', (dev, phone))
+    srv.DB.execute('INSERT OR IGNORE INTO app_bonus(phone,sum,ts) VALUES(?,?,?)', (phone, cfg['bonus'], int(time.time())))
+
+
+def clean_dev(v):
+    return re.sub(r'[^A-Za-z0-9-]', '', str(v or ''))[:40]
 
 
 def balance(srv, phone, rows):
@@ -178,7 +193,7 @@ def handle(srv, h, path):
         n = int(h.headers.get('Content-Length') or 0)
     except ValueError:
         n = 0
-    if n <= 0 or n > 4096:
+    if n <= 0 or n > 8192:
         h.close_connection = True
         return reply(h, 400, {'error': 'bad'})
     try:
@@ -203,7 +218,7 @@ def hello(srv, h, d):
     if not limit(('bg:' if bg else 'hi:') + h.ip(), 1200 if bg else 300, 600):
         return reply(h, 429, {'error': 'limit'})
     phone = phone998(d.get('phone'))
-    dev = re.sub(r'[^A-Za-z0-9-]', '', str(d.get('device') or ''))[:40]
+    dev = clean_dev(d.get('device'))
     now = int(time.time() * 1000)
     bal = 0
     with srv.LOCK:
@@ -216,11 +231,11 @@ def hello(srv, h, d):
                 pass
             elif old:
                 srv.DB.execute('UPDATE app_users SET phone=?,name=?,area=?,lang=?,ver=?,last=?,opens=opens+1 WHERE dev=?', row + (dev,))
-            elif limit('new:' + h.ip(), 20, 3600) and limit('new', 500, 86400):
+            elif limit('new:' + h.ip(), 200, 3600) and limit('new', 2000, 86400):
                 srv.DB.execute('INSERT INTO app_users(phone,name,area,lang,ver,last,dev,first,opens) VALUES(?,?,?,?,?,?,?,?,1)', row + (dev, now))
                 old = True
             if old:
-                grant(srv, phone, cfg)
+                grant(srv, phone, cfg, dev)
                 if srv.DB.execute('SELECT 1 FROM app_bonus WHERE phone=?', (phone,)).fetchone():
                     bal = balance(srv, phone, all_orders(srv))
         latest = news(srv)
@@ -242,17 +257,23 @@ def order(srv, h, d):
         for o in rows:
             if o.get('pickup') is True and o.get('status') == 'new' and okey(o) == digits:
                 return reply(h, 200, {'ok': True, 'dup': True})
-        if not limit('ip:' + h.ip(), 5, 3600) or not limit('all', 200, 86400):
+        if not limit('tel:' + digits, 4, 86400) or not limit('ip:' + h.ip(), 60, 3600) or not limit('all', 500, 86400):
             return reply(h, 429, {'error': 'limit'})
         no = (num(max(rows, key=lambda o: o.get('createdAt') or 0)) if rows else 0) + 1
         used = {num(o) for o in rows}
         while no in used:
             no += 1
-        grant(srv, digits, cfg)
+        grant(srv, digits, cfg, clean_dev(d.get('device')))
+        # bekor qilingan zakazdagi bonus yangisiga o'tadi: eskisi tiklansa ikki marta ayrilmaydi
+        for path, raw in srv.DB.execute("SELECT path,data FROM docs WHERE coll='orders'").fetchall():
+            x = json.loads(raw)
+            if x.get('status') == 'cancelled' and x.get('bonusSum') and okey(x) == digits:
+                x['bonusSum'] = 0
+                srv.put_doc(path, x)
         bon = balance(srv, digits, rows)
         pct = max([p['pct'] for p in cfg['promos'] if p['on']] or [0])
         note = 'Mobil ilova orqali'
-        for part in (clean(d.get('items'), 300), clean(d.get('note'), 200)):
+        for part in (clean(d.get('items'), 900), clean(d.get('note'), 200)):
             if part:
                 note += '. ' + part
         extra = {}
@@ -282,7 +303,7 @@ def order(srv, h, d):
 
 
 def status(srv, h, d):
-    if not limit('st:' + h.ip(), 60, 600):
+    if not limit('st:' + h.ip(), 1500, 600):
         return reply(h, 429, {'error': 'limit'})
     keys = {k for k in (d.get('keys') or [])[:30] if isinstance(k, str) and len(k) >= 20}
     out = {}
@@ -293,6 +314,8 @@ def status(srv, h, d):
             if o.get('appKey') in keys:
                 st = o.get('status')
                 out[o['appKey']] = {'st': 'wait' if o.get('pickup') is True and st == 'new' else st, 'no': o.get('no'), 'total': o.get('total') or 0}
+        for k in keys - set(out):  # CRM'dan o'chirilgan zakaz ilovada "Kutilmoqda" bo'lib qolmasin
+            out[k] = {'st': 'cancelled', 'no': None, 'total': 0}
     return reply(h, 200, {'ok': True, 'orders': out})
 
 

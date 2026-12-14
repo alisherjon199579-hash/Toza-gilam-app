@@ -273,7 +273,7 @@ nav button{text-align:center;min-width:0}
     <div class="card"><label style="margin-top:0">Til</label><div class="langs" data-notr><button data-lang="uz">O'zbekcha</button><button data-lang="uzc">Ўзбекча</button><button data-lang="ru">Русский</button><button data-lang="en">English</button></div></div>
     <div class="card">
       <label for="pn" style="margin-top:0">Ismingiz</label><input id="pn" autocomplete="name" placeholder="Ism">
-      <label for="pp">Telefon raqam</label><input id="pp" type="tel" inputmode="tel" placeholder="+998 90 123 45 67">
+      <label for="pp">Telefon raqam</label><input id="pp" type="tel" readonly placeholder="+998 90 123 45 67"><p class="mut" style="margin-top:6px">Nomerni almashtirish uchun «Chiqish»ni bosing.</p>
     </div>
     <div class="card bonus"><div class="coin">TG</div><div class="bonusText" style="display:grid"></div></div>
     <div class="card menu">
@@ -396,7 +396,7 @@ async function sendOrder(btn){
   const o=readOrder(); if(!o||sending)return;
   sending=true;btn.disabled=true;btn.textContent='Yuborilmoqda...';
   try{
-    const r=await api('order',{name:o.name,phone:'998'+digits(o.phone),address:o.area+', '+o.addr,note:o.note,
+    const r=await api('order',{device:dev,name:o.name,phone:'998'+digits(o.phone),address:o.area+', '+o.addr,note:o.note,
       items:o.items.replace(/\n/g,', ')+(o.gross?' (taxminan '+money(o.gross)+(o.part?', o\'lchanmaganlarsiz':'')+')':'')});
     if(r.dup){toast("Oldingi buyurtmangiz hali kutilmoqda. Qo'shimcha bo'lsa, qo'ng'iroq qiling.",5000)}
     else{o.key=r.key;o.no=r.no;o.st='wait';keep(o);hello();toast("Buyurtmangiz qabul qilindi. Tez orada qo'ng'iroq qilamiz.",5000);return}

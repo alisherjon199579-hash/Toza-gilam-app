@@ -73,6 +73,7 @@ const D={ // o'zbekcha: [ruscha, inglizcha]
 "Eni, m":["Ширина, м","Width, m"],"Bo'yi, m":["Длина, м","Length, m"],
 "O'lchami yozilmaganlar bu summaga kirmagan.":["Позиции без размеров не входят в эту сумму.","Items without a size are not in this total."],
 "O'lchamni yozish shart emas. Aniq narx gilam o'lchangandan keyin aytiladi. Aksiya chegirmasi ham shunda hisoblanadi.":["Размеры указывать не обязательно. Точную цену назовём после замера ковра. Скидка тоже считается тогда.","You don't have to enter sizes. We confirm the exact price after measuring the carpet, including any discount."],
+"Nomerni almashtirish uchun «Chiqish»ni bosing.":["Чтобы сменить номер, нажмите «Выйти».","To change the number, tap Sign out."],
 "Buyurtmalar":["Заказы","Orders"],"Hali buyurtma yo'q":["Заказов пока нет","No orders yet"],
 "Buyurtmalaringiz shu yerda turadi.":["Здесь будут ваши заказы.","Your orders will appear here."],
 "SMS'ni qayta ochish":["Открыть SMS снова","Open SMS again"],
