@@ -106,6 +106,37 @@ def check_config(d):
     return c
 
 
+def news(srv):
+    try:
+        return json.loads(srv.meta('app_news') or '[]')
+    except Exception:
+        return []
+
+
+def add_news(srv, title, text):
+    """Ilovani o'rnatganlarga bildirishnoma (ilova fonda tekshirib oladi)."""
+    title, text = clean(title, 60), clean(text, 200)
+    if not title:
+        return
+    old = news(srv)
+    nid = max([int(time.time() * 1000)] + [n['id'] + 1 for n in old])
+    srv.set_meta('app_news', json.dumps(([{'id': nid, 'title': title, 'text': text}] + old)[:20], ensure_ascii=False))
+
+
+def auto_news(srv, old, new):
+    """Saqlashda nima yangilanganini aniqlab, bitta-bittadan xabar qiladi."""
+    had = {(p['title'], p['big'], p['text'], p['pct']) for p in old['promos'] if p['on']}
+    for p in new['promos']:
+        if p['on'] and (p['title'], p['big'], p['text'], p['pct']) not in had:
+            add_news(srv, p['title'] or p['big'], ' '.join(x for x in (p['big'] if p['title'] else '', p['text']) if x))
+    before = {s['id']: s for s in old['services'] if s['on']}
+    added = [s['n'] for s in new['services'] if s['on'] and s['id'] not in before]
+    if added:
+        add_news(srv, 'Yangi xizmat', ', '.join(added))
+    if any(s['on'] and s['id'] in before and (s['p'], s['sizes']) != (before[s['id']]['p'], before[s['id']]['sizes']) for s in new['services']):
+        add_news(srv, 'Narxlar yangilandi', "Yangi narxlarni ilovada ko'ring.")
+
+
 def all_orders(srv):
     return [json.loads(x) for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll='orders'")]
 
@@ -167,7 +198,9 @@ def handle(srv, h, path):
 
 def hello(srv, h, d):
     """Ilova har ochilganda: sozlamalarni beradi, ulangan mijozni yozib qo'yadi, bonusini qaytaradi."""
-    if not limit('hi:' + h.ip(), 120, 600):
+    bg = bool(d.get('bg'))  # ilova yopiq paytdagi tekshiruv: statistikaga qo'shilmaydi
+    # mobil operatorlarda ko'p odam bitta IP'da bo'ladi, shuning uchun chegara keng
+    if not limit(('bg:' if bg else 'hi:') + h.ip(), 1200 if bg else 300, 600):
         return reply(h, 429, {'error': 'limit'})
     phone = phone998(d.get('phone'))
     dev = re.sub(r'[^A-Za-z0-9-]', '', str(d.get('device') or ''))[:40]
@@ -179,16 +212,20 @@ def hello(srv, h, d):
         if phone and len(dev) >= 12:
             row = (phone, clean(d.get('name'), 60), clean(d.get('area'), 30), clean(d.get('lang'), 4), clean(d.get('ver'), 12), now)
             old = srv.DB.execute('SELECT 1 FROM app_users WHERE dev=?', (dev,)).fetchone()
-            if old:
+            if bg:
+                pass
+            elif old:
                 srv.DB.execute('UPDATE app_users SET phone=?,name=?,area=?,lang=?,ver=?,last=?,opens=opens+1 WHERE dev=?', row + (dev,))
             elif limit('new:' + h.ip(), 20, 3600) and limit('new', 500, 86400):
                 srv.DB.execute('INSERT INTO app_users(phone,name,area,lang,ver,last,dev,first,opens) VALUES(?,?,?,?,?,?,?,?,1)', row + (dev, now))
                 old = True
             if old:
                 grant(srv, phone, cfg)
-                bal = balance(srv, phone, all_orders(srv))
+                if srv.DB.execute('SELECT 1 FROM app_bonus WHERE phone=?', (phone,)).fetchone():
+                    bal = balance(srv, phone, all_orders(srv))
+        latest = news(srv)
     pub = dict(cfg, services=[s for s in cfg['services'] if s['on']], promos=[p for p in cfg['promos'] if p['on']])
-    return reply(h, 200, {'ok': True, 'config': pub, 'bonus': bal})
+    return reply(h, 200, {'ok': True, 'config': pub, 'bonus': bal, 'news': latest})
 
 
 def order(srv, h, d):
@@ -274,7 +311,15 @@ def admin(srv, h, path):
                 return h.send(403, {'error': 'role'})
             ensure(srv)
             if path == '/api/appadmin/save':
-                srv.set_meta('app_cfg', json.dumps(check_config(d.get('cfg') or {}), ensure_ascii=False))
+                before, after = config(srv), check_config(d.get('cfg') or {})
+                srv.set_meta('app_cfg', json.dumps(after, ensure_ascii=False))
+                if d.get('notify'):
+                    auto_news(srv, before, after)
+            elif path == '/api/appadmin/news':
+                if d.get('del'):
+                    srv.set_meta('app_news', json.dumps([n for n in news(srv) if n['id'] != d['del']], ensure_ascii=False))
+                else:
+                    add_news(srv, d.get('title'), d.get('text'))
             elif path == '/api/appadmin/bonus':
                 rows = all_orders(srv)
                 now = int(time.time())
@@ -322,7 +367,7 @@ def data(srv):
         u['bonus'] = balance(srv, u['phone'], rows)
     stats = {'devices': devices, 'phones': len(lst), 'today': sum(1 for u in lst if u['first'] >= today),
              'week': sum(1 for u in lst if u['last'] >= (now - 7 * 86400) * 1000), 'orders': sum(cnt.values())}
-    return {'ok': True, 'cfg': config(srv), 'stats': stats, 'users': lst[:500]}
+    return {'ok': True, 'cfg': config(srv), 'stats': stats, 'users': lst[:500], 'news': news(srv)}
 
 
 def page(h):
@@ -351,14 +396,14 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const som=n=>String(Math.round(n||0)).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+" so'm";
 const day=t=>new Date(t).toLocaleDateString('ru-RU'), IMG=['','gilam','adyol','korpacha','yostiq','mebel','parda','fasad','bruschatka'];
-let D, C, tab='users', q='', dirty=false;
+let D, C, tab='users', q='', dirty=false, notify=true;
 function msg(t){const m=$('#msg');m.textContent=t;m.hidden=false;clearTimeout(m.t);m.t=setTimeout(()=>m.hidden=true,2500)}
 async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'X-CRM':'1','Content-Type':'application/json'},body:JSON.stringify(body||{})});
   const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||r.status);e.code=r.status;throw e}return j}
 async function load(path,body){
   try{D=await api(path||'/api/appadmin/data',body);if(!dirty)C=D.cfg;$('#login').hidden=true;$('#app').hidden=false;draw();return true}
   catch(e){if(e.code===401||e.code===403){$('#app').hidden=true;$('#login').hidden=false;if(e.code===403)msg('Bu panel faqat rahbar uchun')}else msg("Xato. Internetni tekshiring.");return false}}
-const TABS={users:'Mijozlar',bonus:'Bonus',promos:'Aksiyalar',services:'Narxlar',set:'Sozlamalar'};
+const TABS={users:'Mijozlar',bonus:'Bonus',promos:'Aksiyalar',services:'Narxlar',set:'Sozlamalar',news:'Xabar'};
 const F=(label,path,v,type)=>`<label>${label}</label><input data-f="${path}" value="${esc(v)}" ${type==='n'?'type="number" inputmode="numeric"':''}>`;
 const CK=(label,path,v)=>`<label><input type="checkbox" data-f="${path}" ${v?'checked':''}>${label}</label>`;
 function userList(){const s=q.toLowerCase();return D.users.filter(u=>!s||(u.name+' '+u.phone+' '+u.area).toLowerCase().includes(s)).map(u=>
@@ -371,10 +416,13 @@ function draw(){
   if(tab==='promos')h=C.promos.map((p,i)=>`<div class="card">${CK("Ilovada ko'rinsin",'promos.'+i+'.on',p.on)}${F('Sarlavha','promos.'+i+'.title',p.title)}${F('Katta yozuv','promos.'+i+'.big',p.big)}${F('Izoh','promos.'+i+'.text',p.text)}${F('Ilova buyurtmasiga avtomatik chegirma, % (0 = yo\'q)','promos.'+i+'.pct',p.pct,'n')}<button class="btn alt" data-del="promos.${i}">O'chirish</button></div>`).join('')+'<button class="btn alt" data-new="promos">+ Yangi aksiya</button>';
   if(tab==='services')h=C.services.map((x,i)=>{const k='services.'+i+'.';return `<div class="card">${CK("Ilovada ko'rinsin",k+'on',x.on)}${F('Nomi',k+'n',x.n)}<div class="row2"><div>${x.sizes.length?'<label>Narx</label><div class="mut">o\'lchamlarda</div>':F("Narx (0 = kelishiladi)",k+'p',x.p,'n')}</div><div><label>O'lchov</label><select data-f="${k}u"><option value="ta" ${x.u!=='m²'?'selected':''}>dona</option><option value="m²" ${x.u==='m²'?'selected':''}>m²</option></select></div></div>${F('Narx yonidagi yozuv',k+'d',x.d)}<label>Rasm</label><select data-f="${k}img">${IMG.map(m=>`<option value="${m}" ${x.img===m?'selected':''}>${m||'rasmsiz'}</option>`).join('')}</select><label>O'lchamlar (har qatorda: 2 m=40000)</label><textarea rows="${Math.max(1,x.sizes.length)}" data-sizes="${i}">${esc(x.sizes.map(z=>z[0]+'='+z[1]).join('\n'))}</textarea><button class="btn alt" data-del="services.${i}">O'chirish</button></div>`}).join('')+'<button class="btn alt" data-new="services">+ Yangi xizmat</button>';
   if(tab==='set')h=`<div class="card">${F('Telefon raqam (qo\'ng\'iroq va SMS)','phone',C.phone)}${F('Ish vaqti','hours',C.hours)}${F('Necha kunda tayyor','days',C.days)}<label>Hududlar (har qatorda bittadan)</label><textarea rows="4" id="areas">${esc(C.areas.join('\n'))}</textarea></div>`;
-  $('#app main').innerHTML=h; $('#save').hidden=tab==='users'}
+  if(tab==='news')h=`<div class="card"><b>Hamma mijozga xabar</b><label>Sarlavha</label><input id="nt" maxlength="60"><label>Matn</label><textarea id="nx" rows="3" maxlength="200"></textarea><button class="btn" id="send">Yuborish</button><p class="mut">Ilova yopiq bo'lsa, xabar 30 daqiqagacha (ba'zi telefonlarda kechroq) yetib boradi.</p></div>`+(D.news||[]).map(n=>`<div class="card"><b>${esc(n.title)}</b><div>${esc(n.text)}</div><div class="row"><span class="mut">${day(n.id)}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-ndel="${n.id}">O'chirish</button></div></div>`).join('');
+  if(tab==='promos'||tab==='services')h=`<label style="margin:0 0 8px"><input type="checkbox" id="notify" ${notify?'checked':''}>Saqlaganda mijozlarga bildirishnoma yuborilsin</label>`+h;
+  $('#app main').innerHTML=h; $('#save').hidden=tab==='users'||tab==='news'}
 function set(path,v){const k=path.split('.'),last=k.pop();k.reduce((o,x)=>o[x],C)[last]=v;dirty=true}
 document.addEventListener('input',e=>{const t=e.target;
-  if(t.id==='q'){q=t.value;$('#list').innerHTML=userList()}
+  if(t.id==='notify')notify=t.checked;
+  else if(t.id==='q'){q=t.value;$('#list').innerHTML=userList()}
   else if(t.dataset.f)set(t.dataset.f,t.type==='checkbox'?t.checked:t.value);
   else if(t.dataset.sizes!==undefined){C.services[t.dataset.sizes].sizes=t.value.split('\n').map(l=>l.split('=')).filter(z=>z.length===2&&z[0].trim()).map(z=>[z[0].trim(),+z[1].replace(/\D/g,'')]);dirty=true}
   else if(t.id==='areas'){C.areas=t.value.split('\n').map(x=>x.trim()).filter(Boolean);dirty=true}});
@@ -383,8 +431,11 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   else if(b.id==='go'){try{await api('/api/login',{login:$('#l').value,pass:$('#p').value});load()}catch(x){msg(x.message)}}
   else if(b.dataset.del){const [k,i]=b.dataset.del.split('.');if(confirm("O'chirilsinmi?")){C[k].splice(+i,1);dirty=true;draw();msg("«Saqlash»ni bosing")}}
   else if(b.dataset.new){C[b.dataset.new].push(b.dataset.new==='promos'?{title:'',big:'',text:'',pct:0,on:true}:{id:'',n:'',d:'1 dona',p:0,u:'ta',img:'',sizes:[],on:true});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
-  else if(b.id==='save'){dirty=false;if(await load('/api/appadmin/save',{cfg:C}))msg('Saqlandi. Mijozlar ilovani ochganda ko\'radi.');else dirty=true}
+  else if(b.id==='save'){dirty=false;if(await load('/api/appadmin/save',{cfg:C,notify}))msg('Saqlandi. Mijozlar ilovani ochganda ko\'radi.');else dirty=true}
   else if(b.dataset.bonus){const v=prompt('Bu mijozning bonusi (so\'m):',b.dataset.now);if(v!==null&&/^\d+$/.test(v.trim())&&await load('/api/appadmin/bonus',{phone:b.dataset.bonus,sum:+v}))msg('Saqlandi')}
+  else if(b.id==='send'){const title=$('#nt').value.trim(),text=$('#nx').value.trim();if(!title)return msg('Sarlavhani yozing');
+    if(confirm('Hamma mijozga yuborilsinmi?')&&await load('/api/appadmin/news',{title,text}))msg('Yuborildi')}
+  else if(b.dataset.ndel){if(confirm("O'chirilsinmi?"))load('/api/appadmin/news',{del:+b.dataset.ndel})}
   else if(b.id==='all'){const v=+$('#allsum').value;if(v>0&&confirm('Hamma mijozga '+som(v)+' qo\'shilsinmi?')&&await load('/api/appadmin/bonus',{all:true,sum:v}))msg('Qo\'shildi')}});
 load();
 </script></body></html>"""

@@ -1,0 +1,184 @@
+package uz.tozagilam.mijoz;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.job.JobInfo;
+import android.app.job.JobParameters;
+import android.app.job.JobScheduler;
+import android.app.job.JobService;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/**
+ * Ilova yopiq bo'lsa ham taxminan har 30 daqiqada serverdan yangilik, bonus va yangi versiyani
+ * tekshirib, bildirishnoma ko'rsatadi.
+ */
+public class NewsJob extends JobService {
+    private static final String URL_HELLO = "https://162-250-122-181.sslip.io/api/public/hello";
+    private static final int JOB_ID = 7;
+    private static final String CHANNEL = "news";
+
+    static void schedule(Context c) {
+        JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        for (JobInfo j : js.getAllPendingJobs()) {
+            if (j.getId() == JOB_ID) return;
+        }
+        js.schedule(new JobInfo.Builder(JOB_ID, new ComponentName(c, NewsJob.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(30 * 60 * 1000L)
+                .setPersisted(true)
+                .build());
+    }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("news", Context.MODE_PRIVATE);
+    }
+
+    static void save(Context c, String phone, String device, String lang, int bonus, String lastNews) {
+        long last = 0;
+        try {
+            last = Long.parseLong(lastNews);
+        } catch (Exception ignored) {
+        }
+        prefs(c).edit().putString("phone", phone).putString("device", device).putString("lang", lang)
+                .putInt("bonus", bonus).putLong("last", last).apply();
+    }
+
+    @Override
+    public boolean onStartJob(final JobParameters params) {
+        new Thread(() -> {
+            try {
+                checkNews();
+            } catch (Exception ignored) {
+            }
+            try {
+                checkVersion();
+            } catch (Exception ignored) {
+            }
+            jobFinished(params, false);
+        }).start();
+        return true;
+    }
+
+    @Override
+    public boolean onStopJob(JobParameters params) {
+        return false;
+    }
+
+    private void checkVersion() {
+        int v = Updater.fetch();
+        if (v <= BuildConfig.VERSION_CODE || v == prefs(this).getInt("ver", 0)) return;
+        String lang = prefs(this).getString("lang", "uz");
+        show(1, pick(lang, "Yangi versiya chiqdi", "Янги версия чиқди", "Вышла новая версия", "New version available"),
+                pick(lang, "Ilovani ochib, «Yangilash»ni bosing.", "Иловани очиб, «Янгилаш»ни босинг.",
+                        "Откройте приложение и нажмите «Обновить».", "Open the app and tap Update."));
+        prefs(this).edit().putInt("ver", v).apply();
+    }
+
+    private void checkNews() throws Exception {
+        SharedPreferences p = prefs(this);
+        String phone = p.getString("phone", "");
+        JSONObject body = new JSONObject().put("bg", true).put("phone", phone).put("device", p.getString("device", ""));
+        JSONObject r = post(body.toString());
+        if (r == null || !r.optBoolean("ok")) return;
+        String lang = p.getString("lang", "uz");
+        SharedPreferences.Editor e = p.edit();
+
+        JSONArray list = r.optJSONArray("news");
+        long last = p.getLong("last", -1);
+        long max = Math.max(last, 0);
+        if (list != null) {
+            int shown = 0;
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject n = list.getJSONObject(i);
+                long id = n.getLong("id");
+                max = Math.max(max, id);
+                // birinchi tekshiruvda eski xabarlar ko'rsatilmaydi
+                if (last >= 0 && id > last && shown < 3) {
+                    show(100 + (int) (id % 100000), n.optString("title"), n.optString("text"));
+                    shown++;
+                }
+            }
+        }
+        e.putLong("last", max);
+
+        if (!phone.isEmpty()) {
+            int bonus = r.optInt("bonus"), old = p.getInt("bonus", bonus);
+            if (bonus > old) {
+                String sum = String.format(java.util.Locale.US, "%,d", bonus).replace(',', ' ');
+                show(2, pick(lang, "Sizga bonus qo'shildi!", "Сизга бонус қўшилди!", "Вам начислен бонус!", "You got a bonus!"),
+                        pick(lang, "Bonusingiz: " + sum + " so'm", "Бонусингиз: " + sum + " сўм",
+                                "Ваш бонус: " + sum + " сум", "Your bonus: " + sum + " UZS"));
+            }
+            e.putInt("bonus", bonus);
+        }
+        e.apply();
+    }
+
+    private static String pick(String lang, String uz, String uzc, String ru, String en) {
+        if ("ru".equals(lang)) return ru;
+        if ("en".equals(lang)) return en;
+        return "uzc".equals(lang) ? uzc : uz;
+    }
+
+    private static JSONObject post(String body) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(URL_HELLO).openConnection();
+        try {
+            c.setConnectTimeout(15_000);
+            c.setReadTimeout(15_000);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "text/plain");
+            try (OutputStream out = c.getOutputStream()) {
+                out.write(body.getBytes("UTF-8"));
+            }
+            if (c.getResponseCode() != 200) return null;
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            try (InputStream in = c.getInputStream()) {
+                byte[] b = new byte[8192];
+                int n;
+                while ((n = in.read(b)) > 0 && buf.size() < 400_000) buf.write(b, 0, n);
+            }
+            return new JSONObject(buf.toString("UTF-8"));
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void show(int id, String title, String text) {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        Notification.Builder b;
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Yangiliklar", NotificationManager.IMPORTANCE_HIGH));
+            b = new Notification.Builder(this, CHANNEL);
+        } else {
+            b = new Notification.Builder(this).setDefaults(Notification.DEFAULT_ALL).setPriority(Notification.PRIORITY_HIGH);
+        }
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent open = PendingIntent.getActivity(this, 0,
+                new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), flags);
+        nm.notify(id, b.setSmallIcon(R.drawable.ic_notif)
+                .setColor(0xFFC4141B)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build());
+    }
+}

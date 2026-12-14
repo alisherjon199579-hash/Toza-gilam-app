@@ -247,6 +247,7 @@ nav button{text-align:center;min-width:0}
   <section id="promo">
     <h2>Aksiyalar</h2>
     <div id="promoList"></div>
+    <div id="newsList" style="margin-top:12px"></div>
     <p class="mut" style="margin:12px 0">Chegirma miqdori buyurtma qabul qilinganda aytiladi.</p>
     <button class="big" data-go="services">Buyurtma berish</button>
   </section>
@@ -326,7 +327,7 @@ function go(id,back){
   if(!back&&stack[stack.length-1]!==id)stack.push(id);
   $$('section').forEach(s=>s.classList.toggle('on',s.id===id));
   $$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.go===id));
-  if(id==='cart')drawCart(); if(id==='promo'){$('#bell').hidden=true;save('seen',1)} if(id==='orders')drawOrders(); scrollTo(0,0)}
+  if(id==='cart')drawCart(); if(id==='promo'){$('#bell').hidden=true;save('seen',1);save('newsSeen',load('news',[]).reduce((a,n)=>Math.max(a,n.id),0))} if(id==='orders')drawOrders(); scrollTo(0,0)}
 window.goBack=()=>{if(!$("#login").hidden)return false;if(stack.length<2)return false;stack.pop();go(stack[stack.length-1],true);return true};
 function drawServices(){
   $('#svc').innerHTML=SV.map(s=>{if(!s.sizes[size[s.id]])size[s.id]=0;const price=s.sizes.length?s.sizes[size[s.id]][1]:s.p;
@@ -440,16 +441,22 @@ function applyCfg(){
     .map(([n,p])=>`<div class="row"><span>${esc(n)}</span><b class="price">${p?money(p):'kelishiladi'}</b></div>`).join('');
   $('#homeSale').innerHTML=CFG.promos[0]?saleHtml(CFG.promos[0],true):'';
   $('#promoList').innerHTML=CFG.promos.length?CFG.promos.map(p=>saleHtml(p)).join(''):'<p class="mut">Hozircha aksiya yo\'q.</p>';
+  $('#newsList').innerHTML=news.map(n=>`<div class="card"><b>${esc(n.title)}</b><p class="mut">${esc(n.text)}</p><small class="mut">${new Date(n.id).toLocaleDateString('ru-RU')}</small></div>`).join('');
   $$('.bonusText').forEach(e=>e.innerHTML=bonusText());
   drawServices();badge();
   if($('#cart').classList.contains('on')&&!sending)drawCart()}
 let dev=load('dev','');
 if(!dev){dev=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');save('dev',dev)}
+let news=load('news',[]);
 async function hello(){
   try{const r=await api('hello',me.in?{phone:me.phone,device:dev,name:me.name||'',area:me.area||CFG.areas[0],lang:load('lang','uz')}:{});
     const got=r.bonus>0&&!load('gotBonus',0);
     CFG=Object.assign({},DEF,r.config);save('cfg',CFG);
     if(me.in){bonus=r.bonus;save('bonus',bonus)}
+    news=r.news||[];save('news',news);
+    const last=news.reduce((a,n)=>Math.max(a,n.id),0);
+    if(window.App&&App.sync)App.sync(me.in?me.phone:'',dev,load('lang','uz'),me.in?r.bonus:0,String(last));
+    if(last>load('newsSeen',0))$('#bell').hidden=false;
     const typing=document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName);
     if(!typing)applyCfg();
     if(got){save('gotBonus',1);toast(`Sizga ${money(r.bonus)} bonus berildi!`,4000)}
@@ -465,7 +472,7 @@ $('#enter').addEventListener('click',()=>{
   if(load('last','')&&load('last','')!==phone){orders=[];cart={};dims={};save('dims',dims);save('orders',orders);save('cart',cart);badge()}
   me={...me,name:$('#ln').value.trim(),phone,in:true};save('me',me);save('last',phone);
   $('#pn').value=me.name;$('#pp').value=phone;$('#login').hidden=true;stack=['home'];go('home',true);hello()});
-$('#out').addEventListener('click',()=>{me={area:me.area};save('me',me);bonus=0;save('bonus',0);save('gotBonus',0);applyCfg();showLogin()});
+$('#out').addEventListener('click',()=>{me={area:me.area};save('me',me);bonus=0;save('bonus',0);save('gotBonus',0);if(window.App&&App.sync)App.sync('',dev,load('lang','uz'),0,'0');applyCfg();showLogin()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)hello()});
 document.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.lang)));
 if(!me.in)showLogin();

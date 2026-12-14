@@ -43,7 +43,7 @@ final class Updater {
         }).start();
     }
 
-    private static int fetch() {
+    static int fetch() {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(API_URL).openConnection();

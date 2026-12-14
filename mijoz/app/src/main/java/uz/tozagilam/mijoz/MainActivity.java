@@ -26,6 +26,13 @@ public class MainActivity extends Activity {
 
     /** Sahifadagi "Yangilash" tugmasi uchun. Faqat APK ichidagi sahifa ochiladi. */
     class Bridge {
+        /** Sahifa serverdan javob olganda: fondagi tekshiruv shu holatdan davom etadi. */
+        @JavascriptInterface
+        public void sync(String phone, String device, String lang, int bonus, String lastNews) {
+            NewsJob.save(MainActivity.this, phone, device, lang, bonus, lastNews);
+            if (!phone.isEmpty()) runOnUiThread(() -> askNotifications());
+        }
+
         @JavascriptInterface
         public boolean hasUpdate() {
             return Updater.available();
@@ -60,6 +67,7 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        NewsJob.schedule(this);
         web.loadUrl("file:///android_asset/index.html");
     }
 
@@ -69,6 +77,16 @@ public class MainActivity extends Activity {
         Updater.check(has -> {
             if (has) runOnUiThread(() -> web.evaluateJavascript("window.showUpdate&&window.showUpdate()", null));
         });
+    }
+
+    private boolean asked;
+
+    private void askNotifications() {
+        if (asked || Build.VERSION.SDK_INT < 33) return;
+        asked = true;
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
     }
 
     @Override
