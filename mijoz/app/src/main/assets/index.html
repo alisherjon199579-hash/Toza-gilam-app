@@ -64,6 +64,7 @@ h3{font-size:19px;margin:22px 0 12px}
 .item b{display:block;font-size:16px}
 .price{color:var(--p);font-weight:800;font-size:15px}
 .add{width:40px;height:40px;border-radius:14px;background:var(--p);color:#fff;font-size:24px;display:flex;align-items:center;justify-content:center;flex:none}
+.dims{margin-top:10px;border-top:1px solid var(--line);padding-top:4px}.dim{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:6px;align-items:center;margin-top:8px}.dim span{font-size:13px;font-weight:700}.dim input{padding:9px 10px;min-width:0}.dim small{grid-column:1/-1;color:var(--pd);font-weight:700}
 .sizes{display:flex;gap:6px;margin-top:6px}
 .sizes button{padding:4px 10px;border-radius:99px;background:#f6eeee;font-size:12px;font-weight:700}
 .sizes button.on{background:var(--pd);color:#fff}
@@ -331,8 +332,23 @@ function drawServices(){
   $('#svc').innerHTML=SV.map(s=>{if(!s.sizes[size[s.id]])size[s.id]=0;const price=s.sizes.length?s.sizes[size[s.id]][1]:s.p;
     return `<div class="card item"><div class="pic"><img src="${pic(s)}" alt=""></div><div class="t"><b>${s.n}</b><span class="price">${price?money(price):"Narxi kelishiladi"}</span> <span class="mut">/ ${s.d}</span>${
       s.sizes.length?`<div class="sizes">${s.sizes.map((z,i)=>`<button class="${i===size[s.id]?'on':''}" data-size="${i}" data-id="${s.id}">${z[0]}</button>`).join('')}</div>`:''}</div><button class="add" data-add="${s.id}" aria-label="${s.n} qo'shish">+</button></div>`}).join('')}
+// m² bilan o'lchanadigan narsalar (gilam) savatda dona bilan turadi; o'lcham yozilsa narx chiqadi
+let dims=load('dims',{});
+const isArea=x=>x.s.u==='m²';
+const num=v=>{const n=parseFloat(String(v??'').replace(',','.'));return n>0&&n<=100?n:0};
+const area=(k,i)=>{const d=(dims[k]||[])[i]||[];return Math.round(num(d[0])*num(d[1])*100)/100};
+const areas=k=>Array.from({length:cart[k]},(_,i)=>area(k,i));
+const lineSum=k=>{const x=info(k);return isArea(x)?areas(k).reduce((a,m)=>a+Math.round(m*x.price),0):x.price*cart[k]};
+const unknown=()=>Object.keys(cart).some(k=>isArea(info(k))&&areas(k).some(m=>!m));
+const sizeText=m=>m?String(m).replace('.',',')+' m² = ':'';
+function sizeRows(k){const x=info(k);return `<div class="dims">`+Array.from({length:cart[k]},(_,i)=>{const d=(dims[k]||[])[i]||[],m=area(k,i);
+  return `<div class="dim"><span>${i+1}-${esc(x.name)}</span><input inputmode="decimal" data-dim="${esc(k)}" data-i="${i}" data-j="0" value="${esc(d[0]||'')}" placeholder="Eni, m" aria-label="Eni, m"><b>×</b><input inputmode="decimal" data-dim="${esc(k)}" data-i="${i}" data-j="1" value="${esc(d[1]||'')}" placeholder="Bo'yi, m" aria-label="Bo'yi, m"><small id="dp-${esc(k)}-${i}">${dimPrice(k,i)}</small></div>`}).join('')+`</div>`}
+function dimPrice(k,i){const m=area(k,i);return m?sizeText(m)+money(m*info(k).price):'Narxi keyin hisoblanadi'}
+function itemLine(k){const x=info(k);if(!isArea(x))return `${x.name} x ${cart[k]}`;
+  const got=areas(k).map((m,i)=>m?`${num(dims[k][i][0])}×${num(dims[k][i][1])}`:'').filter(Boolean);
+  return `${x.name} x ${cart[k]}${got.length?' ('+got.join(', ')+' m)':''}`}
 function badge(){const n=Object.values(cart).reduce((a,b)=>a+b,0);$('#badge').textContent=n||''}
-function total(){return Object.entries(cart).reduce((a,[k,q])=>a+info(k).price*q,0)}
+function total(){return Object.keys(cart).reduce((a,k)=>a+lineSum(k),0)}
 function estimate(){
   const sum=total(), pct=Math.max(0,...CFG.promos.map(p=>+p.pct||0)), off=Math.round(sum*pct/100);
   const low=Math.max(CFG.bonusMin,bonus), use=bonus&&sum-off>=low?bonus:0;
@@ -340,18 +356,19 @@ function estimate(){
 function sumRows(){const e=estimate();
   return (e.off?`<div class="row"><span>Chegirma ${e.pct}%</span><b class="price">−${money(e.off)}</b></div>`:'')
   +(e.use?`<div class="row"><span>Bonus</span><b class="price">−${money(e.use)}</b></div>`:'')
-  +`<div class="row"><b>Taxminiy jami</b><b class="price">${money(e.pay)}</b></div>`
+  +`<div class="row"><b>Taxminiy jami</b><b class="price">${e.sum||!unknown()?money(e.pay):'Keyin hisoblanadi'}</b></div>`
+  +(unknown()&&e.sum?'<p class="mut">O\'lchami yozilmaganlar bu summaga kirmagan.</p>':'')
   +(bonus&&!e.use?`<p class="mut">Bonusingiz ${money(bonus)}. ${money(e.low)}dan yuqori buyurtmada ishlaydi.</p>`:'')}
 function drawCart(){
   const keys=Object.keys(cart);
   if(!keys.length){$('#cartBody').innerHTML=`<div class="empty"><svg class="art" viewBox="0 0 160 110"><use href="#roll"/></svg><b>Hali hech narsa tanlanmagan</b><p class="mut">Xizmatlardan keraklisini tanlang.</p><button class="big" data-go="services">Xizmatlarni ko'rish</button></div>`;return}
-  $('#cartBody').innerHTML=keys.map(k=>{const x=info(k);return `<div class="card item"><div class="pic"><img src="${pic(x.s)}" alt=""></div><div class="t"><b>${x.name}</b><span class="price">${x.price?money(x.price*cart[k]):"kelishiladi"}</span></div><div class="qty"><button data-q="-1" data-k="${k}" aria-label="Kamaytirish">−</button><b>${cart[k]}${x.s.u==='m²'?' m²':''}</b><button data-q="1" data-k="${k}" aria-label="Ko'paytirish">+</button></div></div>`}).join('')
-  +`<div class="card"><div class="row"><span>Olib ketish va keltirish</span><b class="price">Bepul</b></div>${sumRows()}<p class="mut">Aniq narx gilam o'lchangandan keyin aytiladi. Aksiya chegirmasi ham shunda hisoblanadi.</p></div>
+  $('#cartBody').innerHTML=keys.map(k=>{const x=info(k),m2=isArea(x);return `<div class="card"><div class="item" style="margin:0"><div class="pic"><img src="${pic(x.s)}" alt=""></div><div class="t"><b>${x.name}</b><span class="price">${x.price?(m2?money(x.price)+' / m²':money(x.price*cart[k])):"kelishiladi"}</span></div><div class="qty"><button data-q="-1" data-k="${k}" aria-label="Kamaytirish">−</button><b>${cart[k]}</b><button data-q="1" data-k="${k}" aria-label="Ko'paytirish">+</button></div></div>${m2&&x.price?sizeRows(k):''}</div>`}).join('')
+  +`<div class="card"><div class="row"><span>Olib ketish va keltirish</span><b class="price">Bepul</b></div><div id="sum">${sumRows()}</div><p class="mut">O'lchamni yozish shart emas. Aniq narx gilam o'lchangandan keyin aytiladi. Aksiya chegirmasi ham shunda hisoblanadi.</p></div>
   <div class="card"><label style="margin-top:0" for="on">Ismingiz</label><input id="on" value="${esc(me.name)}" autocomplete="name"><label for="op">Telefon raqam</label><input id="op" type="tel" value="${esc(me.phone)}" placeholder="+998 90 123 45 67"><label for="oa">Manzil</label><input id="oa" value="${esc(draft.addr)}" placeholder="Mahalla, ko'cha, uy"><label for="oc">Izoh</label><textarea id="oc" rows="2" placeholder="Qulay vaqt va boshqalar">${esc(draft.note)}</textarea><button class="big" id="send">Buyurtmani yuborish</button><button class="big alt" id="sms" hidden>SMS orqali buyurtma yuborish</button><a class="big alt" href="tel:${PHONE}">Qo'ng'iroq qilib buyurtma berish</a></div>`}
-function smsText(o){return `Buyurtma (ilova)\n${o.name}, ${o.phone}\nManzil: ${o.area}, ${o.addr}\n${o.items}\nTaxminan: ${money(o.total)}${o.note?'\nIzoh: '+o.note:''}`}
+function smsText(o){return `Buyurtma (ilova)\n${o.name}, ${o.phone}\nManzil: ${o.area}, ${o.addr}\n${o.items}\nTaxminan: ${o.total?money(o.total):'keyin hisoblanadi'}${o.note?'\nIzoh: '+o.note:''}`}
 function smsLink(o){return 'sms:'+PHONE+'?body='+encodeURIComponent(smsText(o))}
 function orderCard(o){
-  return `<div class="card"><div class="row"><b>${o.no?'№'+esc(o.no)+' · ':''}${esc(o.date)}</b><b class="price">${o.sum?money(o.sum):'≈ '+money(o.total)}</b></div>${o.st?`<div class="row"><span>Holati</span><b class="price">${HOLAT[o.st]||esc(o.st)}</b></div>`:''}<p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br><span data-notr>${esc(o.addr)}</span></p>${o.key?'':`<a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a>`}</div>`}
+  return `<div class="card"><div class="row"><b>${o.no?'№'+esc(o.no)+' · ':''}${esc(o.date)}</b><b class="price">${o.sum?money(o.sum):o.total?'≈ '+money(o.total):'Narxi keyin'}</b></div>${o.st?`<div class="row"><span>Holati</span><b class="price">${HOLAT[o.st]||esc(o.st)}</b></div>`:''}<p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br><span data-notr>${esc(o.addr)}</span></p>${o.key?'':`<a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a>`}</div>`}
 function renderOrders(){
   if(!orders.length){$('#orderBody').innerHTML=`<div class="empty"><svg class="art" viewBox="0 0 80 80" style="width:110px"><use href="#box"/></svg><b>Hali buyurtma yo'q</b><p class="mut">Buyurtmalaringiz shu yerda turadi.</p><button class="big" data-go="services">Buyurtma berish</button></div>`;return}
   $('#orderBody').innerHTML=orders.map(orderCard).join('')
@@ -367,19 +384,19 @@ function readOrder(){
   if(!o.name){toast('Ismingizni yozing');$('#on').focus();return}
   if(digits(o.phone).length!==9){toast("Telefon raqamni to'liq yozing");$('#op').focus();return}
   if(!o.addr){toast('Manzilni yozing');$('#oa').focus();return}
-  o.items=Object.entries(cart).map(([k,q])=>`${info(k).name} x ${q}${info(k).s.u==='m²'?' m²':''}`).join('\n');
-  o.total=estimate().pay;o.gross=total();o.date=new Date().toLocaleDateString('ru-RU');
+  o.items=Object.keys(cart).map(itemLine).join('\n');
+  o.total=estimate().pay;o.gross=total();o.part=unknown();if(o.part&&!o.gross)o.total=0;o.date=new Date().toLocaleDateString('ru-RU');
   return o}
 function keep(o){
   me={...me,name:o.name,phone:o.phone};save('me',me);$('#pn').value=o.name;$('#pp').value=o.phone;
-  orders.unshift(o);orders=orders.slice(0,30);save('orders',orders);cart={};draft={addr:'',note:''};save('cart',cart);badge();go('orders')}
+  orders.unshift(o);orders=orders.slice(0,30);save('orders',orders);cart={};dims={};save('dims',dims);draft={addr:'',note:''};save('cart',cart);badge();go('orders')}
 let sending=false;
 async function sendOrder(btn){
   const o=readOrder(); if(!o||sending)return;
   sending=true;btn.disabled=true;btn.textContent='Yuborilmoqda...';
   try{
     const r=await api('order',{name:o.name,phone:'998'+digits(o.phone),address:o.area+', '+o.addr,note:o.note,
-      items:o.items.replace(/\n/g,', ')+(o.gross?' (taxminan '+money(o.gross)+')':'')});
+      items:o.items.replace(/\n/g,', ')+(o.gross?' (taxminan '+money(o.gross)+(o.part?', o\'lchanmaganlarsiz':'')+')':'')});
     if(r.dup){toast("Oldingi buyurtmangiz hali kutilmoqda. Qo'shimcha bo'lsa, qo'ng'iroq qiling.",5000)}
     else{o.key=r.key;o.no=r.no;o.st='wait';keep(o);hello();toast("Buyurtmangiz qabul qilindi. Tez orada qo'ng'iroq qilamiz.",5000);return}
   }catch(e){
@@ -391,11 +408,13 @@ document.addEventListener('click',e=>{
   if(b.dataset.go)go(b.dataset.go);
   else if(b.dataset.size){size[b.dataset.id]=+b.dataset.size;drawServices()}
   else if(b.dataset.add){const s=SV.find(x=>x.id===b.dataset.add),k=s.id+(s.sizes.length?':'+(size[s.id]||0):'');cart[k]=(cart[k]||0)+1;save('cart',cart);badge();toast(info(k).name+" qo'shildi")}
-  else if(b.dataset.q){const k=b.dataset.k;cart[k]+=+b.dataset.q;if(cart[k]<1)delete cart[k];save('cart',cart);badge();drawCart()}
+  else if(b.dataset.q){const k=b.dataset.k;cart[k]+=+b.dataset.q;if(dims[k])dims[k].length=Math.min(dims[k].length,Math.max(0,cart[k]));save('dims',dims);if(cart[k]<1)delete cart[k];save('cart',cart);badge();drawCart()}
   else if(b.id==='send')sendOrder(b);
   else if(b.id==='sms'){const o=readOrder();if(o){keep(o);location.href=smsLink(o);toast("SMS oynasida «Yuborish»ni bosing")}}
 });
 document.addEventListener('input',e=>{const t=e.target;
+  if(t.dataset.dim){const k=t.dataset.dim,i=+t.dataset.i,a=dims[k]=dims[k]||[];a[i]=a[i]||[];a[i][+t.dataset.j]=t.value;save('dims',dims);
+    document.getElementById('dp-'+k+'-'+i).textContent=dimPrice(k,i);$('#sum').innerHTML=sumRows();return}
   if(t.id==='oa')draft.addr=t.value; if(t.id==='oc')draft.note=t.value;
   if(t.id==='on'||t.id==='pn'){me.name=t.value;save('me',me)} if(t.id==='op'||t.id==='pp'){me.phone=t.value;save('me',me)}
   if(t.id==='on')$('#pn').value=t.value; if(t.id==='op')$('#pp').value=t.value});
@@ -443,7 +462,7 @@ function showLogin(){$('#lp').value=digits(me.phone||'');$('#ln').value=me.name|
 $('#enter').addEventListener('click',()=>{
   const d=digits($('#lp').value); if(d.length!==9){toast("Telefon raqamni to'liq yozing");return $('#lp').focus()}
   const phone='+998'+d;
-  if(load('last','')&&load('last','')!==phone){orders=[];cart={};save('orders',orders);save('cart',cart);badge()}
+  if(load('last','')&&load('last','')!==phone){orders=[];cart={};dims={};save('dims',dims);save('orders',orders);save('cart',cart);badge()}
   me={...me,name:$('#ln').value.trim(),phone,in:true};save('me',me);save('last',phone);
   $('#pn').value=me.name;$('#pp').value=phone;$('#login').hidden=true;stack=['home'];go('home',true);hello()});
 $('#out').addEventListener('click',()=>{me={area:me.area};save('me',me);bonus=0;save('bonus',0);save('gotBonus',0);applyCfg();showLogin()});

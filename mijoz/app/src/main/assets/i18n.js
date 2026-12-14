@@ -68,6 +68,11 @@ const D={ // o'zbekcha: [ruscha, inglizcha]
 "Buyurtma berganingizda hisobdan ayriladi.":["Вычитается из суммы заказа.","It is deducted from your order."],
 "Bonuslar shu yerda ko'rinadi.":["Здесь будут ваши бонусы.","Your bonuses will appear here."],
 "Hozircha aksiya yo'q.":["Пока нет акций.","No deals right now."],
+"Narxi keyin hisoblanadi":["Цена будет рассчитана позже","Price is calculated later"],
+"Keyin hisoblanadi":["Посчитаем позже","Calculated later"],"Narxi keyin":["Цена позже","Price later"],
+"Eni, m":["Ширина, м","Width, m"],"Bo'yi, m":["Длина, м","Length, m"],
+"O'lchami yozilmaganlar bu summaga kirmagan.":["Позиции без размеров не входят в эту сумму.","Items without a size are not in this total."],
+"O'lchamni yozish shart emas. Aniq narx gilam o'lchangandan keyin aytiladi. Aksiya chegirmasi ham shunda hisoblanadi.":["Размеры указывать не обязательно. Точную цену назовём после замера ковра. Скидка тоже считается тогда.","You don't have to enter sizes. We confirm the exact price after measuring the carpet, including any discount."],
 "Buyurtmalar":["Заказы","Orders"],"Hali buyurtma yo'q":["Заказов пока нет","No orders yet"],
 "Buyurtmalaringiz shu yerda turadi.":["Здесь будут ваши заказы.","Your orders will appear here."],
 "SMS'ni qayta ochish":["Открыть SMS снова","Open SMS again"],
@@ -117,6 +122,9 @@ function tr(s,lang){
     else if((x=t.match(/^Bonusingiz ([\d ]+) so'm\. ([\d ]+) so'mdan yuqori buyurtmada ishlaydi\.$/)))out=i?`Your bonus: ${x[1]} UZS. It applies to orders over ${x[2]} UZS.`:`Ваш бонус ${x[1]} сум. Действует для заказов от ${x[2]} сум.`;
     else if((x=t.match(/^Chegirma (\d+)%$/)))out=(i?'Discount ':'Скидка ')+x[1]+'%';
     else if((x=t.match(/^−([\d ]+) so'm$/)))out='−'+x[1]+' '+one("so'm");
+    else if((x=t.match(/^([\d ]+) so'm \/ m²$/)))out=x[1]+' '+one("so'm / m²");
+    else if((x=t.match(/^([\d,]+) m² = ([\d ]+) so'm$/)))out=x[1]+' m² = '+x[2]+' '+one("so'm");
+    else if((x=t.match(/^(\d+)-(.+)$/)))out=x[1]+'. '+one(x[2]);
     else if((x=t.match(/^\/ (.+)$/)))out='/ '+one(x[1]);
     else if((x=t.match(/^Ko'rpacha ([\d,]+) m( x \d+)?$/)))out=one("Ko'rpacha")+' '+x[1]+(i?' m':' м')+(x[2]||'');
     else if((x=t.match(/^([\d,]+) m$/)))out=x[1]+(i?' m':' м');
