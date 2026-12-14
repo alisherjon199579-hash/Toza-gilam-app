@@ -1,0 +1,144 @@
+/* Tillar: uz (asosiy matn), uzc (kirill - avtomatik o'giriladi), ru, en.
+   Sahifadagi matnlar o'zbekcha yoziladi; bu fayl ularni ekranda almashtiradi.
+   data-notr belgisi bor joy (mijoz yozgan matn) tarjima qilinmaydi. */
+(function(){
+'use strict';
+const D={ // o'zbekcha: [ruscha, inglizcha]
+"Gilam yuvish xizmati":["Служба стирки ковров","Carpet washing service"],
+"oza Gilam":["oza Gilam","oza Gilam"],
+"★ Professional gilam yuvish":["★ Профессиональная стирка ковров","★ Professional carpet washing"],
+"Gilamingizni bizga ishonib topshiring!":["Доверьте нам свой ковёр!","Trust us with your carpet!"],
+"Bepul xizmat":["Бесплатная услуга","Free service"],
+"Uyingizdan olib ketamiz va keltiramiz":["Заберём из дома и привезём обратно","We pick up and deliver to your door"],
+"Har kuni 08:00–21:00":["Ежедневно 08:00–21:00","Daily 08:00–21:00"],
+"Buyurtmangiz 6–7 kunda tayyor":["Заказ готов за 6–7 дней","Your order is ready in 6–7 days"],
+"✓ Toza":["✓ Чисто","✓ Clean"],"⚡ Tez":["⚡ Быстро","⚡ Fast"],"❧ Xavfsiz":["❧ Безопасно","❧ Safe"],
+"Buyurtma berish →":["Заказать →","Order now →"],
+"Buyurtma berish":["Заказать","Order now"],
+"Buyurtma":["Заказ","Order"],"berish":["услуги","now"],
+"Xizmatlar":["Услуги","Services"],"Narxlar":["Цены","Prices"],"Aksiyalar":["Акции","Deals"],
+"Yangi yil aksiyasi!":["Новогодняя акция!","New Year sale!"],
+"10–30% chegirma":["Скидка 10–30%","10–30% off"],
+"Barcha xizmatlarimizda!":["На все наши услуги!","On all our services!"],
+"Batafsil →":["Подробнее →","Details →"],
+"Bizning xizmatlar":["Наши услуги","Our services"],
+"Barchasini ko'rish →":["Смотреть все →","See all →"],
+"Gilam yuvish":["Стирка ковров","Carpet washing"],
+"Ko'rpacha yuvish":["Стирка курпачи","Korpacha washing"],
+"Adyol yuvish":["Стирка одеял","Blanket washing"],
+"Yostiq yuvish":["Стирка подушек","Pillow washing"],
+"Mebel yuvish":["Чистка мебели","Furniture cleaning"],
+"Parda yuvish":["Стирка штор","Curtain washing"],
+"Fasad yuvish":["Мойка фасадов","Facade washing"],
+"Bruschatka yuvish":["Мойка брусчатки","Paving washing"],
+"so'm / m²":["сум / м²","UZS / m²"],"dan":["от","from"],"so'm":["сум","UZS"],
+"Bonus dasturi":["Бонусная программа","Bonus program"],
+"Tez orada: har bir buyurtmadan bonus to'plang.":["Скоро: копите бонусы с каждого заказа.","Coming soon: earn a bonus on every order."],
+"Olib ketish":["Забор","Pickup"],"va yetkazib berish":["и доставка","and delivery"],
+"Sifat kafolati":["Гарантия качества","Quality guarantee"],"sinchkov tekshiruv":["тщательная проверка","careful inspection"],
+"Tajriba":["Опыт","Experience"],"3 yil, 5000+ mijoz":["3 года, 5000+ клиентов","3 years, 5000+ customers"],
+"Qo'llab-quvvatlash":["Поддержка","Support"],
+"Gilam (1 m²)":["Ковёр (1 м²)","Carpet (1 m²)"],
+"Gilam":["Ковёр","Carpet"],"Adyol":["Одеяло","Blanket"],"Ko'rpa":["Курпа","Quilt"],"Ko'rpacha":["Курпача","Korpacha"],"Yostiq":["Подушка","Pillow"],
+"Mebel, parda, fasad, bruschatka":["Мебель, шторы, фасад, брусчатка","Furniture, curtains, facade, paving"],
+"kelishiladi":["договорная","to be agreed"],
+"Chegirma miqdori buyurtma qabul qilinganda aytiladi.":["Размер скидки сообщим при приёме заказа.","We confirm the discount when we take your order."],
+"Kerakli narsalarni savatchaga qo'shing. Gilam narxi o'lchovdan keyin aniqlanadi.":["Добавьте нужное в корзину. Цена ковра определяется после замера.","Add what you need. The carpet price is set after measuring."],
+"1 m² uchun":["за 1 м²","per 1 m²"],"1 dona":["за 1 шт.","per item"],"xizmat":["услуга","service"],
+"Narxi kelishiladi":["Цена договорная","Price on request"],
+"Hali hech narsa tanlanmagan":["Пока ничего не выбрано","Nothing selected yet"],
+"Xizmatlardan keraklisini tanlang.":["Выберите нужную услугу.","Choose a service."],
+"Xizmatlarni ko'rish":["Посмотреть услуги","View services"],
+"Olib ketish va keltirish":["Забор и доставка","Pickup and delivery"],"Bepul":["Бесплатно","Free"],
+"Taxminiy jami":["Примерный итог","Estimated total"],
+"Aniq narx gilam o'lchangandan keyin aytiladi. Aksiya chegirmasi ham shunda hisoblanadi.":["Точную цену назовём после замера. Тогда же учтём скидку.","The exact price is given after measuring, with any discount applied."],
+"Ismingiz":["Ваше имя","Your name"],"Ism":["Имя","Name"],"Telefon raqam":["Номер телефона","Phone number"],"Manzil":["Адрес","Address"],
+"Mahalla, ko'cha, uy":["Махалля, улица, дом","Neighbourhood, street, house"],"Izoh":["Комментарий","Note"],
+"Qulay vaqt va boshqalar":["Удобное время и прочее","Preferred time, etc."],
+"SMS orqali buyurtma yuborish":["Отправить заказ по SMS","Send order by SMS"],
+"Qo'ng'iroq qilib buyurtma berish":["Заказать по телефону","Order by phone"],
+"Buyurtmalar":["Заказы","Orders"],"Hali buyurtma yo'q":["Заказов пока нет","No orders yet"],
+"Buyurtmalaringiz shu yerda turadi.":["Здесь будут ваши заказы.","Your orders will appear here."],
+"SMS'ni qayta ochish":["Открыть SMS снова","Open SMS again"],
+"Holatini bilish uchun +998 93 841 89 00 raqamiga qo'ng'iroq qiling.":["Чтобы узнать статус, позвоните +998 93 841 89 00.","To check the status, call +998 93 841 89 00."],
+"Profil":["Профиль","Profile"],"Asosiy":["Главная","Home"],
+"Qo'ng'iroq qilish":["Позвонить","Call us"],
+"Gijduvon tumani, Sarvarida":["Гиждуванский район, Сарварида","Gijduvon district, Sarvarida"],
+"Ish vaqti: 08:00–21:00":["Время работы: 08:00–21:00","Open 08:00–21:00"],
+"Gijduvon":["Гиждуван","Gijduvon"],"Uchquduq":["Учкудук","Uchquduq"],
+"Dasturning yangi versiyasi chiqdi":["Вышла новая версия приложения","A new app version is available"],
+"Yangilash uchun tugmani bosing.":["Нажмите кнопку, чтобы обновить.","Tap the button to update."],
+"Yangilash":["Обновить","Update"],
+"Ismingizni yozing":["Напишите ваше имя","Enter your name"],
+"Telefon raqamni to'liq yozing":["Введите номер полностью","Enter the full phone number"],
+"Manzilni yozing":["Напишите адрес","Enter your address"],
+"SMS oynasida «Yuborish»ni bosing":["В окне SMS нажмите «Отправить»","Press Send in the SMS window"],
+"Xush kelibsiz!":["Добро пожаловать!","Welcome!"],
+"Kirish uchun telefon raqamingizni yozing.":["Введите номер телефона, чтобы войти.","Enter your phone number to continue."],
+"Ismingiz (ixtiyoriy)":["Ваше имя (необязательно)","Your name (optional)"],
+"Kirish":["Войти","Sign in"],"Til":["Язык","Language"],"Chiqish":["Выйти","Sign out"],
+"Menyu":["Меню","Menu"],"Xabarlar":["Уведомления","Notifications"],"Hudud":["Район","Area"],"Qo'ng'iroq":["Позвонить","Call"],
+"Kamaytirish":["Уменьшить","Decrease"],"Ko'paytirish":["Увеличить","Increase"]
+};
+const MAP={sh:'ш',ch:'ч',yo:'ё',yu:'ю',ya:'я',ye:'е',"o'":'ў',"g'":'ғ',a:'а',b:'б',d:'д',f:'ф',g:'г',h:'ҳ',i:'и',j:'ж',k:'к',l:'л',m:'м',n:'н',o:'о',p:'п',q:'қ',r:'р',s:'с',t:'т',u:'у',v:'в',x:'х',y:'й',z:'з',e:'е',c:'с',w:'в',"'":'ъ'};
+function cyr(t){
+  return t.replace(/SMS'/g,'SMS').replace(/Toza Gilam|oza Gilam|Instagram|SMS|gilam_yuvish_korxonasii| x (?=\d)|m²|sh|ch|yo'|yo|yu|ya|ye|o'|g'|[a-z']/gi,(w,i,all)=>{
+    if(/^(Toza Gilam|oza Gilam|Instagram|SMS|gilam_yuvish_korxonasii| x |m²)$/i.test(w))return w;
+    const low=w.toLowerCase(), prev=i?all[i-1]:'';
+    let out = low==="yo'" ? 'йў' : (low==='e' && !/[a-z'’]/i.test(prev)) ? 'э' : MAP[low];
+    if(out===undefined)return w;
+    return w[0]!==w[0].toLowerCase()?out[0].toUpperCase()+out.slice(1):out;
+  });
+}
+function tr(s,lang){
+  if(lang==='uz')return s;
+  const m=s.match(/^(\s*)([\s\S]*?)(\s*)$/), t=m[2];
+  if(!t)return s;
+  if(lang==='uzc')return m[1]+cyr(t)+m[3];
+  const i=lang==='ru'?0:1, one=x=>D[x]?D[x][i]:x;
+  let out=D[t]?D[t][i]:null, x;
+  if(out===null){
+    if((x=t.match(/^(≈ )?([\d ]+) so'm$/)))out=(x[1]||'')+x[2]+' '+one("so'm");
+    else if((x=t.match(/^\/ (.+)$/)))out='/ '+one(x[1]);
+    else if((x=t.match(/^Ko'rpacha ([\d,]+) m( x \d+)?$/)))out=one("Ko'rpacha")+' '+x[1]+(i?' m':' м')+(x[2]||'');
+    else if((x=t.match(/^([\d,]+) m$/)))out=x[1]+(i?' m':' м');
+    else if((x=t.match(/^(.+?)( x \d+(?: m²)?)$/)))out=one(x[1])+x[2];
+    else if((x=t.match(/^(.+) qo'shildi$/)))out=tr(x[1],lang)+(i?' added':' — добавлено');
+    else if((x=t.match(/^(.+) qo'shish$/)))out=(i?'Add ':'Добавить: ')+one(x[1]);
+    else out=t;
+  }
+  return m[1]+out+m[3];
+}
+let lang='uz';
+try{lang=JSON.parse(localStorage.getItem('lang'))||'uz'}catch(e){}
+const seen=new WeakMap(), ATTR=['placeholder','aria-label'];
+function textNode(n){
+  if(n.parentElement&&n.parentElement.closest('[data-notr],script,style'))return;
+  let r=seen.get(n);
+  if(!r||r.shown!==n.nodeValue)r={src:n.nodeValue};
+  r.shown=tr(r.src,lang); seen.set(n,r);
+  if(n.nodeValue!==r.shown)n.nodeValue=r.shown;
+}
+function element(e){
+  if(e.closest('[data-notr]'))return;
+  for(const a of ATTR){ if(!e.hasAttribute(a))continue;
+    const k='data-src-'+a, shown='data-shown-'+a, v=e.getAttribute(a);
+    const src=e.getAttribute(shown)===v?e.getAttribute(k):v, out=tr(src,lang);
+    e.setAttribute(k,src); e.setAttribute(shown,out); if(v!==out)e.setAttribute(a,out); }
+}
+function walk(root){
+  if(root.nodeType===3)return textNode(root);
+  if(root.nodeType!==1)return;
+  element(root);
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
+  let n; while((n=w.nextNode())) n.nodeType===3?textNode(n):element(n);
+}
+new MutationObserver(list=>list.forEach(m=>{
+  if(m.type==='characterData')textNode(m.target); else m.addedNodes.forEach(walk)}))
+  .observe(document.body,{subtree:true,childList:true,characterData:true});
+window.setLang=l=>{lang=l;try{localStorage.setItem('lang',JSON.stringify(l))}catch(e){}
+  document.documentElement.lang={uz:'uz',uzc:'uz-Cyrl',ru:'ru',en:'en'}[l];
+  walk(document.body);
+  document.querySelectorAll('[data-lang]').forEach(b=>b.classList.toggle('on',b.dataset.lang===l))};
+window.setLang(lang);
+})();

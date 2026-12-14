@@ -88,7 +88,7 @@ nav .cart{position:relative}
 nav .cart i{width:58px;height:58px;margin-top:-30px;border-radius:50%;background:linear-gradient(135deg,#ee3a41,#b70f16);color:#fff;display:flex;align-items:center;justify-content:center;border:4px solid #fff;box-shadow:0 8px 18px rgba(213,21,29,.4)}
 #badge{position:absolute;top:-28px;right:calc(50% - 32px);min-width:22px;height:22px;border-radius:11px;background:var(--gold);color:#fff;font-style:normal;text-align:center;line-height:22px;font-size:12px;padding:0 5px}
 #badge:empty{display:none}
-#toast{position:fixed;left:50%;bottom:104px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;border-radius:99px;padding:10px 18px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.25s;white-space:nowrap;z-index:9}
+#toast{z-index:30;position:fixed;left:50%;bottom:104px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;border-radius:99px;padding:10px 18px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.25s;white-space:nowrap}
 #toast.on{opacity:1;transform:translateX(-50%)}
 
 .hdr-logo{flex:1;display:flex;align-items:center;gap:6px;min-width:0}
@@ -127,6 +127,17 @@ nav .cart i{width:58px;height:58px;margin-top:-30px;border-radius:50%;background
 nav .cart i .ic{width:30px;height:30px;stroke-width:2.4}
 #upd{display:none;margin-bottom:12px;border:1.5px solid var(--p);align-items:center;gap:12px}
 #upd.on{display:flex}#upd div{flex:1}
+.langs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.langs button{text-align:center;padding:11px;border-radius:14px;border:1.5px solid var(--line);background:#fff;font-weight:700;font-size:14px}
+.langs button.on{border-color:var(--p);background:#fdecec;color:var(--pd)}
+#login{position:fixed;inset:0;z-index:20;background:var(--bg);overflow:auto;padding:28px 20px}
+#login[hidden]{display:none}
+#login>div{max-width:420px;margin:auto}
+#login img{width:100%;height:190px;object-fit:cover;border-radius:24px;margin-bottom:18px}
+.phone{display:flex;align-items:center;gap:8px}.phone b{padding:13px 12px;border-radius:14px;background:#fdecec;color:var(--pd)}
+nav button{text-align:center;min-width:0}
+@media(max-width:380px){header{gap:6px;padding:10px}.hdr-logo svg{width:30px}.hdr-logo b{font-size:16px}.hdr-logo small{font-size:8.5px}.loc{font-size:11px;padding-left:6px}.loc .ic{width:13px}.loc select{max-width:88px}.hbtn{width:26px}}
+.hdr-logo svg{flex:none}
 </style>
 </head>
 <body>
@@ -178,6 +189,16 @@ nav .cart i .ic{width:30px;height:30px;stroke-width:2.4}
     <path d="M7 12c10 4 24 4 34 0-4 8-4 16 0 24-10-4-24-4-34 0 4-8 4-16 0-24z" fill="#9fd0c8" stroke="#0f766e" stroke-width="2" stroke-linejoin="round"/><circle cx="24" cy="24" r="3" fill="#0f766e"/>
   </symbol>
 </svg>
+
+<div id="login" hidden><div>
+  <div class="langs" data-notr><button data-lang="uz">O'zbekcha</button><button data-lang="uzc">Ўзбекча</button><button data-lang="ru">Русский</button><button data-lang="en">English</button></div>
+  <img src="img/hero.jpg" alt="" style="margin-top:14px">
+  <h2 style="margin-bottom:4px">Xush kelibsiz!</h2>
+  <p class="mut">Kirish uchun telefon raqamingizni yozing.</p>
+  <label for="lp">Telefon raqam</label><div class="phone"><b data-notr>+998</b><input id="lp" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="17" placeholder="90 123 45 67"></div>
+  <label for="ln">Ismingiz (ixtiyoriy)</label><input id="ln" autocomplete="name">
+  <button class="big" id="enter">Kirish</button>
+</div></div>
 
 <header>
   <button class="hbtn" data-go="profile" aria-label="Menyu"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -253,6 +274,7 @@ nav .cart i .ic{width:30px;height:30px;stroke-width:2.4}
 
   <section id="profile">
     <h2>Profil</h2>
+    <div class="card"><label style="margin-top:0">Til</label><div class="langs" data-notr><button data-lang="uz">O'zbekcha</button><button data-lang="uzc">Ўзбекча</button><button data-lang="ru">Русский</button><button data-lang="en">English</button></div></div>
     <div class="card">
       <label for="pn" style="margin-top:0">Ismingiz</label><input id="pn" autocomplete="name" placeholder="Ism">
       <label for="pp">Telefon raqam</label><input id="pp" type="tel" inputmode="tel" placeholder="+998 90 123 45 67">
@@ -262,6 +284,7 @@ nav .cart i .ic{width:30px;height:30px;stroke-width:2.4}
       <a href="https://www.instagram.com/gilam_yuvish_korxonasii"><span class="round"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/></svg></span><div>Instagram<small>gilam_yuvish_korxonasii</small></div></a>
       <a href="geo:0,0?q=Sarvarida,Gijduvon"><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 11.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z"/></svg></span><div>Gijduvon tumani, Sarvarida<small>Ish vaqti: 08:00–21:00</small></div></a>
     </div>
+    <button class="big alt" id="out">Chiqish</button>
   </section>
 </main>
 
@@ -300,7 +323,7 @@ function go(id,back){
   $$('section').forEach(s=>s.classList.toggle('on',s.id===id));
   $$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.go===id));
   if(id==='cart')drawCart(); if(id==='promo'){$('#bell').hidden=true;save('seen',1)} if(id==='orders')drawOrders(); scrollTo(0,0)}
-window.goBack=()=>{if(stack.length<2)return false;stack.pop();go(stack[stack.length-1],true);return true};
+window.goBack=()=>{if(!$("#login").hidden)return false;if(stack.length<2)return false;stack.pop();go(stack[stack.length-1],true);return true};
 function drawServices(){
   $('#svc').innerHTML=SV.map(s=>{const price=s.sizes?s.sizes[size[s.id]][1]:s.p;
     return `<div class="card item"><div class="pic"><img src="img/${s.id==='korpa'?'adyol':s.id}.jpg" alt=""></div><div class="t"><b>${s.n}</b><span class="price">${price?money(price):"Narxi kelishiladi"}</span> <span class="mut">/ ${s.d}</span>${
@@ -317,7 +340,7 @@ function smsText(o){return `Buyurtma (ilova)\n${o.name}, ${o.phone}\nManzil: ${o
 function smsLink(o){return 'sms:'+PHONE+'?body='+encodeURIComponent(smsText(o))}
 function drawOrders(){
   if(!orders.length){$('#orderBody').innerHTML=`<div class="empty"><svg class="art" viewBox="0 0 80 80" style="width:110px"><use href="#box"/></svg><b>Hali buyurtma yo'q</b><p class="mut">Buyurtmalaringiz shu yerda turadi.</p><button class="big" data-go="services">Buyurtma berish</button></div>`;return}
-  $('#orderBody').innerHTML=orders.map((o,i)=>`<div class="card"><div class="row"><b>${esc(o.date)}</b><b class="price">≈ ${money(o.total)}</b></div><p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br>${esc(o.addr)}</p><a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a></div>`).join('')
+  $('#orderBody').innerHTML=orders.map((o,i)=>`<div class="card"><div class="row"><b>${esc(o.date)}</b><b class="price">≈ ${money(o.total)}</b></div><p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br><span data-notr>${esc(o.addr)}</span></p><a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a></div>`).join('')
   +`<p class="mut" style="text-align:center">Holatini bilish uchun +998 93 841 89 00 raqamiga qo'ng'iroq qiling.</p>`}
 document.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b)return;
@@ -332,7 +355,7 @@ document.addEventListener('click',e=>{
     if(!o.addr){toast('Manzilni yozing');return $('#oa').focus()}
     o.items=Object.entries(cart).map(([k,q])=>`${info(k).name} x ${q}${info(k).s.u==='m²'?' m²':''}`).join('\n');
     o.total=total();o.date=new Date().toLocaleDateString('ru-RU');
-    me={name:o.name,phone:o.phone};save('me',me);$('#pn').value=o.name;$('#pp').value=o.phone;
+    me={...me,name:o.name,phone:o.phone};save('me',me);$('#pn').value=o.name;$('#pp').value=o.phone;
     orders.unshift(o);orders=orders.slice(0,30);save('orders',orders);cart={};draft={addr:'',note:''};save('cart',cart);badge();
     location.href=smsLink(o);go('orders');toast("SMS oynasida «Yuborish»ni bosing")}
 });
@@ -348,9 +371,21 @@ drawServices();badge();
 $('#area').value=me.area||'Gijduvon';
 $('#area').addEventListener('change',e=>{me.area=e.target.value;save('me',me)});
 if(load('seen',0))$('#bell').hidden=true;
+const digits=v=>{let d=v.replace(/\D/g,'');if(d.length>9&&d.startsWith('998'))d=d.slice(3);return d};
+function showLogin(){$('#lp').value=digits(me.phone||'');$('#ln').value=me.name||'';$('#login').hidden=false}
+$('#enter').addEventListener('click',()=>{
+  const d=digits($('#lp').value); if(d.length!==9){toast("Telefon raqamni to'liq yozing");return $('#lp').focus()}
+  const phone='+998'+d;
+  if(load('last','')&&load('last','')!==phone){orders=[];cart={};save('orders',orders);save('cart',cart);badge()}
+  me={...me,name:$('#ln').value.trim(),phone,in:true};save('me',me);save('last',phone);
+  $('#pn').value=me.name;$('#pp').value=phone;$('#login').hidden=true;stack=['home'];go('home',true)});
+$('#out').addEventListener('click',()=>{me={area:me.area};save('me',me);showLogin()});
+document.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.lang)));
+if(!me.in)showLogin();
 window.showUpdate=()=>$('#upd').classList.add('on');
 $('#updBtn').addEventListener('click',()=>{if(window.App)App.update()});
 if(window.App&&App.hasUpdate())showUpdate();
 </script>
+<script src="i18n.js"></script>
 </body>
 </html>
