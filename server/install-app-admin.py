@@ -1,0 +1,504 @@
+#!/usr/bin/env python3
+"""Toza Gilam CRM: mijoz ilovasi buyurtmalari + ilova admin paneli (/ilova-admin).
+
+Ishga tushirish (serverda, root):  curl -fsSL <raw manzil> | python3 -
+install-app-order.py o'rniga ham ishlaydi (u o'rnatilgan bo'lsa ham, bo'lmasa ham).
+Avval zaxira nusxa oladi. Yangi versiya ishga tushmasa, eski fayllarni qaytaradi.
+"""
+import os, py_compile, shutil, subprocess, sys, tempfile, time, urllib.request
+
+D = os.environ.get('GILAM_DIR', '/opt/gilam-crm')
+PORT = os.environ.get('GILAM_PORT', '8087')
+TEST = bool(os.environ.get('GILAM_TEST'))
+
+MODULE = r'''"""Mijoz ilovasi: ochiq so'rovlar (/api/public/) va rahbar paneli (/ilova-admin, /api/appadmin/)."""
+import json, re, secrets, sys, time
+
+HITS = {}
+CORS = [('Access-Control-Allow-Origin', '*')]
+TZ = 5 * 3600
+
+
+def svc(i, n, p, u='ta', d='1 dona', img=None, sizes=None):
+    return {'id': i, 'n': n, 'd': d, 'p': p, 'u': u, 'img': i if img is None else img, 'sizes': sizes or [], 'on': True}
+
+
+DEFAULT = {
+    'bonusOn': True, 'bonus': 50000, 'bonusMin': 100000,
+    'phone': '+998938418900', 'hours': '08:00–21:00', 'days': '6–7', 'areas': ['Gijduvon', 'Uchquduq'],
+    'promos': [{'title': 'Yangi yil aksiyasi!', 'big': '10–30% chegirma', 'text': 'Barcha xizmatlarimizda!', 'pct': 0, 'on': True}],
+    'services': [
+        svc('gilam', 'Gilam', 12000, 'm²', '1 m² uchun'), svc('adyol', 'Adyol', 60000), svc('korpa', "Ko'rpa", 70000, img='adyol'),
+        svc('korpacha', "Ko'rpacha", 40000, sizes=[['2 m', 40000], ['2,5 m', 45000], ['3 m', 50000]]), svc('yostiq', 'Yostiq', 30000),
+        svc('mebel', 'Mebel yuvish', 0, d='xizmat'), svc('parda', 'Parda yuvish', 0, d='xizmat'),
+        svc('fasad', 'Fasad yuvish', 0, d='xizmat'), svc('bruschatka', 'Bruschatka yuvish', 0, d='xizmat')],
+}
+
+
+def clean(v, n):
+    return re.sub(r'[\x00-\x1f\x7f<>"`\\]+', ' ', str(v if v is not None else '')).strip()[:n]
+
+
+def money(v, hi=100000000):
+    try:
+        return max(0, min(hi, int(float(v))))
+    except Exception:
+        return 0
+
+
+def limit(key, n, sec):
+    now = time.time()
+    if len(HITS) > 20000:
+        HITS.clear()
+    q = [t for t in HITS.get(key, []) if now - t < sec]
+    ok = len(q) < n
+    if ok:
+        q.append(now)
+    HITS[key] = q
+    return ok
+
+
+def reply(h, code, obj):
+    return h.send(code, obj, extra=CORS)
+
+
+def phone998(v):
+    d = re.sub(r'\D', '', str(v or ''))
+    if len(d) == 9:
+        d = '998' + d
+    return d if re.match(r'^998\d{9}$', d) else ''
+
+
+def ensure(srv):
+    srv.DB.execute('CREATE TABLE IF NOT EXISTS app_users(dev TEXT PRIMARY KEY, phone TEXT, name TEXT, area TEXT, lang TEXT, ver TEXT, first INTEGER, last INTEGER, opens INTEGER)')
+    srv.DB.execute('CREATE TABLE IF NOT EXISTS app_bonus(phone TEXT PRIMARY KEY, sum INTEGER, ts INTEGER)')
+
+
+def config(srv):
+    c = dict(DEFAULT)
+    try:
+        c.update(json.loads(srv.meta('app_cfg') or '{}'))
+    except Exception:
+        pass
+    return c
+
+
+def check_config(d):
+    c = {'bonusOn': bool(d.get('bonusOn')), 'bonus': money(d.get('bonus'), 10000000), 'bonusMin': money(d.get('bonusMin')),
+         'phone': '+' + (phone998(d.get('phone')) or DEFAULT['phone'][1:]), 'hours': clean(d.get('hours'), 30), 'days': clean(d.get('days'), 20),
+         'areas': [a for a in (clean(x, 30) for x in (d.get('areas') or [])[:30]) if a] or DEFAULT['areas'], 'promos': [], 'services': []}
+    for p in (d.get('promos') or [])[:10]:
+        x = {'title': clean(p.get('title'), 60), 'big': clean(p.get('big'), 40), 'text': clean(p.get('text'), 200), 'pct': money(p.get('pct'), 90), 'on': bool(p.get('on'))}
+        if x['title'] or x['big']:
+            c['promos'].append(x)
+    seen = set()
+    for s in (d.get('services') or [])[:40]:
+        name = clean(s.get('n'), 40)
+        if not name:
+            continue
+        i = re.sub(r'[^a-z0-9]', '', str(s.get('id') or ''))[:20]
+        if not i or i in seen:
+            i = 'x' + secrets.token_hex(4)
+        seen.add(i)
+        sizes = [[clean(z[0], 12), money(z[1])] for z in (s.get('sizes') or [])[:6] if isinstance(z, list) and len(z) == 2 and clean(z[0], 12)]
+        c['services'].append({'id': i, 'n': name, 'd': clean(s.get('d'), 30) or '1 dona', 'p': sizes[0][1] if sizes else money(s.get('p')),
+                              'u': 'm²' if s.get('u') == 'm²' else 'ta', 'img': re.sub(r'[^a-z]', '', str(s.get('img') or ''))[:20], 'sizes': sizes, 'on': bool(s.get('on'))})
+    return c
+
+
+def all_orders(srv):
+    return [json.loads(x) for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll='orders'")]
+
+
+def okey(o):
+    return phone998(o.get('phoneKey') or o.get('phone'))
+
+
+def used_bonus(rows, phone):
+    """Ishlatilgan yoki band qilingan bonus. Yetkazilgan, lekin summasi yetmagan zakazniki qaytadi."""
+    total = 0
+    for o in rows:
+        b = o.get('bonusSum') or 0
+        if not b or o.get('status') == 'cancelled' or okey(o) != phone:
+            continue
+        if o.get('status') == 'delivered':
+            gross = sum((i.get('sum') or 0) for i in o.get('items') or [])
+            gross = gross * (1 - (o.get('disc') or 0) / 100.0)
+            if gross < (o.get('bonusMin') or 0) or gross <= 0:
+                continue
+        total += b
+    return total
+
+
+def grant(srv, phone, cfg):
+    if cfg['bonusOn'] and cfg['bonus'] and limit('grant', 500, 86400):
+        srv.DB.execute('INSERT OR IGNORE INTO app_bonus(phone,sum,ts) VALUES(?,?,?)', (phone, cfg['bonus'], int(time.time())))
+
+
+def balance(srv, phone, rows):
+    r = srv.DB.execute('SELECT sum FROM app_bonus WHERE phone=?', (phone,)).fetchone()
+    return max(0, (r[0] if r else 0) - used_bonus(rows, phone))
+
+
+def handle(srv, h, path):
+    if path.startswith('/api/appadmin/'):
+        return admin(srv, h, path)
+    try:
+        n = int(h.headers.get('Content-Length') or 0)
+    except ValueError:
+        n = 0
+    if n <= 0 or n > 4096:
+        h.close_connection = True
+        return reply(h, 400, {'error': 'bad'})
+    try:
+        d = json.loads(h.rfile.read(n).decode('utf-8'))
+        assert isinstance(d, dict)
+    except Exception:
+        return reply(h, 400, {'error': 'bad'})
+    f = {'/api/public/order': order, '/api/public/status': status, '/api/public/hello': hello}.get(path)
+    if not f:
+        return reply(h, 404, {'error': 'notfound'})
+    try:
+        return f(srv, h, d)
+    except Exception as e:
+        sys.stderr.write('app_order: %r\n' % (e,))
+        return reply(h, 500, {'error': 'server'})
+
+
+def hello(srv, h, d):
+    """Ilova har ochilganda: sozlamalarni beradi, ulangan mijozni yozib qo'yadi, bonusini qaytaradi."""
+    if not limit('hi:' + h.ip(), 120, 600):
+        return reply(h, 429, {'error': 'limit'})
+    phone = phone998(d.get('phone'))
+    dev = re.sub(r'[^A-Za-z0-9-]', '', str(d.get('device') or ''))[:40]
+    now = int(time.time() * 1000)
+    bal = 0
+    with srv.LOCK:
+        ensure(srv)
+        cfg = config(srv)
+        if phone and len(dev) >= 12:
+            row = (phone, clean(d.get('name'), 60), clean(d.get('area'), 30), clean(d.get('lang'), 4), clean(d.get('ver'), 12), now)
+            old = srv.DB.execute('SELECT 1 FROM app_users WHERE dev=?', (dev,)).fetchone()
+            if old:
+                srv.DB.execute('UPDATE app_users SET phone=?,name=?,area=?,lang=?,ver=?,last=?,opens=opens+1 WHERE dev=?', row + (dev,))
+            elif limit('new:' + h.ip(), 20, 3600) and limit('new', 500, 86400):
+                srv.DB.execute('INSERT INTO app_users(phone,name,area,lang,ver,last,dev,first,opens) VALUES(?,?,?,?,?,?,?,?,1)', row + (dev, now))
+                old = True
+            if old:
+                grant(srv, phone, cfg)
+                bal = balance(srv, phone, all_orders(srv))
+    pub = dict(cfg, services=[s for s in cfg['services'] if s['on']], promos=[p for p in cfg['promos'] if p['on']])
+    return reply(h, 200, {'ok': True, 'config': pub, 'bonus': bal})
+
+
+def order(srv, h, d):
+    digits = phone998(d.get('phone'))
+    name, addr = clean(d.get('name'), 60), clean(d.get('address'), 200)
+    if not digits or not name or not addr:
+        return reply(h, 400, {'error': 'fields'})
+    now = int(time.time() * 1000)
+    num = lambda o: int(o['no']) if str(o.get('no', '')).isdigit() else 0
+    with srv.LOCK:
+        ensure(srv)
+        cfg = config(srv)
+        rows = all_orders(srv)
+        for o in rows:
+            if o.get('pickup') is True and o.get('status') == 'new' and okey(o) == digits:
+                return reply(h, 200, {'ok': True, 'dup': True})
+        if not limit('ip:' + h.ip(), 5, 3600) or not limit('all', 200, 86400):
+            return reply(h, 429, {'error': 'limit'})
+        no = (num(max(rows, key=lambda o: o.get('createdAt') or 0)) if rows else 0) + 1
+        used = {num(o) for o in rows}
+        while no in used:
+            no += 1
+        grant(srv, digits, cfg)
+        bon = balance(srv, digits, rows)
+        pct = max([p['pct'] for p in cfg['promos'] if p['on']] or [0])
+        note = 'Mobil ilova orqali'
+        for part in (clean(d.get('items'), 300), clean(d.get('note'), 200)):
+            if part:
+                note += '. ' + part
+        extra = {}
+        if bon:
+            low = max(cfg['bonusMin'], bon)
+            extra = {'bonusSum': bon, 'bonusMin': low}
+            note += ". BONUS: %s so'm (%s so'mdan yuqori zakazga)" % (format(bon, ',').replace(',', ' '), format(low, ',').replace(',', ' '))
+        if pct:
+            extra.update(disc=pct, discM=1)
+        key = secrets.token_urlsafe(18)
+        o = dict({'no': no, 'name': name, 'phone': '+' + digits, 'phoneKey': digits, 'address': addr, 'note': note, 'items': [], 'total': 0,
+                  'status': 'new', 'paid': False, 'pickup': True, 'createdAt': now, 'by': 'app', 'byName': 'Mobil ilova',
+                  'log': [{'t': now, 'by': 'Mobil ilova', 'st': 'new'}], 'appKey': key}, **extra)
+        srv.put_doc('orders/app' + secrets.token_hex(8), o)
+        if srv.get_doc('clients/' + digits) is None:
+            srv.put_doc('clients/' + digits, {'name': name, 'phone': '+' + digits, 'address': addr, 'updatedAt': now})
+    try:
+        srv.BOT.staff_event(None, o)
+    except Exception as e:
+        sys.stderr.write('app_order bot: %r\n' % (e,))
+    try:
+        with srv.LOCK:
+            srv.push_event(None, o, None)
+    except Exception as e:
+        sys.stderr.write('app_order push: %r\n' % (e,))
+    return reply(h, 200, {'ok': True, 'no': no, 'key': key})
+
+
+def status(srv, h, d):
+    if not limit('st:' + h.ip(), 60, 600):
+        return reply(h, 429, {'error': 'limit'})
+    keys = {k for k in (d.get('keys') or [])[:30] if isinstance(k, str) and len(k) >= 20}
+    out = {}
+    if keys:
+        with srv.LOCK:
+            rows = all_orders(srv)
+        for o in rows:
+            if o.get('appKey') in keys:
+                st = o.get('status')
+                out[o['appKey']] = {'st': 'wait' if o.get('pickup') is True and st == 'new' else st, 'no': o.get('no'), 'total': o.get('total') or 0}
+    return reply(h, 200, {'ok': True, 'orders': out})
+
+
+def admin(srv, h, path):
+    try:
+        d = h.body()  # X-CRM sarlavhasi shart (boshqa saytdan so'rov yuborib bo'lmaydi)
+    except Exception:
+        h.close_connection = True
+        return h.send(400, {'error': 'bad'})
+    try:
+        with srv.LOCK:
+            me, s = h.auth()
+            if not me:
+                return h.send(401, {'error': 'login'})
+            if s.get('role') != 'admin':
+                return h.send(403, {'error': 'role'})
+            ensure(srv)
+            if path == '/api/appadmin/save':
+                srv.set_meta('app_cfg', json.dumps(check_config(d.get('cfg') or {}), ensure_ascii=False))
+            elif path == '/api/appadmin/bonus':
+                rows = all_orders(srv)
+                now = int(time.time())
+                if d.get('all'):
+                    add = money(d.get('sum'), 10000000)
+                    for (p,) in srv.DB.execute('SELECT DISTINCT phone FROM app_users').fetchall():
+                        have = balance(srv, p, rows)
+                        srv.DB.execute('INSERT OR REPLACE INTO app_bonus(phone,sum,ts) VALUES(?,?,?)', (p, have + add + used_bonus(rows, p), now))
+                else:
+                    p = phone998(d.get('phone'))
+                    if not p:
+                        return h.send(400, {'error': 'phone'})
+                    srv.DB.execute('INSERT OR REPLACE INTO app_bonus(phone,sum,ts) VALUES(?,?,?)', (p, money(d.get('sum'), 10000000) + used_bonus(rows, p), now))
+            elif path != '/api/appadmin/data':
+                return h.send(404, {'error': 'notfound'})
+            return h.send(200, data(srv))
+    except Exception as e:
+        sys.stderr.write('app_admin: %r\n' % (e,))
+        return h.send(500, {'error': 'server'})
+
+
+def data(srv):
+    rows = all_orders(srv)
+    cnt = {}
+    for o in rows:
+        if o.get('by') == 'app':
+            cnt[okey(o)] = cnt.get(okey(o), 0) + 1
+    now = int(time.time())
+    today = ((now + TZ) // 86400 * 86400 - TZ) * 1000
+    users = {}
+    devices = 0
+    for dev, phone, name, area, lang, ver, first, last, opens in srv.DB.execute('SELECT * FROM app_users ORDER BY last DESC').fetchall():
+        devices += 1
+        u = users.get(phone)
+        if not u:
+            users[phone] = {'phone': phone, 'name': name, 'area': area, 'lang': lang, 'ver': ver, 'first': first, 'last': last, 'opens': opens, 'devices': 1}
+        else:
+            u['first'] = min(u['first'], first)
+            u['opens'] += opens
+            u['devices'] += 1
+            u['name'] = u['name'] or name
+    lst = list(users.values())
+    for u in lst[:500]:
+        u['orders'] = cnt.get(u['phone'], 0)
+        u['bonus'] = balance(srv, u['phone'], rows)
+    stats = {'devices': devices, 'phones': len(lst), 'today': sum(1 for u in lst if u['first'] >= today),
+             'week': sum(1 for u in lst if u['last'] >= (now - 7 * 86400) * 1000), 'orders': sum(cnt.values())}
+    return {'ok': True, 'cfg': config(srv), 'stats': stats, 'users': lst[:500]}
+
+
+def page(h):
+    return h.send(200, PAGE.encode('utf-8'), 'text/html; charset=utf-8', [('X-Frame-Options', 'DENY')])
+
+
+PAGE = r"""<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mijoz ilovasi - admin</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f5f3f3;color:#1d1a1a;font:15px/1.4 system-ui,sans-serif}
+header{background:#b8121a;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center}header a{color:#fff;text-decoration:none;font-weight:600}
+nav{display:flex;overflow-x:auto;background:#fff;border-bottom:1px solid #e4dede;position:sticky;top:0}nav button{flex:1;border:0;background:none;padding:12px 10px;font:600 13px system-ui;color:#777;white-space:nowrap}nav button.on{color:#b8121a;border-bottom:3px solid #b8121a}
+main{padding:12px 16px 90px;max-width:640px;margin:auto}.card{background:#fff;border:1px solid #e4dede;border-radius:14px;padding:14px;margin-bottom:10px}
+label{display:block;font-size:12px;color:#777;margin:8px 0 3px}input,textarea,select{width:100%;padding:10px;border:1px solid #d8d0d0;border-radius:10px;font:15px system-ui;background:#fff;color:#1d1a1a}
+input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8px}
+.btn{border:0;border-radius:12px;background:#b8121a;color:#fff;font:700 15px system-ui;padding:12px 16px;width:100%;margin-top:8px}.btn.alt{background:#fff;color:#b8121a;border:1.5px solid #b8121a}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}.stats div{background:#fff;border:1px solid #e4dede;border-radius:14px;padding:12px}.stats b{display:block;font-size:24px;color:#b8121a}.stats span{font-size:12px;color:#777}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center}.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.mut{color:#777;font-size:12px}
+#save{position:fixed;left:16px;right:16px;bottom:14px;width:auto;max-width:608px;margin:auto;box-shadow:0 6px 20px #0003}[hidden]{display:none!important}
+#msg{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#1d1a1a;color:#fff;border-radius:20px;padding:10px 18px;width:max-content;max-width:90vw}
+</style></head><body>
+<header><b>Mijoz ilovasi</b><a href="/">← CRM</a></header>
+<div id="login" hidden><main><div class="card"><b>Rahbar sifatida kiring</b><label>Login</label><input id="l" autocapitalize="none"><label>Parol</label><input id="p" type="password"><button class="btn" id="go">Kirish</button></div></main></div>
+<div id="app" hidden><nav></nav><main></main><button class="btn" id="save" hidden>Saqlash</button></div>
+<div id="msg" hidden></div>
+<script>
+const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const som=n=>String(Math.round(n||0)).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+" so'm";
+const day=t=>new Date(t).toLocaleDateString('ru-RU'), IMG=['','gilam','adyol','korpacha','yostiq','mebel','parda','fasad','bruschatka'];
+let D, C, tab='users', q='', dirty=false;
+function msg(t){const m=$('#msg');m.textContent=t;m.hidden=false;clearTimeout(m.t);m.t=setTimeout(()=>m.hidden=true,2500)}
+async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'X-CRM':'1','Content-Type':'application/json'},body:JSON.stringify(body||{})});
+  const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||r.status);e.code=r.status;throw e}return j}
+async function load(path,body){
+  try{D=await api(path||'/api/appadmin/data',body);if(!dirty)C=D.cfg;$('#login').hidden=true;$('#app').hidden=false;draw();return true}
+  catch(e){if(e.code===401||e.code===403){$('#app').hidden=true;$('#login').hidden=false;if(e.code===403)msg('Bu panel faqat rahbar uchun')}else msg("Xato. Internetni tekshiring.");return false}}
+const TABS={users:'Mijozlar',bonus:'Bonus',promos:'Aksiyalar',services:'Narxlar',set:'Sozlamalar'};
+const F=(label,path,v,type)=>`<label>${label}</label><input data-f="${path}" value="${esc(v)}" ${type==='n'?'type="number" inputmode="numeric"':''}>`;
+const CK=(label,path,v)=>`<label><input type="checkbox" data-f="${path}" ${v?'checked':''}>${label}</label>`;
+function userList(){const s=q.toLowerCase();return D.users.filter(u=>!s||(u.name+' '+u.phone+' '+u.area).toLowerCase().includes(s)).map(u=>
+  `<div class="card"><div class="row"><b>${esc(u.name||'Ismsiz')}</b><a href="tel:+${esc(u.phone)}">+${esc(u.phone)}</a></div><div class="mut">${esc(u.area)} · ulangan ${day(u.first)} · oxirgi ${day(u.last)} · ${u.opens} marta kirgan${u.devices>1?' · '+u.devices+' ta telefon':''}</div><div class="row" style="margin-top:8px"><span>Buyurtma: <b>${u.orders}</b> · Bonus: <b>${som(u.bonus)}</b></span><button class="btn alt" style="width:auto;margin:0;padding:7px 12px" data-bonus="${esc(u.phone)}" data-now="${u.bonus}">O'zgartirish</button></div></div>`).join('')||'<div class="card mut">Hali hech kim ulanmagan.</div>'}
+function draw(){
+  $('#app nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}" class="${k===tab?'on':''}">${v}</button>`).join('');
+  const s=D.stats; let h='';
+  if(tab==='users')h=`<div class="stats"><div><b>${s.phones}</b><span>ulangan nomer</span></div><div><b>${s.devices}</b><span>ulangan telefon</span></div><div><b>${s.today}</b><span>bugun yangi</span></div><div><b>${s.week}</b><span>7 kunda kirgan</span></div></div><div class="card">Ilovadan kelgan buyurtmalar: <b>${s.orders}</b></div><input id="q" placeholder="Qidirish: ism yoki nomer" value="${esc(q)}" style="margin-bottom:10px"><div id="list">${userList()}</div>`;
+  if(tab==='bonus')h=`<div class="card">${CK('Yangi mijozga bonus berilsin','bonusOn',C.bonusOn)}${F("Har bir yangi nomerga bonus (so'm)",'bonus',C.bonus,'n')}${F("Bonus ishlashi uchun eng kam zakaz (so'm)",'bonusMin',C.bonusMin,'n')}<p class="mut">Bonus bir nomerga bir marta beriladi va ilovadan buyurtma berilganda zakaz summasidan ayriladi.</p></div><div class="card"><b>Hamma ulanganlarga qo'shimcha bonus</b>${'<label>Summa (so\'m)</label><input id="allsum" type="number" inputmode="numeric">'}<button class="btn alt" id="all">Hammaga qo'shish</button></div>`;
+  if(tab==='promos')h=C.promos.map((p,i)=>`<div class="card">${CK("Ilovada ko'rinsin",'promos.'+i+'.on',p.on)}${F('Sarlavha','promos.'+i+'.title',p.title)}${F('Katta yozuv','promos.'+i+'.big',p.big)}${F('Izoh','promos.'+i+'.text',p.text)}${F('Ilova buyurtmasiga avtomatik chegirma, % (0 = yo\'q)','promos.'+i+'.pct',p.pct,'n')}<button class="btn alt" data-del="promos.${i}">O'chirish</button></div>`).join('')+'<button class="btn alt" data-new="promos">+ Yangi aksiya</button>';
+  if(tab==='services')h=C.services.map((x,i)=>{const k='services.'+i+'.';return `<div class="card">${CK("Ilovada ko'rinsin",k+'on',x.on)}${F('Nomi',k+'n',x.n)}<div class="row2"><div>${x.sizes.length?'<label>Narx</label><div class="mut">o\'lchamlarda</div>':F("Narx (0 = kelishiladi)",k+'p',x.p,'n')}</div><div><label>O'lchov</label><select data-f="${k}u"><option value="ta" ${x.u!=='m²'?'selected':''}>dona</option><option value="m²" ${x.u==='m²'?'selected':''}>m²</option></select></div></div>${F('Narx yonidagi yozuv',k+'d',x.d)}<label>Rasm</label><select data-f="${k}img">${IMG.map(m=>`<option value="${m}" ${x.img===m?'selected':''}>${m||'rasmsiz'}</option>`).join('')}</select><label>O'lchamlar (har qatorda: 2 m=40000)</label><textarea rows="${Math.max(1,x.sizes.length)}" data-sizes="${i}">${esc(x.sizes.map(z=>z[0]+'='+z[1]).join('\n'))}</textarea><button class="btn alt" data-del="services.${i}">O'chirish</button></div>`}).join('')+'<button class="btn alt" data-new="services">+ Yangi xizmat</button>';
+  if(tab==='set')h=`<div class="card">${F('Telefon raqam (qo\'ng\'iroq va SMS)','phone',C.phone)}${F('Ish vaqti','hours',C.hours)}${F('Necha kunda tayyor','days',C.days)}<label>Hududlar (har qatorda bittadan)</label><textarea rows="4" id="areas">${esc(C.areas.join('\n'))}</textarea></div>`;
+  $('#app main').innerHTML=h; $('#save').hidden=tab==='users'}
+function set(path,v){const k=path.split('.'),last=k.pop();k.reduce((o,x)=>o[x],C)[last]=v;dirty=true}
+document.addEventListener('input',e=>{const t=e.target;
+  if(t.id==='q'){q=t.value;$('#list').innerHTML=userList()}
+  else if(t.dataset.f)set(t.dataset.f,t.type==='checkbox'?t.checked:t.value);
+  else if(t.dataset.sizes!==undefined){C.services[t.dataset.sizes].sizes=t.value.split('\n').map(l=>l.split('=')).filter(z=>z.length===2&&z[0].trim()).map(z=>[z[0].trim(),+z[1].replace(/\D/g,'')]);dirty=true}
+  else if(t.id==='areas'){C.areas=t.value.split('\n').map(x=>x.trim()).filter(Boolean);dirty=true}});
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.tab){tab=b.dataset.tab;draw();if(tab==='users')load()}
+  else if(b.id==='go'){try{await api('/api/login',{login:$('#l').value,pass:$('#p').value});load()}catch(x){msg(x.message)}}
+  else if(b.dataset.del){const [k,i]=b.dataset.del.split('.');if(confirm("O'chirilsinmi?")){C[k].splice(+i,1);dirty=true;draw();msg("«Saqlash»ni bosing")}}
+  else if(b.dataset.new){C[b.dataset.new].push(b.dataset.new==='promos'?{title:'',big:'',text:'',pct:0,on:true}:{id:'',n:'',d:'1 dona',p:0,u:'ta',img:'',sizes:[],on:true});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
+  else if(b.id==='save'){dirty=false;if(await load('/api/appadmin/save',{cfg:C}))msg('Saqlandi. Mijozlar ilovani ochganda ko\'radi.');else dirty=true}
+  else if(b.dataset.bonus){const v=prompt('Bu mijozning bonusi (so\'m):',b.dataset.now);if(v!==null&&/^\d+$/.test(v.trim())&&await load('/api/appadmin/bonus',{phone:b.dataset.bonus,sum:+v}))msg('Saqlandi')}
+  else if(b.id==='all'){const v=+$('#allsum').value;if(v>0&&confirm('Hamma mijozga '+som(v)+' qo\'shilsinmi?')&&await load('/api/appadmin/bonus',{all:true,sum:v}))msg('Qo\'shildi')}});
+load();
+</script></body></html>"""
+'''
+
+# ---------- server.py ----------
+HOOK = ("        if u.path.startswith(('/api/public/', '/api/appadmin/')):  # app-admin-v1\n"
+        "            import app_order\n"
+        "            return app_order.handle(sys.modules[__name__], self, u.path)\n")
+OLD_HOOK = ("        if u.path.startswith('/api/public/'):  # app-order-v1\n"
+            "            import app_order\n"
+            "            return app_order.handle(sys.modules[__name__], self, u.path)\n")
+POST = "    def do_POST(self):\n        u = urlparse(self.path)\n"
+GET = "    def do_GET(self):\n        u = urlparse(self.path)\n"
+GET_HOOK = ("        if u.path == '/ilova-admin':  # app-admin-v1\n"
+            "            import app_order\n"
+            "            return app_order.page(self)\n")
+
+# ---------- CRM sahifasi ----------
+DISC = "const applyDisc=(s,p)=>p?Math.round(s*(1-p/100)):s;"
+CHEK = "if(o.disc)L.push({t:'sep'},{t:'kv',a:(o.discM?'Chegirma':'Qaytish bonusi'),b:'-'+o.disc+'%'});"
+PAGE_PATCH = [
+    (DISC, DISC + "\n/* app-admin-v1: ilova bonusi so'mda ayriladi */\n"
+           "const applyBon=(t,o)=>o&&o.bonusSum&&t>=(o.bonusMin||0)?Math.max(0,t-o.bonusSum):t;\n"
+           "const _eo=()=>typeof F!=='undefined'&&F&&F.id?S.orders.find(x=>x.id===F.id):null;"),
+    ("money(applyDisc(it.reduce((a,i)=>a+i.sum,0),bonPct()))", "money(applyBon(applyDisc(it.reduce((a,i)=>a+i.sum,0),bonPct()),_eo()))"),
+    ("total=applyDisc(sum0,dpc);", "total=applyBon(applyDisc(sum0,dpc),_eo());"),
+    ("total:applyDisc(items.reduce((x,i)=>x+i.sum,0),o.disc||0)}", "total:applyBon(applyDisc(items.reduce((x,i)=>x+i.sum,0),o.disc||0),o)}"),
+    (CHEK, CHEK + "\n    if(o.bonusSum&&applyDisc((o.items||[]).reduce((x,i)=>x+(i.sum||0),0),o.disc||0)>=Math.max(o.bonusMin||0,1))L.push({t:'sep'},{t:'kv',a:'Ilova bonusi',b:'-'+mny(o.bonusSum)});"),
+]
+SCRIPT = """<script id="app-admin-js">
+/* app-admin-v1 */
+(function(){
+const _c=orderCard;orderCard=function(o){const h=_c(o);if(!o.bonusSum)return h;const i=h.lastIndexOf('</button>');
+  return i<0?h:h.slice(0,i)+`<div class="row" style="margin-top:6px"><span class="pill p-yes">Ilova bonusi −${money(o.bonusSum)}</span></div>`+h.slice(i)};
+const _d=dashHtml;dashHtml=function(){return (S.me&&S.me.role==='admin'?'<a href="/ilova-admin" style="display:block;margin:0 0 12px;padding:14px;border-radius:14px;background:#b8121a;color:#fff;font-weight:700;text-align:center;text-decoration:none">📱 Mijoz ilovasi — admin panel</a>':'')+_d()};
+})();
+</script>
+"""
+
+
+def patch_server(t):
+    if '# app-admin-v1' in t:
+        return t
+    if t.count(OLD_HOOK) == 1:
+        t = t.replace(OLD_HOOK, HOOK)
+    elif t.count(POST) == 1:
+        t = t.replace(POST, POST + HOOK)
+    else:
+        sys.exit("Mos kelmadi (server.py, do_POST) - hech narsa o'zgarmadi.")
+    if t.count(GET) != 1:
+        sys.exit("Mos kelmadi (server.py, do_GET) - hech narsa o'zgarmadi.")
+    return t.replace(GET, GET + GET_HOOK)
+
+
+def patch_page(t):
+    if 'app-admin-v1' in t:
+        return t
+    for old, new in PAGE_PATCH:
+        if t.count(old) != 1:
+            sys.exit("Mos kelmadi (index.html: %s...) - hech narsa o'zgarmadi." % old[:40])
+        t = t.replace(old, new)
+    i = t.rfind('</body>')
+    if i < 0:
+        sys.exit("Mos kelmadi (index.html oxiri) - hech narsa o'zgarmadi.")
+    return t[:i] + SCRIPT + t[i:]
+
+
+def healthy():
+    subprocess.run(['systemctl', 'restart', 'gilam-crm'])
+    for _ in range(12):
+        time.sleep(1)
+        try:
+            base = 'http://127.0.0.1:%s' % PORT
+            urllib.request.urlopen(urllib.request.Request(base + '/api/public/hello', b'{"x":1}'), timeout=5)
+            urllib.request.urlopen(base + '/ilova-admin', timeout=5)
+            urllib.request.urlopen(base + '/', timeout=5)
+            return True
+        except Exception:
+            pass
+    return False
+
+
+def main():
+    files = {n: os.path.join(D, n) for n in ('server.py', 'index.html', 'app_order.py')}
+    read = lambda n: open(files[n], encoding='utf-8', newline='').read()
+    new = {'server.py': patch_server(read('server.py')), 'index.html': patch_page(read('index.html')), 'app_order.py': MODULE}
+    with tempfile.TemporaryDirectory() as tmp:
+        for n in ('server.py', 'app_order.py'):
+            p = os.path.join(tmp, n)
+            open(p, 'w', encoding='utf-8').write(new[n])
+            try:
+                py_compile.compile(p, doraise=True)
+            except Exception as e:
+                sys.exit("Xato: %s yaroqsiz (%s) - hech narsa o'zgarmadi." % (n, e))
+    stamp = time.strftime('%m%d-%H%M%S')
+    had = {n: os.path.exists(p) for n, p in files.items()}
+    for n, p in files.items():
+        if had[n]:
+            shutil.copy2(p, p + '.bak-' + stamp)
+    for n, p in files.items():
+        open(p, 'w', encoding='utf-8', newline='').write(new[n])
+    os.chmod(files['app_order.py'], 0o644)
+    if TEST:
+        print('TEST: fayllar yozildi.')
+        return
+    if healthy():
+        print("Tayyor: ilova admin paneli va buyurtmalar ulandi.")
+    else:
+        for n, p in files.items():
+            if had[n]:
+                shutil.copy2(p + '.bak-' + stamp, p)
+        subprocess.run(['systemctl', 'restart', 'gilam-crm'])
+        print("Xato: yangi versiya ishga tushmadi, eski fayllar qaytarildi.")
+
+
+main()

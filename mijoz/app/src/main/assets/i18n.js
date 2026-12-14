@@ -64,6 +64,10 @@ const D={ // o'zbekcha: [ruscha, inglizcha]
 "Buyurtmangiz qabul qilindi. Tez orada qo'ng'iroq qilamiz.":["Ваш заказ принят. Скоро мы позвоним.","Order received. We will call you soon."],
 "Oldingi buyurtmangiz hali kutilmoqda. Qo'shimcha bo'lsa, qo'ng'iroq qiling.":["Ваш прошлый заказ ещё ожидает. Чтобы добавить что-то, позвоните.","Your previous order is still waiting. Call us to add anything."],
 "Yuborilmadi. Internetni tekshiring yoki SMS yuboring.":["Не отправлено. Проверьте интернет или отправьте SMS.","Not sent. Check your internet or send an SMS."],
+"Sizning bonusingiz":["Ваш бонус","Your bonus"],"Bonus":["Бонус","Bonus"],
+"Buyurtma berganingizda hisobdan ayriladi.":["Вычитается из суммы заказа.","It is deducted from your order."],
+"Bonuslar shu yerda ko'rinadi.":["Здесь будут ваши бонусы.","Your bonuses will appear here."],
+"Hozircha aksiya yo'q.":["Пока нет акций.","No deals right now."],
 "Buyurtmalar":["Заказы","Orders"],"Hali buyurtma yo'q":["Заказов пока нет","No orders yet"],
 "Buyurtmalaringiz shu yerda turadi.":["Здесь будут ваши заказы.","Your orders will appear here."],
 "SMS'ni qayta ochish":["Открыть SMS снова","Open SMS again"],
@@ -106,6 +110,13 @@ function tr(s,lang){
   let out=D[t]?D[t][i]:null, x;
   if(out===null){
     if((x=t.match(/^(≈ )?([\d ]+) so'm$/)))out=(x[1]||'')+x[2]+' '+one("so'm");
+    else if((x=t.match(/^Har kuni (.+)$/)))out=(i?'Daily ':'Ежедневно ')+x[1];
+    else if((x=t.match(/^Buyurtmangiz (.+) kunda tayyor$/)))out=i?`Your order is ready in ${x[1]} days`:`Заказ готов за ${x[1]} дней`;
+    else if((x=t.match(/^Holatini bilish uchun (.+) raqamiga qo'ng'iroq qiling\.$/)))out=i?`To check the status, call ${x[1]}.`:`Чтобы узнать статус, позвоните ${x[1]}.`;
+    else if((x=t.match(/^Sizga ([\d ]+) so'm bonus berildi!$/)))out=i?`You got a ${x[1]} UZS bonus!`:`Вам начислен бонус ${x[1]} сум!`;
+    else if((x=t.match(/^Bonusingiz ([\d ]+) so'm\. ([\d ]+) so'mdan yuqori buyurtmada ishlaydi\.$/)))out=i?`Your bonus: ${x[1]} UZS. It applies to orders over ${x[2]} UZS.`:`Ваш бонус ${x[1]} сум. Действует для заказов от ${x[2]} сум.`;
+    else if((x=t.match(/^Chegirma (\d+)%$/)))out=(i?'Discount ':'Скидка ')+x[1]+'%';
+    else if((x=t.match(/^−([\d ]+) so'm$/)))out='−'+x[1]+' '+one("so'm");
     else if((x=t.match(/^\/ (.+)$/)))out='/ '+one(x[1]);
     else if((x=t.match(/^Ko'rpacha ([\d,]+) m( x \d+)?$/)))out=one("Ko'rpacha")+' '+x[1]+(i?' m':' м')+(x[2]||'');
     else if((x=t.match(/^([\d,]+) m$/)))out=x[1]+(i?' m':' м');
