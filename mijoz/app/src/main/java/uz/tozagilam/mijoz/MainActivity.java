@@ -67,7 +67,11 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
-        NewsJob.schedule(this);
+        try {
+            NewsJob.schedule(this);
+        } catch (Exception e) {
+            android.util.Log.w("TozaGilam", "Fon tekshiruvi yoqilmadi", e); // ilova baribir ochilsin
+        }
         web.loadUrl("file:///android_asset/index.html");
     }
 
