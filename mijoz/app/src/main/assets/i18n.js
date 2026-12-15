@@ -96,7 +96,7 @@ const D={ // o'zbekcha: [ruscha, inglizcha]
 "Kirish":["Войти","Sign in"],"Til":["Язык","Language"],"Chiqish":["Выйти","Sign out"],
 "Menyu":["Меню","Menu"],"Xabarlar":["Уведомления","Notifications"],"Hudud":["Район","Area"],"Qo'ng'iroq":["Позвонить","Call"],
 "Kamaytirish":["Уменьшить","Decrease"],"Ko'paytirish":["Увеличить","Increase"],
-"Buxoro":["Бухара","Bukhara"],
+"Buxoro":["Бухара","Bukhara"],"Manzilingiz":["Ваш адрес","Your address"],"Manzil":["Адрес","Address"],
 "Do'stlarni taklif qiling":["Пригласите друзей","Invite friends"],
 "Sizning taklif raqamingiz":["Ваш номер для приглашения","Your invite number"],
 "Do'stga yuborish":["Отправить другу","Send to a friend"],

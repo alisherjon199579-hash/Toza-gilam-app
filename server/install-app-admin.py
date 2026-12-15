@@ -72,6 +72,8 @@ def phone998(v):
 
 def ensure(srv):
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_users(dev TEXT PRIMARY KEY, phone TEXT, name TEXT, area TEXT, lang TEXT, ver TEXT, first INTEGER, last INTEGER, opens INTEGER)')
+    if 'addr' not in [r[1] for r in srv.DB.execute('PRAGMA table_info(app_users)').fetchall()]:
+        srv.DB.execute("ALTER TABLE app_users ADD COLUMN addr TEXT DEFAULT ''")
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_bonus(phone TEXT PRIMARY KEY, sum INTEGER, ts INTEGER)')
     if not srv.DB.execute("SELECT 1 FROM sqlite_master WHERE name='app_dev'").fetchone():
         srv.DB.execute('CREATE TABLE app_dev(dev TEXT PRIMARY KEY, phone TEXT)')
@@ -360,6 +362,7 @@ def hello(srv, h, d):
         cfg = config(srv)
         if phone and len(dev) >= 12:
             row = (phone, clean(d.get('name'), 60), clean(d.get('area'), 30), clean(d.get('lang'), 4), clean(d.get('ver'), 12), now)
+            addr = clean(d.get('addr'), 120)
             old = srv.DB.execute('SELECT 1 FROM app_users WHERE dev=?', (dev,)).fetchone()
             fresh = bool(ref) and not bg and not srv.DB.execute('SELECT 1 FROM app_users WHERE phone=?', (phone,)).fetchone() \
                 and not srv.DB.execute('SELECT 1 FROM app_users WHERE dev=? AND phone=?', (dev, ref)).fetchone() \
@@ -367,9 +370,9 @@ def hello(srv, h, d):
             if bg:
                 pass
             elif old:
-                srv.DB.execute('UPDATE app_users SET phone=?,name=?,area=?,lang=?,ver=?,last=?,opens=opens+1 WHERE dev=?', row + (dev,))
+                srv.DB.execute("UPDATE app_users SET phone=?,name=?,area=?,lang=?,ver=?,last=?,opens=opens+1,addr=CASE WHEN ?='' THEN addr ELSE ? END WHERE dev=?", row + (addr, addr, dev))
             elif limit('new:' + h.ip(), 200, 3600) and limit('new', 2000, 86400):
-                srv.DB.execute('INSERT INTO app_users(phone,name,area,lang,ver,last,dev,first,opens) VALUES(?,?,?,?,?,?,?,?,1)', row + (dev, now))
+                srv.DB.execute('INSERT INTO app_users(phone,name,area,lang,ver,last,dev,first,opens,addr) VALUES(?,?,?,?,?,?,?,?,1,?)', row + (dev, now, addr))
                 old = True
             if old:
                 grant(srv, phone, cfg, dev)
@@ -524,16 +527,17 @@ def data(srv):
     today = ((now + TZ) // 86400 * 86400 - TZ) * 1000
     users = {}
     devices = 0
-    for dev, phone, name, area, lang, ver, first, last, opens in srv.DB.execute('SELECT * FROM app_users ORDER BY last DESC').fetchall():
+    for dev, phone, name, area, lang, ver, first, last, opens, addr in srv.DB.execute('SELECT dev,phone,name,area,lang,ver,first,last,opens,addr FROM app_users ORDER BY last DESC').fetchall():
         devices += 1
         u = users.get(phone)
         if not u:
-            users[phone] = {'phone': phone, 'name': name, 'area': area, 'lang': lang, 'ver': ver, 'first': first, 'last': last, 'opens': opens, 'devices': 1}
+            users[phone] = {'phone': phone, 'name': name, 'area': area, 'lang': lang, 'ver': ver, 'first': first, 'last': last, 'opens': opens, 'devices': 1, 'addr': addr or ''}
         else:
             u['first'] = min(u['first'], first)
             u['opens'] += opens
             u['devices'] += 1
             u['name'] = u['name'] or name
+            u['addr'] = u['addr'] or addr or ''
     lst = list(users.values())
     invited = dict(srv.DB.execute('SELECT inviter, COUNT(*) FROM app_ref GROUP BY inviter').fetchall())
     cfg = config(srv)
@@ -596,7 +600,7 @@ const TABS={users:'Mijozlar',bonus:'Bonus',promos:'Aksiyalar',services:'Narxlar'
 const F=(label,path,v,type)=>`<label>${label}</label><input data-f="${path}" value="${esc(v)}" ${type==='n'?'type="number" inputmode="numeric"':''}>`;
 const CK=(label,path,v)=>`<label><input type="checkbox" data-f="${path}" ${v?'checked':''}>${label}</label>`;
 function userList(){const s=q.toLowerCase();return D.users.filter(u=>!s||(u.name+' '+u.phone+' '+u.area).toLowerCase().includes(s)).map(u=>
-  `<div class="card"><div class="row"><b>${esc(u.name||'Ismsiz')}</b><a href="tel:+${esc(u.phone)}">+${esc(u.phone)}</a></div><div class="mut">${esc(u.area)} · ulangan ${day(u.first)} · oxirgi ${day(u.last)} · ${u.opens} marta kirgan${u.devices>1?' · '+u.devices+' ta telefon':''}</div><div class="row" style="margin-top:8px"><span>Buyurtma: <b>${u.orders}</b> · Bonus: <b>${som(u.bonus)}</b>${u.invited?' · Do\'st taklif qilgan: <b>'+u.invited+'</b>':''}</span><button class="btn alt" style="width:auto;margin:0;padding:7px 12px" data-bonus="${esc(u.phone)}" data-now="${u.bonus}">O'zgartirish</button></div></div>`).join('')||'<div class="card mut">Hali hech kim ulanmagan.</div>'}
+  `<div class="card"><div class="row"><b>${esc(u.name||'Ismsiz')}</b><a href="tel:+${esc(u.phone)}">+${esc(u.phone)}</a></div><div class="mut">${esc(u.area)}${u.addr?', '+esc(u.addr):''} · ulangan ${day(u.first)} · oxirgi ${day(u.last)} · ${u.opens} marta kirgan${u.devices>1?' · '+u.devices+' ta telefon':''}</div><div class="row" style="margin-top:8px"><span>Buyurtma: <b>${u.orders}</b> · Bonus: <b>${som(u.bonus)}</b>${u.invited?' · Do\'st taklif qilgan: <b>'+u.invited+'</b>':''}</span><button class="btn alt" style="width:auto;margin:0;padding:7px 12px" data-bonus="${esc(u.phone)}" data-now="${u.bonus}">O'zgartirish</button></div></div>`).join('')||'<div class="card mut">Hali hech kim ulanmagan.</div>'}
 function draw(){
   $('#app nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}" class="${k===tab?'on':''}">${v}</button>`).join('');
   const s=D.stats; let h='';

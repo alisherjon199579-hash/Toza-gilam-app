@@ -200,6 +200,7 @@ nav button{text-align:center;min-width:0}
   <p class="mut">Kirish uchun telefon raqamingizni yozing.</p>
   <label for="lp">Telefon raqam</label><div class="phone"><b data-notr>+998</b><input id="lp" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="17" placeholder="90 123 45 67"></div>
   <label for="ln">Ismingiz (ixtiyoriy)</label><input id="ln" autocomplete="name">
+  <label for="la">Manzilingiz</label><input id="la" autocomplete="street-address" placeholder="Mahalla, ko'cha, uy">
   <div id="lrBox"><label for="lr">Sizni taklif qilgan do'st raqami (ixtiyoriy)</label><div class="phone"><b data-notr>+998</b><input id="lr" type="tel" inputmode="numeric" maxlength="17" placeholder="90 123 45 67"></div></div>
   <button class="big" id="enter">Kirish</button>
 </div></div>
@@ -285,6 +286,7 @@ nav button{text-align:center;min-width:0}
     <div class="card"><label style="margin-top:0">Til</label><div class="langs" data-notr><button data-lang="uz">O'zbekcha</button><button data-lang="uzc">Ўзбекча</button><button data-lang="ru">Русский</button><button data-lang="en">English</button></div></div>
     <div class="card">
       <label for="pn" style="margin-top:0">Ismingiz</label><input id="pn" autocomplete="name" placeholder="Ism">
+      <label for="pa">Manzil</label><input id="pa" autocomplete="street-address" placeholder="Mahalla, ko'cha, uy">
       <label for="pp">Telefon raqam</label><input id="pp" type="tel" readonly placeholder="+998 90 123 45 67"><p class="mut" style="margin-top:6px">Nomerni almashtirish uchun «Chiqish»ni bosing.</p>
     </div>
     <div class="card bonus"><div class="coin">TG</div><div class="bonusText" style="display:grid"></div></div>
@@ -403,8 +405,8 @@ function readOrder(){
   o.total=estimate().pay;o.gross=total();o.part=unknown();if(o.part&&!o.gross)o.total=0;o.date=new Date().toLocaleDateString('ru-RU');
   return o}
 function keep(o){
-  me={...me,name:o.name,phone:o.phone};save('me',me);$('#pn').value=o.name;$('#pp').value=o.phone;
-  orders.unshift(o);orders=orders.slice(0,30);save('orders',orders);cart={};dims={};save('dims',dims);draft={addr:'',note:''};save('cart',cart);badge();go('orders')}
+  me={...me,name:o.name,phone:o.phone,addr:o.addr};save('me',me);$('#pa').value=o.addr;$('#pn').value=o.name;$('#pp').value=o.phone;
+  orders.unshift(o);orders=orders.slice(0,30);save('orders',orders);cart={};dims={};save('dims',dims);draft={addr:me.addr||'',note:''};save('cart',cart);badge();go('orders')}
 let sending=false;
 async function sendOrder(btn){
   const o=readOrder(); if(!o||sending)return;
@@ -430,7 +432,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{const t=e.target;
   if(t.dataset.dim){const k=t.dataset.dim,i=+t.dataset.i,a=dims[k]=dims[k]||[];a[i]=a[i]||[];a[i][+t.dataset.j]=t.value;save('dims',dims);
     document.getElementById('dp-'+k+'-'+i).textContent=dimPrice(k,i);$('#sum').innerHTML=sumRows();return}
-  if(t.id==='oa')draft.addr=t.value; if(t.id==='oc')draft.note=t.value;
+  if(t.id==='oa')draft.addr=t.value; if(t.id==='pa'){me.addr=t.value.trim();save('me',me);draft.addr=me.addr} if(t.id==='oc')draft.note=t.value;
   if(t.id==='on'||t.id==='pn'){me.name=t.value;save('me',me)} if(t.id==='op'||t.id==='pp'){me.phone=t.value;save('me',me)}
   if(t.id==='on')$('#pn').value=t.value; if(t.id==='op')$('#pp').value=t.value});
 const sl=$('#slides');
@@ -491,7 +493,7 @@ async function loadImages(){
   const keep=news.filter(n=>n.img&&imgs[n.id]).slice(0,3);
   save('imgs',Object.fromEntries(keep.map(n=>[n.id,imgs[n.id]])))}
 async function hello(){
-  try{const r=await api('hello',me.in?{phone:me.phone,device:dev,name:me.name||'',area:me.area||CFG.areas[0],lang:load('lang','uz'),ref:me.ref||''}:{});
+  try{const r=await api('hello',me.in?{phone:me.phone,device:dev,name:me.name||'',area:me.area||CFG.areas[0],lang:load('lang','uz'),ref:me.ref||'',addr:me.addr||''}:{});
     const got=r.bonus>0&&!load('gotBonus',0);
     CFG=Object.assign({},DEF,r.config);save('cfg',CFG);
     if(me.in){bonus=r.bonus;save('bonus',bonus);if(r.ref)save('ref',r.ref)}
@@ -504,20 +506,21 @@ async function hello(){
     if(!typing)applyCfg();
     if(got){save('gotBonus',1);toast(`Sizga ${money(r.bonus)} bonus berildi!`,4000)}
   }catch(e){}}
-$('#pn').value=me.name||'';$('#pp').value=me.phone||'';
+$('#pn').value=me.name||'';$('#pp').value=me.phone||'';$('#pa').value=me.addr||'';if(me.addr&&!draft.addr)draft.addr=me.addr;
 $('#area').addEventListener('change',e=>{me.area=e.target.value;save('me',me);applyCfg()});
 $('#refShare').addEventListener('click',()=>{const s=shareText();if(window.App&&App.share)App.share(s);else if(navigator.share)navigator.share({text:s}).catch(()=>{});else copyText(s)});
 $('#refCopy').addEventListener('click',()=>copyText(shareText()));
 if(load('seen',0))$('#bell').hidden=true;
 const digits=v=>{let d=v.replace(/\D/g,'');if(d.length>9&&d.startsWith('998'))d=d.slice(3);return d};
-function showLogin(){$('#lp').value=digits(me.phone||'');$('#ln').value=me.name||'';$('#login').hidden=false}
+function showLogin(){$('#lp').value=digits(me.phone||'');$('#ln').value=me.name||'';$('#la').value=me.addr||'';$('#login').hidden=false}
 $('#enter').addEventListener('click',()=>{
   const d=digits($('#lp').value); if(d.length!==9){toast("Telefon raqamni to'liq yozing");return $('#lp').focus()}
-  const phone='+998'+d;
+  const phone='+998'+d, addr=$('#la').value.trim();
+  if(!addr){toast('Manzilni yozing');return $('#la').focus()}
   if(load('last','')&&load('last','')!==phone){orders=[];cart={};dims={};save('dims',dims);save('orders',orders);save('cart',cart);badge()}
   const rd=digits($('#lr').value);
-  me={...me,name:$('#ln').value.trim(),phone,in:true,ref:rd.length===9&&'+998'+rd!==phone?'998'+rd:''};save('me',me);save('last',phone);save('ref',{});
-  $('#pn').value=me.name;$('#pp').value=phone;$('#login').hidden=true;stack=['home'];go('home',true);hello()});
+  me={...me,name:$('#ln').value.trim(),phone,addr,in:true,ref:rd.length===9&&'+998'+rd!==phone?'998'+rd:''};save('me',me);save('last',phone);save('ref',{});
+  $('#pn').value=me.name;$('#pp').value=phone;$('#pa').value=addr;draft.addr=addr;$('#login').hidden=true;stack=['home'];go('home',true);hello()});
 $('#out').addEventListener('click',()=>{me={area:me.area};save('ref',{});$('#lr').value='';save('me',me);bonus=0;save('bonus',0);save('gotBonus',0);if(window.App&&App.sync)App.sync('',dev,load('lang','uz'),0,'0');applyCfg();showLogin()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)hello()});
 document.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.lang)));
