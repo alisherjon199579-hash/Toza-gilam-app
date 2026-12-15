@@ -526,7 +526,7 @@ document.addEventListener('input',e=>{const t=e.target;
   else if(t.dataset.sizes!==undefined){C.services[t.dataset.sizes].sizes=t.value.split('\n').map(l=>l.split('=')).filter(z=>z.length===2&&z[0].trim()).map(z=>[z[0].trim(),+z[1].replace(/\D/g,'')]);dirty=true}
   else if(t.id==='areas'){C.areas=t.value.split('\n').map(x=>x.trim()).filter(Boolean);dirty=true}});
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.tab){tab=b.dataset.tab;draw();if(tab==='users'||tab==='news')load()}
+  if(b.dataset.tab){tab=b.dataset.tab;draw();if(tab==='users')load()}
   else if(b.id==='go'){try{await api('/api/login',{login:$('#l').value,pass:$('#p').value});load()}catch(x){msg(x.message)}}
   else if(b.dataset.del){const [k,i]=b.dataset.del.split('.');if(confirm("O'chirilsinmi?")){C[k].splice(+i,1);dirty=true;draw();msg("«Saqlash»ni bosing")}}
   else if(b.dataset.new){C[b.dataset.new].push(b.dataset.new==='promos'?{title:'',big:'',text:'',pct:0,on:true}:{id:'',n:'',d:'1 dona',p:0,u:'ta',img:'',sizes:[],on:true});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
@@ -534,6 +534,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   else if(b.dataset.bonus){const v=prompt('Bu mijozning bonusi (so\'m):',b.dataset.now);if(v!==null&&/^\d+$/.test(v.trim())&&await load('/api/appadmin/bonus',{phone:b.dataset.bonus,sum:+v}))msg('Saqlandi')}
   else if(b.id==='nopic'){pic='';draw()}
   else if(b.id==='send'){const title=ad.t.trim(),text=ad.x.trim();if(!title&&!pic)return msg('Rasm yoki sarlavha kerak');
+    try{D=await api('/api/appadmin/data')}catch(e){return msg('Xato. Internetni tekshiring.')}
     const n=ad.tg?D.tg||0:0;
     if(confirm('Yuborilsinmi? Ilovada '+D.stats.phones+' kishi'+(n?', botda '+n+' kishi':''))){b.disabled=true;const body={title,text,img:pic||null,tg:ad.tg};
       pic='';ad.t=ad.x='';if(await load('/api/appadmin/news',body))msg('Yuborildi');else{pic=body.img||'';ad.t=title;ad.x=text;draw()}}}
