@@ -12,7 +12,7 @@ PORT = os.environ.get('GILAM_PORT', '8087')
 TEST = bool(os.environ.get('GILAM_TEST'))
 
 MODULE = r'''"""Mijoz ilovasi: ochiq so'rovlar (/api/public/) va rahbar paneli (/ilova-admin, /api/appadmin/)."""
-import json, re, secrets, sys, time
+import base64, json, re, secrets, sys, threading, time
 
 HITS = {}
 CORS = [('Access-Control-Allow-Origin', '*')]
@@ -75,6 +75,7 @@ def ensure(srv):
     if not srv.DB.execute("SELECT 1 FROM sqlite_master WHERE name='app_dev'").fetchone():
         srv.DB.execute('CREATE TABLE app_dev(dev TEXT PRIMARY KEY, phone TEXT)')
         srv.DB.execute('INSERT OR IGNORE INTO app_dev SELECT dev,phone FROM app_users WHERE phone IN (SELECT phone FROM app_bonus)')
+    srv.DB.execute('CREATE TABLE IF NOT EXISTS app_img(id INTEGER PRIMARY KEY, data BLOB)')
 
 
 def config(srv):
@@ -116,14 +117,69 @@ def news(srv):
         return []
 
 
-def add_news(srv, title, text):
+def add_news(srv, title, text, ad=False, img=None):
     """Ilovani o'rnatganlarga bildirishnoma (ilova fonda tekshirib oladi)."""
-    title, text = clean(title, 60), clean(text, 200)
-    if not title:
+    title, text = clean(title, 60), clean(text, 500)
+    if not title and not img:
         return
     old = news(srv)
     nid = max([int(time.time() * 1000)] + [n['id'] + 1 for n in old])
-    srv.set_meta('app_news', json.dumps(([{'id': nid, 'title': title, 'text': text}] + old)[:20], ensure_ascii=False))
+    item = {'id': nid, 'title': title, 'text': text}
+    if ad:
+        item['ad'] = True
+    if img:
+        item['img'] = True
+        srv.DB.execute('INSERT OR REPLACE INTO app_img(id,data) VALUES(?,?)', (nid, img))
+    set_news(srv, ([item] + old)[:20])
+
+
+def set_news(srv, items):
+    srv.set_meta('app_news', json.dumps(items, ensure_ascii=False))
+    keep = [n['id'] for n in items if n.get('img')]
+    srv.DB.execute('DELETE FROM app_img WHERE id NOT IN (%s)' % ','.join('?' * len(keep)), keep) if keep else srv.DB.execute('DELETE FROM app_img')
+
+
+def jpeg(v):
+    """Panel yuborgan rasm (data:image/jpeg;base64,...) - tekshirib, baytga aylantiradi."""
+    head = 'data:image/jpeg;base64,'
+    if not isinstance(v, str) or not v.startswith(head) or len(v) > 900000:
+        return None
+    try:
+        b = base64.b64decode(v[len(head):], validate=True)
+    except Exception:
+        return None
+    return b if b[:3] == b'\xff\xd8\xff' else None
+
+
+def image(srv, h, d):
+    if not limit('img:' + h.ip(), 3000, 600):
+        return reply(h, 429, {'error': 'limit'})
+    with srv.LOCK:
+        ensure(srv)
+        r = srv.DB.execute('SELECT data FROM app_img WHERE id=?', (money(d.get('id'), 10**15),)).fetchone()
+    if not r:
+        return reply(h, 404, {'error': 'notfound'})
+    return reply(h, 200, {'ok': True, 'img': 'data:image/jpeg;base64,' + base64.b64encode(r[0]).decode()})
+
+
+def tg_send(srv, chats, admins, body, img):
+    """Reklamani Telegram botdagi mijozlarga navbatga qo'yadi (rasm bir marta yuklanadi)."""
+    try:
+        photo = None
+        if img:
+            bot = sys.modules['bot']
+            first = admins[0] if admins else chats[0]
+            res = bot.call(srv.BOT.token(), 'sendPhoto', {'chat_id': str(first), 'caption': body[:1024]}, ('photo', 'reklama.jpg', img, 'image/jpeg'))
+            photo = res['photo'][-1]['file_id']
+            chats = [c for c in chats if c != first]
+        report = admins[0] if admins else chats[0]
+        srv.BOT.q.put(('bcast', chats, photo, body, report))
+    except Exception as e:
+        sys.stderr.write('reklama tg: %r\n' % (e,))
+        for a in admins[:1]:
+            srv.BOT.say(a, "Reklamani botdagi mijozlarga yuborib bo'lmadi. Qayta urinib ko'ring.")
+
+
 
 
 def auto_news(srv, old, new):
@@ -201,7 +257,7 @@ def handle(srv, h, path):
         assert isinstance(d, dict)
     except Exception:
         return reply(h, 400, {'error': 'bad'})
-    f = {'/api/public/order': order, '/api/public/status': status, '/api/public/hello': hello}.get(path)
+    f = {'/api/public/order': order, '/api/public/status': status, '/api/public/hello': hello, '/api/public/img': image}.get(path)
     if not f:
         return reply(h, 404, {'error': 'notfound'})
     try:
@@ -340,9 +396,17 @@ def admin(srv, h, path):
                     auto_news(srv, before, after)
             elif path == '/api/appadmin/news':
                 if d.get('del'):
-                    srv.set_meta('app_news', json.dumps([n for n in news(srv) if n['id'] != d['del']], ensure_ascii=False))
+                    set_news(srv, [n for n in news(srv) if n['id'] != d['del']])
                 else:
-                    add_news(srv, d.get('title'), d.get('text'))
+                    title, text, img = clean(d.get('title'), 60), clean(d.get('text'), 500), jpeg(d.get('img'))
+                    if not title and not img or d.get('img') and not img:
+                        return h.send(400, {'error': 'bad'})
+                    add_news(srv, title, text, True, img)
+                    if d.get('tg') and srv.BOT.token():
+                        chats, admins = srv.BOT.recipients(''), srv.BOT.admins()
+                        if chats:
+                            body = '\n\n'.join(x for x in (title, text) if x)
+                            threading.Thread(target=tg_send, args=(srv, chats, admins, body, img), daemon=True).start()
             elif path == '/api/appadmin/bonus':
                 rows = all_orders(srv)
                 now = int(time.time())
@@ -390,7 +454,17 @@ def data(srv):
         u['bonus'] = balance(srv, u['phone'], rows)
     stats = {'devices': devices, 'phones': len(lst), 'today': sum(1 for u in lst if u['first'] >= today),
              'week': sum(1 for u in lst if u['last'] >= (now - 7 * 86400) * 1000), 'orders': sum(cnt.values())}
-    return {'ok': True, 'cfg': config(srv), 'stats': stats, 'users': lst[:500], 'news': news(srv)}
+    items = news(srv)
+    for n in items:
+        if n.get('img'):
+            r = srv.DB.execute('SELECT data FROM app_img WHERE id=?', (n['id'],)).fetchone()
+            if r:
+                n['src'] = 'data:image/jpeg;base64,' + base64.b64encode(r[0]).decode()
+    try:
+        tg = len(srv.BOT.recipients('')) if srv.BOT.token() else 0
+    except Exception:
+        tg = 0
+    return {'ok': True, 'cfg': config(srv), 'stats': stats, 'users': lst[:500], 'news': items, 'tg': tg}
 
 
 def page(h):
@@ -419,14 +493,14 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const som=n=>String(Math.round(n||0)).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+" so'm";
 const day=t=>new Date(t).toLocaleDateString('ru-RU'), IMG=['','gilam','adyol','korpacha','yostiq','mebel','parda','fasad','bruschatka'];
-let D, C, tab='users', q='', dirty=false, notify=true;
+let D, C, tab='users', q='', dirty=false, notify=true, pic='', ad={t:'',x:'',tg:true};
 function msg(t){const m=$('#msg');m.textContent=t;m.hidden=false;clearTimeout(m.t);m.t=setTimeout(()=>m.hidden=true,2500)}
 async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'X-CRM':'1','Content-Type':'application/json'},body:JSON.stringify(body||{})});
   const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||r.status);e.code=r.status;throw e}return j}
 async function load(path,body){
   try{D=await api(path||'/api/appadmin/data',body);if(!dirty)C=D.cfg;$('#login').hidden=true;$('#app').hidden=false;draw();return true}
   catch(e){if(e.code===401||e.code===403){$('#app').hidden=true;$('#login').hidden=false;if(e.code===403)msg('Bu panel faqat rahbar uchun')}else msg("Xato. Internetni tekshiring.");return false}}
-const TABS={users:'Mijozlar',bonus:'Bonus',promos:'Aksiyalar',services:'Narxlar',set:'Sozlamalar',news:'Xabar'};
+const TABS={users:'Mijozlar',bonus:'Bonus',promos:'Aksiyalar',services:'Narxlar',set:'Sozlamalar',news:'Reklama'};
 const F=(label,path,v,type)=>`<label>${label}</label><input data-f="${path}" value="${esc(v)}" ${type==='n'?'type="number" inputmode="numeric"':''}>`;
 const CK=(label,path,v)=>`<label><input type="checkbox" data-f="${path}" ${v?'checked':''}>${label}</label>`;
 function userList(){const s=q.toLowerCase();return D.users.filter(u=>!s||(u.name+' '+u.phone+' '+u.area).toLowerCase().includes(s)).map(u=>
@@ -439,27 +513,39 @@ function draw(){
   if(tab==='promos')h=C.promos.map((p,i)=>`<div class="card">${CK("Ilovada ko'rinsin",'promos.'+i+'.on',p.on)}${F('Sarlavha','promos.'+i+'.title',p.title)}${F('Katta yozuv','promos.'+i+'.big',p.big)}${F('Izoh','promos.'+i+'.text',p.text)}${F('Ilova buyurtmasiga avtomatik chegirma, % (0 = yo\'q)','promos.'+i+'.pct',p.pct,'n')}<button class="btn alt" data-del="promos.${i}">O'chirish</button></div>`).join('')+'<button class="btn alt" data-new="promos">+ Yangi aksiya</button>';
   if(tab==='services')h=C.services.map((x,i)=>{const k='services.'+i+'.';return `<div class="card">${CK("Ilovada ko'rinsin",k+'on',x.on)}${F('Nomi',k+'n',x.n)}<div class="row2"><div>${x.sizes.length?'<label>Narx</label><div class="mut">o\'lchamlarda</div>':F("Narx (0 = kelishiladi)",k+'p',x.p,'n')}</div><div><label>O'lchov</label><select data-f="${k}u"><option value="ta" ${x.u!=='m²'?'selected':''}>dona</option><option value="m²" ${x.u==='m²'?'selected':''}>m²</option></select></div></div>${F('Narx yonidagi yozuv',k+'d',x.d)}<label>Rasm</label><select data-f="${k}img">${IMG.map(m=>`<option value="${m}" ${x.img===m?'selected':''}>${m||'rasmsiz'}</option>`).join('')}</select><label>O'lchamlar (har qatorda: 2 m=40000)</label><textarea rows="${Math.max(1,x.sizes.length)}" data-sizes="${i}">${esc(x.sizes.map(z=>z[0]+'='+z[1]).join('\n'))}</textarea><button class="btn alt" data-del="services.${i}">O'chirish</button></div>`}).join('')+'<button class="btn alt" data-new="services">+ Yangi xizmat</button>';
   if(tab==='set')h=`<div class="card">${F('Telefon raqam (qo\'ng\'iroq va SMS)','phone',C.phone)}${F('Ish vaqti','hours',C.hours)}${F('Necha kunda tayyor','days',C.days)}<label>Hududlar (har qatorda bittadan)</label><textarea rows="4" id="areas">${esc(C.areas.join('\n'))}</textarea></div>`;
-  if(tab==='news')h=`<div class="card"><b>Hamma mijozga xabar</b><label>Sarlavha</label><input id="nt" maxlength="60"><label>Matn</label><textarea id="nx" rows="3" maxlength="200"></textarea><button class="btn" id="send">Yuborish</button><p class="mut">Ilova yopiq bo'lsa, xabar 30 daqiqagacha (ba'zi telefonlarda kechroq) yetib boradi.</p></div>`+(D.news||[]).map(n=>`<div class="card"><b>${esc(n.title)}</b><div>${esc(n.text)}</div><div class="row"><span class="mut">${day(n.id)}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-ndel="${n.id}">O'chirish</button></div></div>`).join('');
+  if(tab==='news')h=`<div class="card"><b>Reklama yuborish</b><label>Rasm (shart emas)</label><input id="pf" type="file" accept="image/*">${pic?`<img src="${pic}" style="width:100%;border-radius:12px;margin-top:8px"><button class="btn alt" id="nopic">Rasmni olib tashlash</button>`:''}<label>Sarlavha</label><input id="nt" maxlength="60" value="${esc(ad.t)}"><label>Matn</label><textarea id="nx" rows="4" maxlength="500">${esc(ad.x)}</textarea><label><input type="checkbox" id="ntg" ${ad.tg?'checked':''}>Telegram botdagi mijozlarga ham (${D.tg||0} kishi)</label><button class="btn" id="send">Yuborish</button><p class="mut">Ilovada bosh sahifada ko'rinadi. Ilova yopiq bo'lsa, bildirishnoma 30 daqiqagacha (ba'zi telefonlarda kechroq) boradi.</p></div>`+(D.news||[]).map(n=>`<div class="card">${n.src?`<img src="${n.src}" style="width:100%;border-radius:10px">`:''}<b>${esc(n.title)}</b><div>${esc(n.text)}</div><div class="row"><span class="mut">${day(n.id)}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-ndel="${n.id}">O'chirish</button></div></div>`).join('');
   if(tab==='promos'||tab==='services')h=`<label style="margin:0 0 8px"><input type="checkbox" id="notify" ${notify?'checked':''}>Saqlaganda mijozlarga bildirishnoma yuborilsin</label>`+h;
   $('#app main').innerHTML=h; $('#save').hidden=tab==='users'||tab==='news'}
 function set(path,v){const k=path.split('.'),last=k.pop();k.reduce((o,x)=>o[x],C)[last]=v;dirty=true}
 document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='notify')notify=t.checked;
+  else if(t.id==='nt')ad.t=t.value; else if(t.id==='nx')ad.x=t.value; else if(t.id==='ntg')ad.tg=t.checked;
+  else if(t.id==='pf'){}
   else if(t.id==='q'){q=t.value;$('#list').innerHTML=userList()}
   else if(t.dataset.f)set(t.dataset.f,t.type==='checkbox'?t.checked:t.value);
   else if(t.dataset.sizes!==undefined){C.services[t.dataset.sizes].sizes=t.value.split('\n').map(l=>l.split('=')).filter(z=>z.length===2&&z[0].trim()).map(z=>[z[0].trim(),+z[1].replace(/\D/g,'')]);dirty=true}
   else if(t.id==='areas'){C.areas=t.value.split('\n').map(x=>x.trim()).filter(Boolean);dirty=true}});
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.tab){tab=b.dataset.tab;draw();if(tab==='users')load()}
+  if(b.dataset.tab){tab=b.dataset.tab;draw();if(tab==='users'||tab==='news')load()}
   else if(b.id==='go'){try{await api('/api/login',{login:$('#l').value,pass:$('#p').value});load()}catch(x){msg(x.message)}}
   else if(b.dataset.del){const [k,i]=b.dataset.del.split('.');if(confirm("O'chirilsinmi?")){C[k].splice(+i,1);dirty=true;draw();msg("«Saqlash»ni bosing")}}
   else if(b.dataset.new){C[b.dataset.new].push(b.dataset.new==='promos'?{title:'',big:'',text:'',pct:0,on:true}:{id:'',n:'',d:'1 dona',p:0,u:'ta',img:'',sizes:[],on:true});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
   else if(b.id==='save'){dirty=false;if(await load('/api/appadmin/save',{cfg:C,notify}))msg('Saqlandi. Mijozlar ilovani ochganda ko\'radi.');else dirty=true}
   else if(b.dataset.bonus){const v=prompt('Bu mijozning bonusi (so\'m):',b.dataset.now);if(v!==null&&/^\d+$/.test(v.trim())&&await load('/api/appadmin/bonus',{phone:b.dataset.bonus,sum:+v}))msg('Saqlandi')}
-  else if(b.id==='send'){const title=$('#nt').value.trim(),text=$('#nx').value.trim();if(!title)return msg('Sarlavhani yozing');
-    if(confirm('Hamma mijozga yuborilsinmi?')&&await load('/api/appadmin/news',{title,text}))msg('Yuborildi')}
+  else if(b.id==='nopic'){pic='';draw()}
+  else if(b.id==='send'){const title=ad.t.trim(),text=ad.x.trim();if(!title&&!pic)return msg('Rasm yoki sarlavha kerak');
+    const n=ad.tg?D.tg||0:0;
+    if(confirm('Yuborilsinmi? Ilovada '+D.stats.phones+' kishi'+(n?', botda '+n+' kishi':''))){b.disabled=true;const body={title,text,img:pic||null,tg:ad.tg};
+      pic='';ad.t=ad.x='';if(await load('/api/appadmin/news',body))msg('Yuborildi');else{pic=body.img||'';ad.t=title;ad.x=text;draw()}}}
   else if(b.dataset.ndel){if(confirm("O'chirilsinmi?"))load('/api/appadmin/news',{del:+b.dataset.ndel})}
   else if(b.id==='all'){const v=+$('#allsum').value;if(v>0&&confirm('Hamma mijozga '+som(v)+' qo\'shilsinmi?')&&await load('/api/appadmin/bonus',{all:true,sum:v}))msg('Qo\'shildi')}});
+// rasm telefonda kichraytiriladi (eni 1080 gacha, JPEG)
+document.addEventListener('change',e=>{if(e.target.id!=='pf'||!e.target.files[0])return;
+  const im=new Image(), url=URL.createObjectURL(e.target.files[0]);
+  im.onload=()=>{const k=Math.min(1,1080/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);
+    let q=.85;do{pic=c.toDataURL('image/jpeg',q);q-=.15}while(pic.length>600000&&q>.3);draw()};
+  im.onerror=()=>msg("Rasmni o'qib bo'lmadi");im.src=url});
 load();
 </script></body></html>"""
 '''

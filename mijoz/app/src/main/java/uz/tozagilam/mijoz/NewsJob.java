@@ -12,7 +12,10 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Build;
+import android.util.Base64;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -28,7 +31,7 @@ import java.net.URL;
  * tekshirib, bildirishnoma ko'rsatadi.
  */
 public class NewsJob extends JobService {
-    private static final String URL_HELLO = "https://162-250-122-181.sslip.io/api/public/hello";
+    private static final String URL_API = "https://162-250-122-181.sslip.io/api/public/";
     private static final int JOB_ID = 7;
     private static final String CHANNEL = "news";
 
@@ -93,7 +96,7 @@ public class NewsJob extends JobService {
         SharedPreferences p = prefs(this);
         String phone = p.getString("phone", "");
         JSONObject body = new JSONObject().put("bg", true).put("phone", phone).put("device", p.getString("device", ""));
-        JSONObject r = post(body.toString());
+        JSONObject r = post("hello", body.toString());
         if (r == null || !r.optBoolean("ok")) return;
         String lang = p.getString("lang", "uz");
         SharedPreferences.Editor e = p.edit();
@@ -109,7 +112,7 @@ public class NewsJob extends JobService {
                 max = Math.max(max, id);
                 // birinchi tekshiruvda eski xabarlar ko'rsatilmaydi
                 if (last >= 0 && id > last && shown < 3) {
-                    show(100 + (int) (id % 100000), n.optString("title"), n.optString("text"));
+                    show(100 + (int) (id % 100000), n.optString("title"), n.optString("text"), n.optBoolean("img") ? picture(id) : null);
                     shown++;
                 }
             }
@@ -129,14 +132,26 @@ public class NewsJob extends JobService {
         e.apply();
     }
 
+    /** Reklama rasmi; olinmasa bildirishnoma rasmsiz chiqadi. */
+    private static Bitmap picture(long id) {
+        try {
+            JSONObject r = post("img", new JSONObject().put("id", id).toString());
+            String s = r == null ? "" : r.optString("img");
+            byte[] b = Base64.decode(s.substring(s.indexOf(',') + 1), Base64.DEFAULT);
+            return BitmapFactory.decodeByteArray(b, 0, b.length);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private static String pick(String lang, String uz, String uzc, String ru, String en) {
         if ("ru".equals(lang)) return ru;
         if ("en".equals(lang)) return en;
         return "uzc".equals(lang) ? uzc : uz;
     }
 
-    private static JSONObject post(String body) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(URL_HELLO).openConnection();
+    private static JSONObject post(String path, String body) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(URL_API + path).openConnection();
         try {
             c.setConnectTimeout(15_000);
             c.setReadTimeout(15_000);
@@ -151,7 +166,7 @@ public class NewsJob extends JobService {
             try (InputStream in = c.getInputStream()) {
                 byte[] b = new byte[8192];
                 int n;
-                while ((n = in.read(b)) > 0 && buf.size() < 400_000) buf.write(b, 0, n);
+                while ((n = in.read(b)) > 0 && buf.size() < 2_000_000) buf.write(b, 0, n);
             }
             return new JSONObject(buf.toString("UTF-8"));
         } finally {
@@ -161,6 +176,11 @@ public class NewsJob extends JobService {
 
     @SuppressWarnings("deprecation")
     private void show(int id, String title, String text) {
+        show(id, title, text, null);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void show(int id, String title, String text, Bitmap pic) {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
@@ -172,11 +192,15 @@ public class NewsJob extends JobService {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), flags);
+        if (title.isEmpty()) title = "Toza Gilam";
+        Notification.Style style = pic == null ? new Notification.BigTextStyle().bigText(text)
+                : new Notification.BigPictureStyle().bigPicture(pic).setSummaryText(text);
+        if (pic != null) b.setLargeIcon(pic);
         nm.notify(id, b.setSmallIcon(R.drawable.ic_notif)
                 .setColor(0xFFC4141B)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setStyle(style)
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build());
