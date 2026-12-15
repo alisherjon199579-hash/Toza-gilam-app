@@ -33,6 +33,20 @@ public class MainActivity extends Activity {
             if (!phone.isEmpty()) runOnUiThread(() -> askNotifications());
         }
 
+        /** «Do'stga yuborish»: telefondagi ulashish oynasini ochadi. */
+        @JavascriptInterface
+        public void share(String text) {
+            runOnUiThread(() -> {
+                try {
+                    android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                    i.setType("text/plain");
+                    i.putExtra(android.content.Intent.EXTRA_TEXT, text);
+                    startActivity(android.content.Intent.createChooser(i, null));
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
         @JavascriptInterface
         public boolean hasUpdate() {
             return Updater.available();

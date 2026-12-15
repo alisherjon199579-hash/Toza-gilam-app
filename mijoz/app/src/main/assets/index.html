@@ -200,6 +200,7 @@ nav button{text-align:center;min-width:0}
   <p class="mut">Kirish uchun telefon raqamingizni yozing.</p>
   <label for="lp">Telefon raqam</label><div class="phone"><b data-notr>+998</b><input id="lp" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="17" placeholder="90 123 45 67"></div>
   <label for="ln">Ismingiz (ixtiyoriy)</label><input id="ln" autocomplete="name">
+  <div id="lrBox"><label for="lr">Sizni taklif qilgan do'st raqami (ixtiyoriy)</label><div class="phone"><b data-notr>+998</b><input id="lr" type="tel" inputmode="numeric" maxlength="17" placeholder="90 123 45 67"></div></div>
   <button class="big" id="enter">Kirish</button>
 </div></div>
 
@@ -233,6 +234,7 @@ nav button{text-align:center;min-width:0}
     <div class="head"><h3>Bizning xizmatlar</h3><button data-go="services">Barchasini ko'rish →</button></div>
     <div class="cat"></div>
     <div class="card bonus"><div class="coin">TG</div><div class="bonusText" style="display:grid"></div></div>
+    <button class="big alt" data-go="friends" id="homeInvite" hidden>Do'stlarni taklif qiling</button>
     <div class="card trust">
       <div><svg class="ic" viewBox="0 0 24 24"><path d="M2 7h11v9H2zM13 10h5l3 3v3h-8M6 19a2 2 0 100-4 2 2 0 000 4zM17 19a2 2 0 100-4 2 2 0 000 4z"/></svg><span><b>Olib ketish</b><br>va yetkazib berish</span></div>
       <div><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-5"/></svg><span><b>Sifat kafolati</b><br>sinchkov tekshiruv</span></div>
@@ -252,6 +254,14 @@ nav button{text-align:center;min-width:0}
     <div id="newsList" style="margin-top:12px"></div>
     <p class="mut" style="margin:12px 0">Chegirma miqdori buyurtma qabul qilinganda aytiladi.</p>
     <button class="big" data-go="services">Buyurtma berish</button>
+  </section>
+
+  <section id="friends">
+    <h2>Do'stlarni taklif qiling</h2>
+    <div class="card"><p id="refInfo" style="margin-top:0"></p>
+      <label for="refCode">Sizning taklif raqamingiz</label><input id="refCode" readonly data-notr>
+      <button class="big" id="refShare">Do'stga yuborish</button><button class="big alt" id="refCopy">Matnni nusxalash</button></div>
+    <div class="card" id="refStat"></div>
   </section>
 
   <section id="services">
@@ -281,8 +291,9 @@ nav button{text-align:center;min-width:0}
     <div class="card menu">
       <a href="tel:+998938418900"><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.500 1.500a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></svg></span><div><span id="telText">+998 93 841 89 00</span><small>Qo'ng'iroq qilish</small></div></a>
       <a href="https://www.instagram.com/gilam_yuvish_korxonasii"><span class="round"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/></svg></span><div>Instagram<small>gilam_yuvish_korxonasii</small></div></a>
-      <a href="geo:0,0?q=Sarvarida,Gijduvon"><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 11.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z"/></svg></span><div>Gijduvon tumani, Sarvarida<small>Ish vaqti: 08:00–21:00</small></div></a>
+      <a href="geo:0,0?q=Sarvarida,Gijduvon" id="addrLink"><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 11.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z"/></svg></span><div id="addrText">Gijduvon tumani, Sarvarida<small>Ish vaqti: 08:00–21:00</small></div></a>
     </div>
+    <button class="big alt" data-go="friends" id="profInvite" hidden>Do'stlarni taklif qiling</button>
     <button class="big alt" id="out">Chiqish</button>
   </section>
 </main>
@@ -315,8 +326,9 @@ let CFG, SV, bonus=0;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const load=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch(e){return f}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-let cart=load('cart',{}), orders=load('orders',[]), me=load('me',{}), size={}, stack=['home'], draft={addr:'',note:''};
-CFG=Object.assign({},DEF,load('cfg',{}));SV=CFG.services;bonus=load('bonus',0);
+const obj=(v,f)=>v&&typeof v==='object'&&Array.isArray(v)===Array.isArray(f)?v:f;
+let cart=obj(load('cart',{}),{}), orders=obj(load('orders',[]),[]), me=obj(load('me',{}),{}), size={}, stack=['home'], draft={addr:'',note:''};
+CFG=Object.assign({},DEF,obj(load('cfg',{}),{}));SV=CFG.services;bonus=load('bonus',0);
 const money=n=>String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+" so'm";
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function info(key){const [id,i]=key.split(':'), s=SV.find(x=>x.id===id);
@@ -336,7 +348,7 @@ function drawServices(){
     return `<div class="card item"><div class="pic"><img src="${pic(s)}" alt=""></div><div class="t"><b>${s.n}</b><span class="price">${price?money(price):"Narxi kelishiladi"}</span> <span class="mut">/ ${s.d}</span>${
       s.sizes.length?`<div class="sizes">${s.sizes.map((z,i)=>`<button class="${i===size[s.id]?'on':''}" data-size="${i}" data-id="${s.id}">${z[0]}</button>`).join('')}</div>`:''}</div><button class="add" data-add="${s.id}" aria-label="${s.n} qo'shish">+</button></div>`}).join('')}
 // m² bilan o'lchanadigan narsalar (gilam) savatda dona bilan turadi; o'lcham yozilsa narx chiqadi
-let dims=load('dims',{});
+let dims=obj(load('dims',{}),{});
 const isArea=x=>x.s.u==='m²';
 const num=v=>{const n=parseFloat(String(v??'').replace(',','.'));return n>0&&n<=100?n:0};
 const area=(k,i)=>{const d=(dims[k]||[])[i]||[];return Math.round(num(d[0])*num(d[1])*100)/100};
@@ -428,13 +440,32 @@ const fmtPhone=()=>PHONE.replace(/^\+998(\d\d)(\d{3})(\d\d)(\d\d)$/,'+998 $1 $2 
 function saleHtml(p,btn){return `<div class="sale" style="margin-bottom:10px"><img src="img/gift.jpg" alt=""><b>${esc(p.title)}</b><h4>${esc(p.big)}</h4><p>${esc(p.text)}</p>${btn?'<button class="pill" data-go="promo">Batafsil →</button>':''}</div>`}
 function bonusText(){return bonus?`<b>Sizning bonusingiz</b><span class="price">${money(bonus)}</span><span class="mut">Buyurtma berganingizda hisobdan ayriladi.</span>`
   :`<b>Bonus dasturi</b><span class="mut">Bonuslar shu yerda ko'rinadi.</span>`}
+const curArea=()=>CFG.areas.includes(me.area)?me.area:CFG.areas[0];
+const branch=()=>(CFG.branches&&CFG.branches[curArea()])||{};
+const ADDR0=()=>$('#addrText').dataset.o||($('#addrText').dataset.o=$('#addrText').innerHTML);
+const APK='https://github.com/alisherjon199579-hash/Toza-gilam-app/releases/download/mijoz/toza-gilam-mijoz.apk';
+function shareText(){const L=load('lang','uz'),p=me.phone||'';
+  if(L==='ru')return `Стирка ковров Toza Gilam. Установите приложение и получите бонус: ${APK}\nПри входе напишите мой номер: ${p}`;
+  if(L==='en')return `Toza Gilam carpet washing. Install the app and get a bonus: ${APK}\nWhen signing in, enter my number: ${p}`;
+  return `Toza Gilam gilam yuvish. Ilovani o'rnating va bonus oling: ${APK}\nKirishda mening raqamimni yozing: ${p}`}
+function copyText(s){try{const a=document.createElement('textarea');a.value=s;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();toast('Nusxalandi')}catch(e){}}
+function drawFriends(){
+  const R=load('ref',{}), on=CFG.refOn!==false&&CFG.refBonus>0&&!!me.in;
+  $('#homeInvite').hidden=!on;$('#profInvite').hidden=!on;
+  $('#refInfo').textContent=`Do'stingiz ilovani o'rnatib, kirishda sizning raqamingizni yozsa va birinchi buyurtmasi yetkazib berilsa, sizga ${money(CFG.refBonus||0)} bonus beriladi.`;
+  $('#refCode').value=me.phone||'';
+  $('#refStat').innerHTML=`<div class="row"><span>Taklif qilingan do'stlar</span><b>${+R.invited||0}</b></div><div class="row"><span>Buyurtmasi yetkazilganlar</span><b>${+R.paid||0}</b></div><div class="row"><span>Olingan bonus</span><b class="price">${money(+R.earned||0)}</b></div>`;
+  $('#lrBox').hidden=CFG.refOn===false||!CFG.refBonus}
 function applyCfg(){
-  SV=CFG.services; PHONE=CFG.phone; prune();
+  SV=CFG.services; PHONE=branch().p||CFG.phone; prune();
   $$('a[href^="tel:"]').forEach(a=>a.href='tel:'+PHONE);
   $('#telText').textContent=fmtPhone();
   $('#slideDays').textContent=`Buyurtmangiz ${CFG.days} kunda tayyor`;
   $('#slideHours').textContent=`Har kuni ${CFG.hours}`;
   $('#hours').textContent=CFG.hours;
+  {const b=branch(),el=$('#addrText'),lk=$('#addrLink');
+   if(b.a){el.innerHTML=`<span data-notr>${esc(b.a)}</span><small>${esc(CFG.hours)}</small>`;lk.href='geo:0,0?q='+encodeURIComponent(b.a);lk.hidden=false}
+   else{el.innerHTML=ADDR0();lk.href='geo:0,0?q=Sarvarida,Gijduvon';lk.hidden=curArea()!==CFG.areas[0]}}
   $('#area').innerHTML=CFG.areas.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
   $('#area').value=CFG.areas.includes(me.area)?me.area:CFG.areas[0];
   $('.cat').innerHTML=SV.slice(0,8).map(s=>`<button data-go="services"><img src="${pic(s)}" alt=""><span>${esc(s.n)}</span>${
@@ -446,12 +477,12 @@ function applyCfg(){
   const top=news.find(n=>n.ad);
   $('#homeAd').innerHTML=top?`<div class="card ad" data-go="promo">${adImg(top)}<b>${esc(top.title)}</b><p class="mut">${esc(top.text)}</p></div>`:'';
   $('#newsList').innerHTML=news.map(n=>`<div class="card ad">${n.img?adImg(n):''}<b>${esc(n.title)}</b><p class="mut">${esc(n.text)}</p><small class="mut">${new Date(n.id).toLocaleDateString('ru-RU')}</small></div>`).join('');
-  $$('.bonusText').forEach(e=>e.innerHTML=bonusText());
+  $$('.bonusText').forEach(e=>e.innerHTML=bonusText());drawFriends();
   drawServices();badge();
   if($('#cart').classList.contains('on')&&!sending)drawCart()}
 let dev=load('dev','');
 if(!dev){dev=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');save('dev',dev)}
-let news=load('news',[]), imgs=load('imgs',{});
+let news=obj(load('news',[]),[]), imgs=obj(load('imgs',{}),{});
 const adImg=n=>n.img?`<img data-img="${+n.id}" alt=""${imgs[n.id]?` src="${esc(imgs[n.id])}"`:' hidden'}>`:'';
 async function loadImages(){
   for(const n of news.filter(n=>n.img&&!imgs[n.id]).slice(0,4)){
@@ -460,10 +491,10 @@ async function loadImages(){
   const keep=news.filter(n=>n.img&&imgs[n.id]).slice(0,3);
   save('imgs',Object.fromEntries(keep.map(n=>[n.id,imgs[n.id]])))}
 async function hello(){
-  try{const r=await api('hello',me.in?{phone:me.phone,device:dev,name:me.name||'',area:me.area||CFG.areas[0],lang:load('lang','uz')}:{});
+  try{const r=await api('hello',me.in?{phone:me.phone,device:dev,name:me.name||'',area:me.area||CFG.areas[0],lang:load('lang','uz'),ref:me.ref||''}:{});
     const got=r.bonus>0&&!load('gotBonus',0);
     CFG=Object.assign({},DEF,r.config);save('cfg',CFG);
-    if(me.in){bonus=r.bonus;save('bonus',bonus)}
+    if(me.in){bonus=r.bonus;save('bonus',bonus);if(r.ref)save('ref',r.ref)}
     news=r.news||[];save('news',news);
     const last=news.reduce((a,n)=>Math.max(a,n.id),0);
     if(window.App&&App.sync)App.sync(me.in?me.phone:'',dev,load('lang','uz'),me.in?r.bonus:0,String(last));
@@ -474,7 +505,9 @@ async function hello(){
     if(got){save('gotBonus',1);toast(`Sizga ${money(r.bonus)} bonus berildi!`,4000)}
   }catch(e){}}
 $('#pn').value=me.name||'';$('#pp').value=me.phone||'';
-$('#area').addEventListener('change',e=>{me.area=e.target.value;save('me',me)});
+$('#area').addEventListener('change',e=>{me.area=e.target.value;save('me',me);applyCfg()});
+$('#refShare').addEventListener('click',()=>{const s=shareText();if(window.App&&App.share)App.share(s);else if(navigator.share)navigator.share({text:s}).catch(()=>{});else copyText(s)});
+$('#refCopy').addEventListener('click',()=>copyText(shareText()));
 if(load('seen',0))$('#bell').hidden=true;
 const digits=v=>{let d=v.replace(/\D/g,'');if(d.length>9&&d.startsWith('998'))d=d.slice(3);return d};
 function showLogin(){$('#lp').value=digits(me.phone||'');$('#ln').value=me.name||'';$('#login').hidden=false}
@@ -482,9 +515,10 @@ $('#enter').addEventListener('click',()=>{
   const d=digits($('#lp').value); if(d.length!==9){toast("Telefon raqamni to'liq yozing");return $('#lp').focus()}
   const phone='+998'+d;
   if(load('last','')&&load('last','')!==phone){orders=[];cart={};dims={};save('dims',dims);save('orders',orders);save('cart',cart);badge()}
-  me={...me,name:$('#ln').value.trim(),phone,in:true};save('me',me);save('last',phone);
+  const rd=digits($('#lr').value);
+  me={...me,name:$('#ln').value.trim(),phone,in:true,ref:rd.length===9&&'+998'+rd!==phone?'998'+rd:''};save('me',me);save('last',phone);save('ref',{});
   $('#pn').value=me.name;$('#pp').value=phone;$('#login').hidden=true;stack=['home'];go('home',true);hello()});
-$('#out').addEventListener('click',()=>{me={area:me.area};save('me',me);bonus=0;save('bonus',0);save('gotBonus',0);if(window.App&&App.sync)App.sync('',dev,load('lang','uz'),0,'0');applyCfg();showLogin()});
+$('#out').addEventListener('click',()=>{me={area:me.area};save('ref',{});$('#lr').value='';save('me',me);bonus=0;save('bonus',0);save('gotBonus',0);if(window.App&&App.sync)App.sync('',dev,load('lang','uz'),0,'0');applyCfg();showLogin()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)hello()});
 document.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.lang)));
 if(!me.in)showLogin();

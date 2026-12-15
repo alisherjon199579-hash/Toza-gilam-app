@@ -25,7 +25,8 @@ def svc(i, n, p, u='ta', d='1 dona', img=None, sizes=None):
 
 DEFAULT = {
     'bonusOn': True, 'bonus': 50000, 'bonusMin': 100000,
-    'phone': '+998938418900', 'hours': '08:00–21:00', 'days': '6–7', 'areas': ['Gijduvon', 'Uchquduq'],
+    'phone': '+998938418900', 'hours': '08:00–21:00', 'days': '6–7', 'areas': ['Gijduvon', 'Uchquduq'], 'branches': {},
+    'refOn': True, 'refBonus': 20000, 'refMax': 20,
     'promos': [{'title': 'Yangi yil aksiyasi!', 'big': '10–30% chegirma', 'text': 'Barcha xizmatlarimizda!', 'pct': 0, 'on': True}],
     'services': [
         svc('gilam', 'Gilam', 12000, 'm²', '1 m² uchun'), svc('adyol', 'Adyol', 60000), svc('korpa', "Ko'rpa", 70000, img='adyol'),
@@ -76,6 +77,8 @@ def ensure(srv):
         srv.DB.execute('CREATE TABLE app_dev(dev TEXT PRIMARY KEY, phone TEXT)')
         srv.DB.execute('INSERT OR IGNORE INTO app_dev SELECT dev,phone FROM app_users WHERE phone IN (SELECT phone FROM app_bonus)')
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_img(id INTEGER PRIMARY KEY, data BLOB)')
+    srv.DB.execute('CREATE TABLE IF NOT EXISTS app_ref(phone TEXT PRIMARY KEY, inviter TEXT, ts INTEGER, paid INTEGER DEFAULT 0)')
+    srv.DB.execute('CREATE INDEX IF NOT EXISTS app_ref_i ON app_ref(inviter)')
 
 
 def config(srv):
@@ -90,7 +93,20 @@ def config(srv):
 def check_config(d):
     c = {'bonusOn': bool(d.get('bonusOn')), 'bonus': money(d.get('bonus'), 10000000), 'bonusMin': money(d.get('bonusMin')),
          'phone': '+' + (phone998(d.get('phone')) or DEFAULT['phone'][1:]), 'hours': clean(d.get('hours'), 30), 'days': clean(d.get('days'), 20),
-         'areas': [a for a in (clean(x, 30) for x in (d.get('areas') or [])[:30]) if a] or DEFAULT['areas'], 'promos': [], 'services': []}
+         'areas': list(dict.fromkeys(a for a in (clean(x, 30) for x in (d.get('areas') or [])[:30]) if a)) or DEFAULT['areas'], 'promos': [], 'services': []}
+    # filiallar: har bir hudud uchun o'z telefon raqami va manzili (ilovada hudud tanlanganda shu ko'rinadi)
+    bd = d.get('branches') if isinstance(d.get('branches'), dict) else {}
+    c['branches'] = {}
+    for a in c['areas']:
+        b = bd.get(a)
+        if isinstance(b, dict):
+            ph, ad = phone998(b.get('p')), clean(b.get('a'), 80)
+            if ph or ad:
+                c['branches'][a] = {'p': '+' + ph if ph else '', 'a': ad}
+    # do'st taklif qilish
+    c['refOn'] = bool(d.get('refOn', True))
+    c['refBonus'] = money(d.get('refBonus'), 10000000)
+    c['refMax'] = max(1, min(money(d.get('refMax')) or 20, 1000))
     for p in (d.get('promos') or [])[:10]:
         x = {'title': clean(p.get('title'), 60), 'big': clean(p.get('big'), 40), 'text': clean(p.get('text'), 200), 'pct': money(p.get('pct'), 90), 'on': bool(p.get('on'))}
         if x['title'] or x['big']:
@@ -248,6 +264,51 @@ def grant(srv, phone, cfg, dev):
     srv.DB.execute('INSERT OR IGNORE INTO app_bonus(phone,sum,ts) VALUES(?,?,?)', (phone, cfg['bonus'], int(time.time())))
 
 
+REF_T = {}
+
+
+def ref_link(srv, phone, ref, cfg, now):
+    """Do'st taklif qilgan: faqat ilovaga birinchi marta kirgan yangi nomer, taklif qilgan odam ilovada bo'lishi shart."""
+    if not cfg['refOn'] or not cfg['refBonus'] or not ref or ref == phone:
+        return
+    if not srv.DB.execute('SELECT 1 FROM app_users WHERE phone=?', (ref,)).fetchone():
+        return
+    if srv.DB.execute('SELECT 1 FROM app_ref WHERE phone=?', (phone,)).fetchone():
+        return
+    if srv.DB.execute('SELECT COUNT(*) FROM app_ref WHERE inviter=?', (ref,)).fetchone()[0] >= cfg['refMax']:
+        return
+    srv.DB.execute('INSERT OR IGNORE INTO app_ref(phone,inviter,ts,paid) VALUES(?,?,?,0)', (phone, ref, now))
+
+
+def ref_settle(srv, phone, cfg):
+    """Do'stining zakazi yetkazilgan bo'lsa, taklif qilgan odamga bonus qo'shiladi (har do'st uchun bir marta)."""
+    if not cfg['refOn'] or not cfg['refBonus']:
+        return
+    pend = srv.DB.execute('SELECT phone, ts FROM app_ref WHERE inviter=? AND paid=0', (phone,)).fetchall()
+    if not pend:
+        return
+    now = time.time()
+    if now - REF_T.get(phone, 0) < 300:
+        return
+    if len(REF_T) > 5000:
+        REF_T.clear()
+    REF_T[phone] = now
+    for inv, ts in pend:
+        for (raw,) in srv.DB.execute("SELECT data FROM docs WHERE coll='orders' AND data LIKE ?", ('%' + inv + '%',)).fetchall():
+            o = json.loads(raw)
+            if okey(o) == inv and o.get('status') == 'delivered' and (o.get('createdAt') or 0) >= ts \
+                    and sum((i.get('sum') or 0) for i in o.get('items') or []) > 0:
+                srv.DB.execute('UPDATE app_ref SET paid=1 WHERE phone=?', (inv,))
+                if srv.DB.execute('UPDATE app_bonus SET sum=sum+? WHERE phone=?', (cfg['refBonus'], phone)).rowcount == 0:
+                    srv.DB.execute('INSERT INTO app_bonus(phone,sum,ts) VALUES(?,?,?)', (phone, cfg['refBonus'], int(now)))
+                break
+
+
+def ref_stats(srv, phone, cfg):
+    n, p = srv.DB.execute('SELECT COUNT(*), COALESCE(SUM(paid),0) FROM app_ref WHERE inviter=?', (phone,)).fetchone()
+    return {'invited': n, 'paid': p, 'earned': p * cfg['refBonus']}
+
+
 def clean_dev(v):
     return re.sub(r'[^A-Za-z0-9-]', '', str(v or ''))[:40]
 
@@ -290,14 +351,19 @@ def hello(srv, h, d):
         return reply(h, 429, {'error': 'limit'})
     phone = phone998(d.get('phone'))
     dev = clean_dev(d.get('device'))
+    ref = phone998(d.get('ref'))
     now = int(time.time() * 1000)
     bal = 0
+    refout = {}
     with srv.LOCK:
         ensure(srv)
         cfg = config(srv)
         if phone and len(dev) >= 12:
             row = (phone, clean(d.get('name'), 60), clean(d.get('area'), 30), clean(d.get('lang'), 4), clean(d.get('ver'), 12), now)
             old = srv.DB.execute('SELECT 1 FROM app_users WHERE dev=?', (dev,)).fetchone()
+            fresh = bool(ref) and not bg and not srv.DB.execute('SELECT 1 FROM app_users WHERE phone=?', (phone,)).fetchone() \
+                and not srv.DB.execute('SELECT 1 FROM app_users WHERE dev=? AND phone=?', (dev, ref)).fetchone() \
+                and not srv.DB.execute('SELECT 1 FROM app_dev WHERE dev=? AND phone=?', (dev, ref)).fetchone()
             if bg:
                 pass
             elif old:
@@ -307,11 +373,15 @@ def hello(srv, h, d):
                 old = True
             if old:
                 grant(srv, phone, cfg, dev)
+                if fresh:
+                    ref_link(srv, phone, ref, cfg, now)
+                ref_settle(srv, phone, cfg)
+                refout = ref_stats(srv, phone, cfg)
                 if srv.DB.execute('SELECT 1 FROM app_bonus WHERE phone=?', (phone,)).fetchone():
                     bal = balance(srv, phone, bonus_orders(srv, phone))
         latest = news(srv)
     pub = dict(cfg, services=[s for s in cfg['services'] if s['on']], promos=[p for p in cfg['promos'] if p['on']])
-    return reply(h, 200, {'ok': True, 'config': pub, 'bonus': bal, 'news': latest})
+    return reply(h, 200, {'ok': True, 'config': pub, 'bonus': bal, 'news': latest, 'ref': refout})
 
 
 def order(srv, h, d):
@@ -465,11 +535,17 @@ def data(srv):
             u['devices'] += 1
             u['name'] = u['name'] or name
     lst = list(users.values())
+    invited = dict(srv.DB.execute('SELECT inviter, COUNT(*) FROM app_ref GROUP BY inviter').fetchall())
+    cfg = config(srv)
     for u in lst[:500]:
         u['orders'] = cnt.get(u['phone'], 0)
+        u['invited'] = invited.get(u['phone'], 0)
+        if u['invited']:
+            ref_settle(srv, u['phone'], cfg)
         u['bonus'] = balance(srv, u['phone'], bonus_orders(srv, u['phone']))
     stats = {'devices': devices, 'phones': len(lst), 'today': sum(1 for u in lst if u['first'] >= today),
-             'week': sum(1 for u in lst if u['last'] >= (now - 7 * 86400) * 1000), 'orders': sum(cnt.values())}
+             'week': sum(1 for u in lst if u['last'] >= (now - 7 * 86400) * 1000), 'orders': sum(cnt.values()),
+             'invited': sum(invited.values()), 'refPaid': srv.DB.execute('SELECT COALESCE(SUM(paid),0) FROM app_ref').fetchone()[0]}
     items = news(srv)
     for n in items:
         if n.get('img'):
@@ -514,21 +590,21 @@ function msg(t){const m=$('#msg');m.textContent=t;m.hidden=false;clearTimeout(m.
 async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'X-CRM':'1','Content-Type':'application/json'},body:JSON.stringify(body||{})});
   const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||r.status);e.code=r.status;throw e}return j}
 async function load(path,body){
-  try{D=await api(path||'/api/appadmin/data',body);if(!dirty)C=D.cfg;$('#login').hidden=true;$('#app').hidden=false;draw();return true}
+  try{D=await api(path||'/api/appadmin/data',body);if(!dirty){C=D.cfg;C.brs=C.areas.map(n=>({n,p:((C.branches||{})[n]||{}).p||'',a:((C.branches||{})[n]||{}).a||''}))}$('#login').hidden=true;$('#app').hidden=false;draw();return true}
   catch(e){if(e.code===401||e.code===403){$('#app').hidden=true;$('#login').hidden=false;if(e.code===403)msg('Bu panel faqat rahbar uchun')}else msg("Xato. Internetni tekshiring.");return false}}
 const TABS={users:'Mijozlar',bonus:'Bonus',promos:'Aksiyalar',services:'Narxlar',set:'Sozlamalar',news:'Reklama'};
 const F=(label,path,v,type)=>`<label>${label}</label><input data-f="${path}" value="${esc(v)}" ${type==='n'?'type="number" inputmode="numeric"':''}>`;
 const CK=(label,path,v)=>`<label><input type="checkbox" data-f="${path}" ${v?'checked':''}>${label}</label>`;
 function userList(){const s=q.toLowerCase();return D.users.filter(u=>!s||(u.name+' '+u.phone+' '+u.area).toLowerCase().includes(s)).map(u=>
-  `<div class="card"><div class="row"><b>${esc(u.name||'Ismsiz')}</b><a href="tel:+${esc(u.phone)}">+${esc(u.phone)}</a></div><div class="mut">${esc(u.area)} · ulangan ${day(u.first)} · oxirgi ${day(u.last)} · ${u.opens} marta kirgan${u.devices>1?' · '+u.devices+' ta telefon':''}</div><div class="row" style="margin-top:8px"><span>Buyurtma: <b>${u.orders}</b> · Bonus: <b>${som(u.bonus)}</b></span><button class="btn alt" style="width:auto;margin:0;padding:7px 12px" data-bonus="${esc(u.phone)}" data-now="${u.bonus}">O'zgartirish</button></div></div>`).join('')||'<div class="card mut">Hali hech kim ulanmagan.</div>'}
+  `<div class="card"><div class="row"><b>${esc(u.name||'Ismsiz')}</b><a href="tel:+${esc(u.phone)}">+${esc(u.phone)}</a></div><div class="mut">${esc(u.area)} · ulangan ${day(u.first)} · oxirgi ${day(u.last)} · ${u.opens} marta kirgan${u.devices>1?' · '+u.devices+' ta telefon':''}</div><div class="row" style="margin-top:8px"><span>Buyurtma: <b>${u.orders}</b> · Bonus: <b>${som(u.bonus)}</b>${u.invited?' · Do\'st taklif qilgan: <b>'+u.invited+'</b>':''}</span><button class="btn alt" style="width:auto;margin:0;padding:7px 12px" data-bonus="${esc(u.phone)}" data-now="${u.bonus}">O'zgartirish</button></div></div>`).join('')||'<div class="card mut">Hali hech kim ulanmagan.</div>'}
 function draw(){
   $('#app nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}" class="${k===tab?'on':''}">${v}</button>`).join('');
   const s=D.stats; let h='';
   if(tab==='users')h=`<div class="stats"><div><b>${s.phones}</b><span>ulangan nomer</span></div><div><b>${s.devices}</b><span>ulangan telefon</span></div><div><b>${s.today}</b><span>bugun yangi</span></div><div><b>${s.week}</b><span>7 kunda kirgan</span></div></div><div class="card">Ilovadan kelgan buyurtmalar: <b>${s.orders}</b></div><input id="q" placeholder="Qidirish: ism yoki nomer" value="${esc(q)}" style="margin-bottom:10px"><div id="list">${userList()}</div>`;
-  if(tab==='bonus')h=`<div class="card">${CK('Yangi mijozga bonus berilsin','bonusOn',C.bonusOn)}${F("Har bir yangi nomerga bonus (so'm)",'bonus',C.bonus,'n')}${F("Bonus ishlashi uchun eng kam zakaz (so'm)",'bonusMin',C.bonusMin,'n')}<p class="mut">Bonus bir nomerga bir marta beriladi va ilovadan buyurtma berilganda zakaz summasidan ayriladi.</p></div><div class="card"><b>Hamma ulanganlarga qo'shimcha bonus</b>${'<label>Summa (so\'m)</label><input id="allsum" type="number" inputmode="numeric">'}<button class="btn alt" id="all">Hammaga qo'shish</button></div>`;
+  if(tab==='bonus')h=`<div class="card">${CK('Yangi mijozga bonus berilsin','bonusOn',C.bonusOn)}${F("Har bir yangi nomerga bonus (so'm)",'bonus',C.bonus,'n')}${F("Bonus ishlashi uchun eng kam zakaz (so'm)",'bonusMin',C.bonusMin,'n')}<p class="mut">Bonus bir nomerga bir marta beriladi va ilovadan buyurtma berilganda zakaz summasidan ayriladi. Telegram botdagi mijozlarga bu bonus berilmaydi.</p></div><div class="card"><b>Do'stlarni taklif qilish</b>${CK("Do'st taklif qilish yoqilgan",'refOn',C.refOn)}${F("Taklif qilgan mijozga bonus (so'm)",'refBonus',C.refBonus,'n')}${F("Bitta mijoz ko'pi bilan nechta do'st taklif qila oladi",'refMax',C.refMax,'n')}<p class="mut">Do'st ilovaga kirganda taklif qilgan odamning raqamini yozadi. Do'stining birinchi buyurtmasi yetkazib berilgach, bonus taklif qilgan mijozga qo'shiladi. Taklif qilingan: <b>${s.invited||0}</b>, bonus berilgan: <b>${s.refPaid||0}</b>.</p></div><div class="card"><b>Hamma ulanganlarga qo'shimcha bonus</b>${'<label>Summa (so\'m)</label><input id="allsum" type="number" inputmode="numeric">'}<button class="btn alt" id="all">Hammaga qo'shish</button></div>`;
   if(tab==='promos')h=C.promos.map((p,i)=>`<div class="card">${CK("Ilovada ko'rinsin",'promos.'+i+'.on',p.on)}${F('Sarlavha','promos.'+i+'.title',p.title)}${F('Katta yozuv','promos.'+i+'.big',p.big)}${F('Izoh','promos.'+i+'.text',p.text)}${F('Ilova buyurtmasiga avtomatik chegirma, % (0 = yo\'q)','promos.'+i+'.pct',p.pct,'n')}<button class="btn alt" data-del="promos.${i}">O'chirish</button></div>`).join('')+'<button class="btn alt" data-new="promos">+ Yangi aksiya</button>';
   if(tab==='services')h=C.services.map((x,i)=>{const k='services.'+i+'.';return `<div class="card">${CK("Ilovada ko'rinsin",k+'on',x.on)}${F('Nomi',k+'n',x.n)}<div class="row2"><div>${x.sizes.length?'<label>Narx</label><div class="mut">o\'lchamlarda</div>':F("Narx (0 = kelishiladi)",k+'p',x.p,'n')}</div><div><label>O'lchov</label><select data-f="${k}u"><option value="ta" ${x.u!=='m²'?'selected':''}>dona</option><option value="m²" ${x.u==='m²'?'selected':''}>m²</option></select></div></div>${F('Narx yonidagi yozuv',k+'d',x.d)}<label>Rasm</label><select data-f="${k}img">${IMG.map(m=>`<option value="${m}" ${x.img===m?'selected':''}>${m||'rasmsiz'}</option>`).join('')}</select><label>O'lchamlar (har qatorda: 2 m=40000)</label><textarea rows="${Math.max(1,x.sizes.length)}" data-sizes="${i}">${esc(x.sizes.map(z=>z[0]+'='+z[1]).join('\n'))}</textarea><button class="btn alt" data-del="services.${i}">O'chirish</button></div>`}).join('')+'<button class="btn alt" data-new="services">+ Yangi xizmat</button>';
-  if(tab==='set')h=`<div class="card">${F('Telefon raqam (qo\'ng\'iroq va SMS)','phone',C.phone)}${F('Ish vaqti','hours',C.hours)}${F('Necha kunda tayyor','days',C.days)}<label>Hududlar (har qatorda bittadan)</label><textarea rows="4" id="areas">${esc(C.areas.join('\n'))}</textarea></div>`;
+  if(tab==='set')h=`<div class="card">${F('Asosiy telefon raqam (filialning raqami yozilmagan bo\'lsa shu ko\'rinadi)','phone',C.phone)}${F('Ish vaqti','hours',C.hours)}${F('Necha kunda tayyor','days',C.days)}</div><b>Filiallar (shaharlar)</b><p class="mut">Mijoz ilovada shaharni tanlaganda shu shaharning raqami va manzili ko'rinadi.</p>`+C.brs.map((b,i)=>`<div class="card"><label style="margin-top:0">Shahar nomi</label><input data-br="${i}.n" value="${esc(b.n)}"><label>Shu filialning telefon raqami</label><input data-br="${i}.p" type="tel" value="${esc(b.p)}" placeholder="+998 90 123 45 67"><label>Manzil (shart emas)</label><input data-br="${i}.a" value="${esc(b.a)}"><button class="btn alt" data-delbr="${i}">O'chirish</button></div>`).join('')+'<button class="btn alt" data-newbr="1">+ Filial qo\'shish</button>';
   if(tab==='news')h=`<div class="card"><b>Reklama yuborish</b><label>Rasm (shart emas)</label><input id="pf" type="file" accept="image/*">${pic?`<img src="${pic}" style="width:100%;border-radius:12px;margin-top:8px"><button class="btn alt" id="nopic">Rasmni olib tashlash</button>`:''}<label>Sarlavha</label><input id="nt" maxlength="60" value="${esc(ad.t)}"><label>Matn</label><textarea id="nx" rows="4" maxlength="500">${esc(ad.x)}</textarea><label><input type="checkbox" id="ntg" ${ad.tg?'checked':''}>Telegram botdagi mijozlarga ham (${D.tg||0} kishi)</label><button class="btn" id="send">Yuborish</button><p class="mut">Ilovada bosh sahifada ko'rinadi. Ilova yopiq bo'lsa, bildirishnoma 30 daqiqagacha (ba'zi telefonlarda kechroq) boradi.</p></div>`+(D.news||[]).map(n=>`<div class="card">${n.src?`<img src="${n.src}" style="width:100%;border-radius:10px">`:''}<b>${esc(n.title)}</b><div>${esc(n.text)}</div><div class="row"><span class="mut">${day(n.id)}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-ndel="${n.id}">O'chirish</button></div></div>`).join('');
   if(tab==='promos'||tab==='services')h=`<label style="margin:0 0 8px"><input type="checkbox" id="notify" ${notify?'checked':''}>Saqlaganda mijozlarga bildirishnoma yuborilsin</label>`+h;
   $('#app main').innerHTML=h; $('#save').hidden=tab==='users'||tab==='news'}
@@ -540,13 +616,15 @@ document.addEventListener('input',e=>{const t=e.target;
   else if(t.id==='q'){q=t.value;$('#list').innerHTML=userList()}
   else if(t.dataset.f)set(t.dataset.f,t.type==='checkbox'?t.checked:t.value);
   else if(t.dataset.sizes!==undefined){C.services[t.dataset.sizes].sizes=t.value.split('\n').map(l=>l.split('=')).filter(z=>z.length===2&&z[0].trim()).map(z=>[z[0].trim(),+z[1].replace(/\D/g,'')]);dirty=true}
-  else if(t.id==='areas'){C.areas=t.value.split('\n').map(x=>x.trim()).filter(Boolean);dirty=true}});
+  else if(t.dataset.br){const [i,k]=t.dataset.br.split('.');C.brs[+i][k]=t.value;dirty=true}});
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.tab){tab=b.dataset.tab;draw();if(tab==='users')load()}
   else if(b.id==='go'){try{await api('/api/login',{login:$('#l').value,pass:$('#p').value});load()}catch(x){msg(x.message)}}
   else if(b.dataset.del){const [k,i]=b.dataset.del.split('.');if(confirm("O'chirilsinmi?")){C[k].splice(+i,1);dirty=true;draw();msg("«Saqlash»ni bosing")}}
   else if(b.dataset.new){C[b.dataset.new].push(b.dataset.new==='promos'?{title:'',big:'',text:'',pct:0,on:true}:{id:'',n:'',d:'1 dona',p:0,u:'ta',img:'',sizes:[],on:true});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
-  else if(b.id==='save'){dirty=false;if(await load('/api/appadmin/save',{cfg:C,notify}))msg('Saqlandi. Mijozlar ilovani ochganda ko\'radi.');else dirty=true}
+  else if(b.dataset.delbr){if(C.brs.length>1&&confirm("O'chirilsinmi?")){C.brs.splice(+b.dataset.delbr,1);dirty=true;draw();msg("«Saqlash»ni bosing")}}
+  else if(b.dataset.newbr){C.brs.push({n:'',p:'',a:''});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
+  else if(b.id==='save'){C.areas=C.brs.map(x=>x.n.trim()).filter(Boolean);C.branches={};C.brs.forEach(x=>{const n=x.n.trim();if(n&&(x.p.trim()||x.a.trim()))C.branches[n]={p:x.p,a:x.a}});dirty=false;if(await load('/api/appadmin/save',{cfg:C,notify}))msg('Saqlandi. Mijozlar ilovani ochganda ko\'radi.');else dirty=true}
   else if(b.dataset.bonus){const v=prompt('Bu mijozning bonusi (so\'m):',b.dataset.now);if(v!==null&&/^\d+$/.test(v.trim())&&await load('/api/appadmin/bonus',{phone:b.dataset.bonus,sum:+v}))msg('Saqlandi')}
   else if(b.id==='nopic'){pic='';draw()}
   else if(b.id==='send'){const title=ad.t.trim(),text=ad.x.trim();if(!title&&!pic)return msg('Rasm yoki sarlavha kerak');

@@ -95,7 +95,17 @@ const D={ // o'zbekcha: [ruscha, inglizcha]
 "Ismingiz (ixtiyoriy)":["Ваше имя (необязательно)","Your name (optional)"],
 "Kirish":["Войти","Sign in"],"Til":["Язык","Language"],"Chiqish":["Выйти","Sign out"],
 "Menyu":["Меню","Menu"],"Xabarlar":["Уведомления","Notifications"],"Hudud":["Район","Area"],"Qo'ng'iroq":["Позвонить","Call"],
-"Kamaytirish":["Уменьшить","Decrease"],"Ko'paytirish":["Увеличить","Increase"]
+"Kamaytirish":["Уменьшить","Decrease"],"Ko'paytirish":["Увеличить","Increase"],
+"Buxoro":["Бухара","Bukhara"],
+"Do'stlarni taklif qiling":["Пригласите друзей","Invite friends"],
+"Sizning taklif raqamingiz":["Ваш номер для приглашения","Your invite number"],
+"Do'stga yuborish":["Отправить другу","Send to a friend"],
+"Matnni nusxalash":["Скопировать текст","Copy the text"],"Nusxalandi":["Скопировано","Copied"],
+"Taklif qilingan do'stlar":["Приглашённые друзья","Friends invited"],
+"Buyurtmasi yetkazilganlar":["Заказ доставлен","Order delivered"],
+"Olingan bonus":["Полученный бонус","Bonus earned"],
+"Sizni taklif qilgan do'st raqami (ixtiyoriy)":["Номер друга, который вас пригласил (необязательно)","Number of the friend who invited you (optional)"],
+"Ish vaqti":["Время работы","Hours"]
 };
 const MAP={sh:'ш',ch:'ч',yo:'ё',yu:'ю',ya:'я',ye:'е',"o'":'ў',"g'":'ғ',a:'а',b:'б',d:'д',f:'ф',g:'г',h:'ҳ',i:'и',j:'ж',k:'к',l:'л',m:'м',n:'н',o:'о',p:'п',q:'қ',r:'р',s:'с',t:'т',u:'у',v:'в',x:'х',y:'й',z:'з',e:'е',c:'с',w:'в',"'":'ъ'};
 function cyr(t){
@@ -121,6 +131,7 @@ function tr(s,lang){
     else if((x=t.match(/^Holatini bilish uchun (.+) raqamiga qo'ng'iroq qiling\.$/)))out=i?`To check the status, call ${x[1]}.`:`Чтобы узнать статус, позвоните ${x[1]}.`;
     else if((x=t.match(/^Sizga ([\d ]+) so'm bonus berildi!$/)))out=i?`You got a ${x[1]} UZS bonus!`:`Вам начислен бонус ${x[1]} сум!`;
     else if((x=t.match(/^Bonusingiz ([\d ]+) so'm\. ([\d ]+) so'mdan yuqori buyurtmada ishlaydi\.$/)))out=i?`Your bonus: ${x[1]} UZS. It applies to orders over ${x[2]} UZS.`:`Ваш бонус ${x[1]} сум. Действует для заказов от ${x[2]} сум.`;
+    else if((x=t.match(/^Do'stingiz ilovani o'rnatib, kirishda sizning raqamingizni yozsa va birinchi buyurtmasi yetkazib berilsa, sizga ([\d ]+) so'm bonus beriladi\.$/)))out=i?`When a friend installs the app, enters your number at sign-in and their first order is delivered, you get a ${x[1]} UZS bonus.`:`Когда друг установит приложение, укажет ваш номер при входе и его первый заказ будет доставлен, вы получите бонус ${x[1]} сум.`;
     else if((x=t.match(/^Chegirma (\d+)%$/)))out=(i?'Discount ':'Скидка ')+x[1]+'%';
     else if((x=t.match(/^−([\d ]+) so'm$/)))out='−'+x[1]+' '+one("so'm");
     else if((x=t.match(/^([\d ]+) so'm \/ m²$/)))out=x[1]+' '+one("so'm / m²");
