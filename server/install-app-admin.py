@@ -204,6 +204,21 @@ def okey(o):
     return phone998(o.get('phoneKey') or o.get('phone'))
 
 
+CACHE = {'key': None, 'map': {}}
+
+
+def bonus_orders(srv, phone):
+    """Shu nomerning bonusli zakazlari. Baza o'zgarmaguncha keshdan (har kirishda hamma zakaz o'qilmaydi)."""
+    key = (srv.meta('epoch'), srv.meta('ver', 0))
+    if CACHE['key'] != key:
+        m = {}
+        for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll='orders' AND data LIKE '%\"bonusSum\"%'"):
+            o = json.loads(x)
+            m.setdefault(okey(o), []).append(o)
+        CACHE['key'], CACHE['map'] = key, m
+    return CACHE['map'].get(phone, [])
+
+
 def used_bonus(rows, phone):
     """Ishlatilgan yoki band qilingan bonus. Yetkazilgan, lekin summasi yetmagan zakazniki qaytadi."""
     total = 0
@@ -293,7 +308,7 @@ def hello(srv, h, d):
             if old:
                 grant(srv, phone, cfg, dev)
                 if srv.DB.execute('SELECT 1 FROM app_bonus WHERE phone=?', (phone,)).fetchone():
-                    bal = balance(srv, phone, all_orders(srv))
+                    bal = balance(srv, phone, bonus_orders(srv, phone))
         latest = news(srv)
     pub = dict(cfg, services=[s for s in cfg['services'] if s['on']], promos=[p for p in cfg['promos'] if p['on']])
     return reply(h, 200, {'ok': True, 'config': pub, 'bonus': bal, 'news': latest})
@@ -361,11 +376,12 @@ def order(srv, h, d):
 def status(srv, h, d):
     if not limit('st:' + h.ip(), 1500, 600):
         return reply(h, 429, {'error': 'limit'})
-    keys = {k for k in (d.get('keys') or [])[:30] if isinstance(k, str) and len(k) >= 20}
+    ks = d.get('keys')
+    keys = {k for k in (ks if isinstance(ks, list) else [])[:30] if isinstance(k, str) and len(k) >= 20}
     out = {}
     if keys:
         with srv.LOCK:
-            rows = all_orders(srv)
+            rows = [json.loads(x) for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll='orders' AND data LIKE '%\"appKey\"%'")]
         for o in rows:
             if o.get('appKey') in keys:
                 st = o.get('status')
@@ -451,7 +467,7 @@ def data(srv):
     lst = list(users.values())
     for u in lst[:500]:
         u['orders'] = cnt.get(u['phone'], 0)
-        u['bonus'] = balance(srv, u['phone'], rows)
+        u['bonus'] = balance(srv, u['phone'], bonus_orders(srv, u['phone']))
     stats = {'devices': devices, 'phones': len(lst), 'today': sum(1 for u in lst if u['first'] >= today),
              'week': sum(1 for u in lst if u['last'] >= (now - 7 * 86400) * 1000), 'orders': sum(cnt.values())}
     items = news(srv)
@@ -601,6 +617,33 @@ def patch_server(t):
     return t.replace(GET, GET + GET_HOOK)
 
 
+QUEUE = "    srv = ThreadingHTTPServer("
+BOT_DISC = ("        if o.get('disc'):\n"
+            "            L += [('sep',), ('kv', 'Qaytish bonusi', '-%s%%' % o['disc'], 0, 0)]\n")
+BOT_NEW = ("        if o.get('disc'):\n"
+           "            L += [('sep',), ('kv', 'Chegirma' if o.get('discM') else 'Qaytish bonusi', '-%s%%' % o['disc'], 0, 0)]\n"
+           "        _b = o.get('bonusSum') or 0  # app-admin-v2: ilova bonusi chekda ko'rinsin\n"
+           "        _g = sum(i.get('sum') or 0 for i in o.get('items') or []) * (1 - (o.get('disc') or 0) / 100.0)\n"
+           "        if _b and _g >= max(o.get('bonusMin') or 0, 1):\n"
+           "            L += [('sep',), ('kv', 'Ilova bonusi', '-' + mny(_b), 0, 0)]\n")
+
+
+def patch_queue(t):
+    """Bir paytda ko'p mijoz kirsa ulanishlar uzilmasin (standart navbat atigi 5 ta)."""
+    if 'request_queue_size' in t or t.count(QUEUE) != 1:
+        return t
+    return t.replace(QUEUE, "    ThreadingHTTPServer.request_queue_size = 256  # app-admin-v2\n" + QUEUE)
+
+
+def patch_bot(t):
+    if 'app-admin-v2' in t:
+        return t
+    if t.count(BOT_DISC) != 1:
+        print("Eslatma: bot.py cheki mos kelmadi, o'zgartirilmadi.")
+        return t
+    return t.replace(BOT_DISC, BOT_NEW)
+
+
 def patch_page(t):
     if 'app-admin-v1' in t:
         return t
@@ -630,11 +673,12 @@ def healthy():
 
 
 def main():
-    files = {n: os.path.join(D, n) for n in ('server.py', 'index.html', 'app_order.py')}
+    files = {n: os.path.join(D, n) for n in ('server.py', 'index.html', 'app_order.py', 'bot.py')}
     read = lambda n: open(files[n], encoding='utf-8', newline='').read()
-    new = {'server.py': patch_server(read('server.py')), 'index.html': patch_page(read('index.html')), 'app_order.py': MODULE}
+    new = {'server.py': patch_queue(patch_server(read('server.py'))), 'index.html': patch_page(read('index.html')),
+           'app_order.py': MODULE, 'bot.py': patch_bot(read('bot.py'))}
     with tempfile.TemporaryDirectory() as tmp:
-        for n in ('server.py', 'app_order.py'):
+        for n in ('server.py', 'app_order.py', 'bot.py'):
             p = os.path.join(tmp, n)
             open(p, 'w', encoding='utf-8').write(new[n])
             try:
