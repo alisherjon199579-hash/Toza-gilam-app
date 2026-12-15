@@ -225,6 +225,7 @@ def okey(o):
 
 
 CACHE = {'key': None, 'map': {}}
+SCACHE = {'key': None, 'map': {}}
 
 
 def bonus_orders(srv, phone):
@@ -465,12 +466,20 @@ def status(srv, h, d):
     keys = {k for k in (ks if isinstance(ks, list) else [])[:30] if isinstance(k, str) and len(k) >= 20}
     out = {}
     if keys:
-        with srv.LOCK:
-            rows = [json.loads(x) for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll='orders' AND data LIKE '%\"appKey\"%'")]
-        for o in rows:
-            if o.get('appKey') in keys:
-                st = o.get('status')
-                out[o['appKey']] = {'st': 'wait' if o.get('pickup') is True and st == 'new' else st, 'no': o.get('no'), 'total': o.get('total') or 0}
+        with srv.LOCK:  # holatlar xaritasi baza o'zgarmaguncha keshda (har so'rovda hamma zakaz o'qilmaydi)
+            key = (srv.meta('epoch'), srv.meta('ver', 0))
+            if SCACHE['key'] != key:
+                m = {}
+                for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll='orders' AND data LIKE '%\"appKey\"%'"):
+                    o = json.loads(x)
+                    if o.get('appKey'):
+                        st = o.get('status')
+                        m[o['appKey']] = {'st': 'wait' if o.get('pickup') is True and st == 'new' else st, 'no': o.get('no'), 'total': o.get('total') or 0}
+                SCACHE['key'], SCACHE['map'] = key, m
+            smap = SCACHE['map']
+        for k in keys:
+            if k in smap:
+                out[k] = dict(smap[k])
         for k in keys - set(out):  # CRM'dan o'chirilgan zakaz ilovada "Kutilmoqda" bo'lib qolmasin
             out[k] = {'st': 'cancelled', 'no': None, 'total': 0}
     return reply(h, 200, {'ok': True, 'orders': out})
