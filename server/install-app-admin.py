@@ -25,7 +25,7 @@ def svc(i, n, p, u='ta', d='1 dona', img=None, sizes=None):
 
 DEFAULT = {
     'bonusOn': True, 'bonus': 50000, 'bonusMin': 100000,
-    'phone': '+998938418900', 'hours': '08:00–21:00', 'days': '6–7', 'areas': ['Gijduvon', 'Uchquduq'], 'branches': {},
+    'phone': '+998938418900', 'hours': '08:00–21:00', 'days': '6–7', 'areas': ['Gijduvon', 'Uchquduq'], 'branches': {}, 'defArea': '',
     'refOn': True, 'refBonus': 20000, 'refMax': 20,
     'promos': [{'title': 'Yangi yil aksiyasi!', 'big': '10–30% chegirma', 'text': 'Barcha xizmatlarimizda!', 'pct': 0, 'on': True}],
     'services': [
@@ -105,6 +105,8 @@ def check_config(d):
             ph, ad = phone998(b.get('p')), clean(b.get('a'), 80)
             if ph or ad:
                 c['branches'][a] = {'p': '+' + ph if ph else '', 'a': ad}
+    da = clean(d.get('defArea'), 30)
+    c['defArea'] = da if da in c['areas'] else ''
     # do'st taklif qilish
     c['refOn'] = bool(d.get('refOn', True))
     c['refBonus'] = money(d.get('refBonus'), 10000000)
@@ -269,6 +271,16 @@ def grant(srv, phone, cfg, dev):
 REF_T = {}
 
 
+def def_area(cfg):
+    """Ilovaga birinchi kirganda ko'rinadigan hudud: rahbar tanlagan, bo'lmasa G'ijduvon, bo'lmasa birinchisi."""
+    if cfg.get('defArea') in cfg['areas']:
+        return cfg['defArea']
+    for a in cfg['areas']:
+        if re.match(r"^g['’`ʻʼ]?ijduvon", a.strip(), re.I):
+            return a
+    return cfg['areas'][0]
+
+
 def ref_link(srv, phone, ref, cfg, now):
     """Do'st taklif qilgan: faqat ilovaga birinchi marta kirgan yangi nomer, taklif qilgan odam ilovada bo'lishi shart."""
     if not cfg['refOn'] or not cfg['refBonus'] or not ref or ref == phone:
@@ -383,7 +395,7 @@ def hello(srv, h, d):
                 if srv.DB.execute('SELECT 1 FROM app_bonus WHERE phone=?', (phone,)).fetchone():
                     bal = balance(srv, phone, bonus_orders(srv, phone))
         latest = news(srv)
-    pub = dict(cfg, services=[s for s in cfg['services'] if s['on']], promos=[p for p in cfg['promos'] if p['on']])
+    pub = dict(cfg, defArea=def_area(cfg), services=[s for s in cfg['services'] if s['on']], promos=[p for p in cfg['promos'] if p['on']])
     return reply(h, 200, {'ok': True, 'config': pub, 'bonus': bal, 'news': latest, 'ref': refout})
 
 
@@ -608,7 +620,7 @@ function draw(){
   if(tab==='bonus')h=`<div class="card">${CK('Yangi mijozga bonus berilsin','bonusOn',C.bonusOn)}${F("Har bir yangi nomerga bonus (so'm)",'bonus',C.bonus,'n')}${F("Bonus ishlashi uchun eng kam zakaz (so'm)",'bonusMin',C.bonusMin,'n')}<p class="mut">Bonus bir nomerga bir marta beriladi va ilovadan buyurtma berilganda zakaz summasidan ayriladi. Telegram botdagi mijozlarga bu bonus berilmaydi.</p></div><div class="card"><b>Do'stlarni taklif qilish</b>${CK("Do'st taklif qilish yoqilgan",'refOn',C.refOn)}${F("Taklif qilgan mijozga bonus (so'm)",'refBonus',C.refBonus,'n')}${F("Bitta mijoz ko'pi bilan nechta do'st taklif qila oladi",'refMax',C.refMax,'n')}<p class="mut">Do'st ilovaga kirganda taklif qilgan odamning raqamini yozadi. Do'stining birinchi buyurtmasi yetkazib berilgach, bonus taklif qilgan mijozga qo'shiladi. Taklif qilingan: <b>${s.invited||0}</b>, bonus berilgan: <b>${s.refPaid||0}</b>.</p></div><div class="card"><b>Hamma ulanganlarga qo'shimcha bonus</b>${'<label>Summa (so\'m)</label><input id="allsum" type="number" inputmode="numeric">'}<button class="btn alt" id="all">Hammaga qo'shish</button></div>`;
   if(tab==='promos')h=C.promos.map((p,i)=>`<div class="card">${CK("Ilovada ko'rinsin",'promos.'+i+'.on',p.on)}${F('Sarlavha','promos.'+i+'.title',p.title)}${F('Katta yozuv','promos.'+i+'.big',p.big)}${F('Izoh','promos.'+i+'.text',p.text)}${F('Ilova buyurtmasiga avtomatik chegirma, % (0 = yo\'q)','promos.'+i+'.pct',p.pct,'n')}<button class="btn alt" data-del="promos.${i}">O'chirish</button></div>`).join('')+'<button class="btn alt" data-new="promos">+ Yangi aksiya</button>';
   if(tab==='services')h=C.services.map((x,i)=>{const k='services.'+i+'.';return `<div class="card">${CK("Ilovada ko'rinsin",k+'on',x.on)}${F('Nomi',k+'n',x.n)}<div class="row2"><div>${x.sizes.length?'<label>Narx</label><div class="mut">o\'lchamlarda</div>':F("Narx (0 = kelishiladi)",k+'p',x.p,'n')}</div><div><label>O'lchov</label><select data-f="${k}u"><option value="ta" ${x.u!=='m²'?'selected':''}>dona</option><option value="m²" ${x.u==='m²'?'selected':''}>m²</option></select></div></div>${F('Narx yonidagi yozuv',k+'d',x.d)}<label>Rasm</label><select data-f="${k}img">${IMG.map(m=>`<option value="${m}" ${x.img===m?'selected':''}>${m||'rasmsiz'}</option>`).join('')}</select><label>O'lchamlar (har qatorda: 2 m=40000)</label><textarea rows="${Math.max(1,x.sizes.length)}" data-sizes="${i}">${esc(x.sizes.map(z=>z[0]+'='+z[1]).join('\n'))}</textarea><button class="btn alt" data-del="services.${i}">O'chirish</button></div>`}).join('')+'<button class="btn alt" data-new="services">+ Yangi xizmat</button>';
-  if(tab==='set')h=`<div class="card">${F('Asosiy telefon raqam (filialning raqami yozilmagan bo\'lsa shu ko\'rinadi)','phone',C.phone)}${F('Ish vaqti','hours',C.hours)}${F('Necha kunda tayyor','days',C.days)}</div><b>Filiallar (shaharlar)</b><p class="mut">Mijoz ilovada shaharni tanlaganda shu shaharning raqami va manzili ko'rinadi.</p>`+C.brs.map((b,i)=>`<div class="card"><label style="margin-top:0">Shahar nomi</label><input data-br="${i}.n" value="${esc(b.n)}"><label>Shu filialning telefon raqami</label><input data-br="${i}.p" type="tel" value="${esc(b.p)}" placeholder="+998 90 123 45 67"><label>Manzil (shart emas)</label><input data-br="${i}.a" value="${esc(b.a)}"><button class="btn alt" data-delbr="${i}">O'chirish</button></div>`).join('')+'<button class="btn alt" data-newbr="1">+ Filial qo\'shish</button>';
+  if(tab==='set')h=`<div class="card">${F('Asosiy telefon raqam (filialning raqami yozilmagan bo\'lsa shu ko\'rinadi)','phone',C.phone)}${F('Ish vaqti','hours',C.hours)}${F('Necha kunda tayyor','days',C.days)}<label>Ilovaga birinchi kirganda ko'rinadigan shahar</label><select data-f="defArea"><option value="">G'ijduvon (avtomatik)</option>${C.brs.filter(b=>b.n.trim()).map(b=>`<option ${C.defArea===b.n.trim()?'selected':''}>${esc(b.n.trim())}</option>`).join('')}</select></div><b>Filiallar (shaharlar)</b><p class="mut">Mijoz ilovada shaharni tanlaganda shu shaharning raqami va manzili ko'rinadi.</p>`+C.brs.map((b,i)=>`<div class="card"><label style="margin-top:0">Shahar nomi</label><input data-br="${i}.n" value="${esc(b.n)}"><label>Shu filialning telefon raqami</label><input data-br="${i}.p" type="tel" value="${esc(b.p)}" placeholder="+998 90 123 45 67"><label>Manzil (shart emas)</label><input data-br="${i}.a" value="${esc(b.a)}"><button class="btn alt" data-delbr="${i}">O'chirish</button></div>`).join('')+'<button class="btn alt" data-newbr="1">+ Filial qo\'shish</button>';
   if(tab==='news')h=`<div class="card"><b>Reklama yuborish</b><label>Rasm (shart emas)</label><input id="pf" type="file" accept="image/*">${pic?`<img src="${pic}" style="width:100%;border-radius:12px;margin-top:8px"><button class="btn alt" id="nopic">Rasmni olib tashlash</button>`:''}<label>Sarlavha</label><input id="nt" maxlength="60" value="${esc(ad.t)}"><label>Matn</label><textarea id="nx" rows="4" maxlength="500">${esc(ad.x)}</textarea><label><input type="checkbox" id="ntg" ${ad.tg?'checked':''}>Telegram botdagi mijozlarga ham (${D.tg||0} kishi)</label><button class="btn" id="send">Yuborish</button><p class="mut">Ilovada bosh sahifada ko'rinadi. Ilova yopiq bo'lsa, bildirishnoma 30 daqiqagacha (ba'zi telefonlarda kechroq) boradi.</p></div>`+(D.news||[]).map(n=>`<div class="card">${n.src?`<img src="${n.src}" style="width:100%;border-radius:10px">`:''}<b>${esc(n.title)}</b><div>${esc(n.text)}</div><div class="row"><span class="mut">${day(n.id)}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-ndel="${n.id}">O'chirish</button></div></div>`).join('');
   if(tab==='promos'||tab==='services')h=`<label style="margin:0 0 8px"><input type="checkbox" id="notify" ${notify?'checked':''}>Saqlaganda mijozlarga bildirishnoma yuborilsin</label>`+h;
   $('#app main').innerHTML=h; $('#save').hidden=tab==='users'||tab==='news'}

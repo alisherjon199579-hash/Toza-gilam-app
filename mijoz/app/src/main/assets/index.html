@@ -442,7 +442,8 @@ const fmtPhone=()=>PHONE.replace(/^\+998(\d\d)(\d{3})(\d\d)(\d\d)$/,'+998 $1 $2 
 function saleHtml(p,btn){return `<div class="sale" style="margin-bottom:10px"><img src="img/gift.jpg" alt=""><b>${esc(p.title)}</b><h4>${esc(p.big)}</h4><p>${esc(p.text)}</p>${btn?'<button class="pill" data-go="promo">Batafsil →</button>':''}</div>`}
 function bonusText(){return bonus?`<b>Sizning bonusingiz</b><span class="price">${money(bonus)}</span><span class="mut">Buyurtma berganingizda hisobdan ayriladi.</span>`
   :`<b>Bonus dasturi</b><span class="mut">Bonuslar shu yerda ko'rinadi.</span>`}
-const curArea=()=>CFG.areas.includes(me.area)?me.area:CFG.areas[0];
+const defArea=()=>CFG.areas.includes(CFG.defArea)?CFG.defArea:CFG.areas[0];
+const curArea=()=>CFG.areas.includes(me.area)?me.area:defArea();
 const branch=()=>(CFG.branches&&CFG.branches[curArea()])||{};
 const ADDR0=()=>$('#addrText').dataset.o||($('#addrText').dataset.o=$('#addrText').innerHTML);
 const APK='https://github.com/alisherjon199579-hash/Toza-gilam-app/releases/download/mijoz/toza-gilam-mijoz.apk';
@@ -467,9 +468,9 @@ function applyCfg(){
   $('#hours').textContent=CFG.hours;
   {const b=branch(),el=$('#addrText'),lk=$('#addrLink');
    if(b.a){el.innerHTML=`<span data-notr>${esc(b.a)}</span><small>${esc(CFG.hours)}</small>`;lk.href='geo:0,0?q='+encodeURIComponent(b.a);lk.hidden=false}
-   else{el.innerHTML=ADDR0();lk.href='geo:0,0?q=Sarvarida,Gijduvon';lk.hidden=curArea()!==CFG.areas[0]}}
+   else{el.innerHTML=ADDR0();lk.href='geo:0,0?q=Sarvarida,Gijduvon';lk.hidden=curArea()!==defArea()}}
   $('#area').innerHTML=CFG.areas.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
-  $('#area').value=CFG.areas.includes(me.area)?me.area:CFG.areas[0];
+  $('#area').value=curArea();
   $('.cat').innerHTML=SV.slice(0,8).map(s=>`<button data-go="services"><img src="${pic(s)}" alt=""><span>${esc(s.n)}</span>${
     s.p?`<strong>${money(s.p).replace(" so'm",'')}</strong><small>${s.sizes.length?'dan':s.u==='m²'?"so'm / m²":"so'm"}</small>`:'<i class="more" style="font-style:normal">›</i>'}</button>`).join('');
   $('#priceList').innerHTML=SV.flatMap(s=>s.sizes.length?s.sizes.map(z=>[s.n+' '+z[0],z[1]]):[[s.u==='m²'?s.n+' (1 m²)':s.n,s.p]])
@@ -493,7 +494,7 @@ async function loadImages(){
   const keep=news.filter(n=>n.img&&imgs[n.id]).slice(0,3);
   save('imgs',Object.fromEntries(keep.map(n=>[n.id,imgs[n.id]])))}
 async function hello(){
-  try{const r=await api('hello',me.in?{phone:me.phone,device:dev,name:me.name||'',area:me.area||CFG.areas[0],lang:load('lang','uz'),ref:me.ref||'',addr:me.addr||''}:{});
+  try{const r=await api('hello',me.in?{phone:me.phone,device:dev,name:me.name||'',area:curArea(),lang:load('lang','uz'),ref:me.ref||'',addr:me.addr||''}:{});
     const got=r.bonus>0&&!load('gotBonus',0);
     CFG=Object.assign({},DEF,r.config);save('cfg',CFG);
     if(me.in){bonus=r.bonus;save('bonus',bonus);if(r.ref)save('ref',r.ref)}
@@ -521,7 +522,7 @@ $('#enter').addEventListener('click',()=>{
   const rd=digits($('#lr').value);
   me={...me,name:$('#ln').value.trim(),phone,addr,in:true,ref:rd.length===9&&'+998'+rd!==phone?'998'+rd:''};save('me',me);save('last',phone);save('ref',{});
   $('#pn').value=me.name;$('#pp').value=phone;$('#pa').value=addr;draft.addr=addr;$('#login').hidden=true;stack=['home'];go('home',true);hello()});
-$('#out').addEventListener('click',()=>{me={area:me.area};save('ref',{});$('#lr').value='';save('me',me);bonus=0;save('bonus',0);save('gotBonus',0);if(window.App&&App.sync)App.sync('',dev,load('lang','uz'),0,'0');applyCfg();showLogin()});
+$('#out').addEventListener('click',()=>{me={};save('ref',{});$('#lr').value='';save('me',me);bonus=0;save('bonus',0);save('gotBonus',0);if(window.App&&App.sync)App.sync('',dev,load('lang','uz'),0,'0');applyCfg();showLogin()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)hello()});
 document.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.lang)));
 if(!me.in)showLogin();
