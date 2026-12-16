@@ -47,6 +47,12 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Tasdiqlash belgisi: fondagi tekshiruv ham ishlashi uchun. */
+        @JavascriptInterface
+        public void setTok(String tok) {
+            NewsJob.saveTok(MainActivity.this, tok);
+        }
+
         @JavascriptInterface
         public boolean hasUpdate() {
             return Updater.available();
@@ -67,7 +73,20 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setTextZoom(100);
         web.addJavascriptInterface(new Bridge(), "App");
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, android.webkit.GeolocationPermissions.Callback cb) {
+                if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    geoCb = cb;
+                    geoOrigin = origin;
+                    requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,
+                            android.Manifest.permission.ACCESS_COARSE_LOCATION}, 2);
+                } else {
+                    cb.invoke(origin, true, false);
+                }
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, String url) {
@@ -95,6 +114,20 @@ public class MainActivity extends Activity {
         Updater.check(has -> {
             if (has) runOnUiThread(() -> web.evaluateJavascript("window.showUpdate&&window.showUpdate()", null));
         });
+    }
+
+    private android.webkit.GeolocationPermissions.Callback geoCb;
+    private String geoOrigin;
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        if (code == 2 && geoCb != null) {
+            boolean ok = false;
+            for (int r : res) if (r == android.content.pm.PackageManager.PERMISSION_GRANTED) ok = true;
+            geoCb.invoke(geoOrigin, ok, false);
+            geoCb = null;
+        }
     }
 
     private boolean asked;

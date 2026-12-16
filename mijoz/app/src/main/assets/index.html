@@ -128,6 +128,10 @@ nav .cart i{width:58px;height:58px;margin-top:-30px;border-radius:50%;background
 .trust div{display:flex;gap:8px;align-items:center}.trust .ic{color:var(--p);width:26px;height:26px;flex:none}
 .pic img{width:100%;height:100%;object-fit:cover;border-radius:16px}.pic{width:76px}
 nav .cart i .ic{width:30px;height:30px;stroke-width:2.4}
+#verify{position:fixed;inset:0;z-index:30;background:var(--bg);overflow:auto;padding:28px 20px}#verify[hidden]{display:none}#verify>div{max-width:420px;margin:auto}
+#closedBar{display:none;margin-bottom:12px;border:1.5px solid var(--p)}#closedBar.on{display:block}
+.stars{display:flex;gap:6px;margin:8px 0}.stars button{font-size:28px;line-height:1;color:#d8d0d0;background:none}.stars button.on{color:var(--gold)}
+.slotrow{display:flex;gap:8px}.slotrow select{flex:1}
 #upd{display:none;margin-bottom:12px;border:1.5px solid var(--p);align-items:center;gap:12px}
 #upd.on{display:flex}#upd div{flex:1}
 .langs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -193,6 +197,15 @@ nav button{text-align:center;min-width:0}
   </symbol>
 </svg>
 
+<div id="verify" hidden><div>
+  <h2 style="margin-bottom:4px">Raqamni tasdiqlang</h2>
+  <p class="mut">Telefon raqamingiz egasi ekaningizni tasdiqlash uchun SMS orqali kod yuboramiz.</p>
+  <div class="card"><b id="vph" data-notr></b></div>
+  <div id="vstep1"><button class="big" id="vsend">Kod yuborish</button></div>
+  <div id="vstep2" hidden><label for="vc">SMS dagi 5 xonali kod</label><input id="vc" inputmode="numeric" maxlength="5" autocomplete="one-time-code" placeholder="12345">
+    <button class="big" id="vok">Tasdiqlash</button><button class="big alt" id="vagain" disabled>Kodni qayta yuborish</button></div>
+  <button class="big alt" id="vcancel">Bekor qilish</button>
+</div></div>
 <div id="login" hidden><div>
   <div class="langs" data-notr><button data-lang="uz">O'zbekcha</button><button data-lang="uzc">Ўзбекча</button><button data-lang="ru">Русский</button><button data-lang="en">English</button></div>
   <img src="img/hero.jpg" alt="" style="margin-top:14px">
@@ -209,7 +222,7 @@ nav button{text-align:center;min-width:0}
   <button class="hbtn" data-go="profile" aria-label="Menyu"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   <div class="hdr-logo">
     <svg width="44" height="36" viewBox="0 0 60 48"><path d="M20 8h34L40 34H16z" fill="#d5151d"/><circle cx="18" cy="30" r="15" fill="#a50e15"/><path d="M18 30a3 3 0 113 3a6 6 0 11-1-12a9 9 0 11-9 14" fill="none" stroke="#fff" stroke-width="2"/></svg>
-    <div><b><i>T</i>oza Gilam</b><small>Gilam yuvish xizmati</small></div>
+    <div><b id="appNm"><i>T</i>oza Gilam</b><small id="appSl">Gilam yuvish xizmati</small></div>
   </div>
   <label class="loc" style="margin:0"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 11.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z"/></svg><select id="area" aria-label="Hudud"><option>Gijduvon</option><option>Uchquduq</option></select></label>
   <button class="hbtn" data-go="promo" aria-label="Xabarlar"><svg class="ic" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0112 0v6l2 2H4zM10 21h4"/></svg><em id="bell">1</em></button>
@@ -218,6 +231,7 @@ nav button{text-align:center;min-width:0}
 <main>
   <section id="home" class="on">
     <div class="card" id="upd"><div><b>Dasturning yangi versiyasi chiqdi</b><p class="mut">Yangilash uchun tugmani bosing.</p></div><button class="pill" id="updBtn" style="margin:0">Yangilash</button></div>
+    <div class="card" id="closedBar"><b id="closedTxt"></b></div>
     <div class="slides" id="slides">
       <div class="slide"><img src="img/hero.jpg" alt=""><span>★ Professional gilam yuvish</span><h1>Gilamingizni bizga ishonib topshiring!</h1><div class="tags"><i style="font-style:normal">✓ Toza</i><i style="font-style:normal">⚡ Tez</i><i style="font-style:normal">❧ Xavfsiz</i></div><button class="cta" data-go="services">Buyurtma berish →</button></div>
       <div class="slide"><img src="img/hero.jpg" alt=""><span>Bepul xizmat</span><h1>Uyingizdan olib ketamiz va keltiramiz</h1><div class="tags"><i style="font-style:normal">✓ Toza</i><i style="font-style:normal">⚡ Tez</i><i style="font-style:normal">❧ Xavfsiz</i></div><button class="cta" data-go="services">Buyurtma berish →</button></div>
@@ -292,11 +306,15 @@ nav button{text-align:center;min-width:0}
     <div class="card bonus"><div class="coin">TG</div><div class="bonusText" style="display:grid"></div></div>
     <div class="card menu">
       <a href="tel:+998938418900"><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.500 1.500a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></svg></span><div><span id="telText">+998 93 841 89 00</span><small>Qo'ng'iroq qilish</small></div></a>
-      <a href="https://www.instagram.com/gilam_yuvish_korxonasii"><span class="round"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/></svg></span><div>Instagram<small>gilam_yuvish_korxonasii</small></div></a>
+      <a href="https://www.instagram.com/gilam_yuvish_korxonasii" id="instaLink"><span class="round"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/></svg></span><div>Instagram<small>gilam_yuvish_korxonasii</small></div></a>
       <a href="geo:0,0?q=Sarvarida,Gijduvon" id="addrLink"><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 11.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z"/></svg></span><div id="addrText">Gijduvon tumani, Sarvarida<small>Ish vaqti: 08:00–21:00</small></div></a>
+      <a href="#" id="tgLink" hidden><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z"/></svg></span><div>Telegram<small id="tgText"></small></div></a>
+      <a href="#" id="privLink"><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/></svg></span><div>Maxfiylik siyosati<small>Ma'lumotlaringiz qanday saqlanadi</small></div></a>
     </div>
+    <div class="card" id="aboutCard" hidden><b>Biz haqimizda</b><p class="mut" id="aboutTxt" style="white-space:pre-line"></p></div>
     <button class="big alt" data-go="friends" id="profInvite" hidden>Do'stlarni taklif qiling</button>
     <button class="big alt" id="out">Chiqish</button>
+    <button class="big alt" id="delAcc" style="border-color:#bbb;color:#736b6c">Hisobni o'chirish</button>
   </section>
 </main>
 
@@ -319,7 +337,7 @@ async function api(path,data){
     const j=await r.json(); if(!r.ok||!j.ok)throw new Error(j.error||r.status); return j}
   finally{clearTimeout(t)}}
 const S0=(id,n,p,d,u,img,sizes)=>({id,n,p,d:d||'1 dona',u:u||'ta',img:img??id,sizes:sizes||[]});
-const DEF={bonusOn:true,bonus:50000,bonusMin:100000,phone:'+998938418900',hours:'08:00–21:00',days:'6–7',areas:['Gijduvon','Uchquduq'],
+const DEF={orderOn:true,closedMsg:'',slotsOn:false,slots:[],geoOn:false,rateOn:false,smsOn:false,slides:[],about:'',insta:'',telegram:'',appName:'Toza Gilam',slogan:'Gilam yuvish xizmati',color:'#d5151d',bonusOn:true,bonus:50000,bonusMin:100000,phone:'+998938418900',hours:'08:00–21:00',days:'6–7',areas:['Gijduvon','Uchquduq'],
  promos:[{title:'Yangi yil aksiyasi!',big:'10–30% chegirma',text:'Barcha xizmatlarimizda!',pct:0}],
  services:[S0('gilam','Gilam',12000,'1 m² uchun','m²'),S0('adyol','Adyol',60000),S0('korpa',"Ko'rpa",70000,0,0,'adyol'),
   S0('korpacha',"Ko'rpacha",40000,0,0,0,[['2 m',40000],['2,5 m',45000],['3 m',50000]]),S0('yostiq','Yostiq',30000),
@@ -381,11 +399,11 @@ function drawCart(){
   if(!keys.length){$('#cartBody').innerHTML=`<div class="empty"><svg class="art" viewBox="0 0 160 110"><use href="#roll"/></svg><b>Hali hech narsa tanlanmagan</b><p class="mut">Xizmatlardan keraklisini tanlang.</p><button class="big" data-go="services">Xizmatlarni ko'rish</button></div>`;return}
   $('#cartBody').innerHTML=keys.map(k=>{const x=info(k),m2=isArea(x);return `<div class="card"><div class="item" style="margin:0"><div class="pic"><img src="${pic(x.s)}" alt=""></div><div class="t"><b>${x.name}</b><span class="price">${x.price?(m2?money(x.price)+' / m²':money(x.price*cart[k])):"kelishiladi"}</span></div><div class="qty"><button data-q="-1" data-k="${k}" aria-label="Kamaytirish">−</button><b>${cart[k]}</b><button data-q="1" data-k="${k}" aria-label="Ko'paytirish">+</button></div></div>${m2&&x.price?sizeRows(k):''}</div>`}).join('')
   +`<div class="card"><div class="row"><span>Olib ketish va keltirish</span><b class="price">Bepul</b></div><div id="sum">${sumRows()}</div><p class="mut">O'lchamni yozish shart emas. Aniq narx gilam o'lchangandan keyin aytiladi. Aksiya chegirmasi ham shunda hisoblanadi.</p></div>
-  <div class="card"><label style="margin-top:0" for="on">Ismingiz</label><input id="on" value="${esc(me.name)}" autocomplete="name"><label for="op">Telefon raqam</label><input id="op" type="tel" value="${esc(me.phone)}" placeholder="+998 90 123 45 67"><label for="oa">Manzil</label><input id="oa" value="${esc(draft.addr)}" placeholder="Mahalla, ko'cha, uy"><label for="oc">Izoh</label><textarea id="oc" rows="2" placeholder="Qulay vaqt va boshqalar">${esc(draft.note)}</textarea><button class="big" id="send">Buyurtmani yuborish</button><button class="big alt" id="sms" hidden>SMS orqali buyurtma yuborish</button><a class="big alt" href="tel:${PHONE}">Qo'ng'iroq qilib buyurtma berish</a></div>`}
+  <div class="card"><label style="margin-top:0" for="on">Ismingiz</label><input id="on" value="${esc(me.name)}" autocomplete="name"><label for="op">Telefon raqam</label><input id="op" type="tel" value="${esc(me.phone)}" placeholder="+998 90 123 45 67"><label for="oa">Manzil</label><input id="oa" value="${esc(draft.addr)}" placeholder="Mahalla, ko'cha, uy">${slotHtml()}<label for="oc">Izoh</label><textarea id="oc" rows="2" placeholder="Qulay vaqt va boshqalar">${esc(draft.note)}</textarea><button class="big" id="send">Buyurtmani yuborish</button><button class="big alt" id="sms" hidden>SMS orqali buyurtma yuborish</button><a class="big alt" href="tel:${PHONE}">Qo'ng'iroq qilib buyurtma berish</a></div>`}
 function smsText(o){return `Buyurtma (ilova)\n${o.name}, ${o.phone}\nManzil: ${o.area}, ${o.addr}\n${o.items}\nTaxminan: ${o.total?money(o.total):'keyin hisoblanadi'}${o.note?'\nIzoh: '+o.note:''}`}
 function smsLink(o){return 'sms:'+PHONE+'?body='+encodeURIComponent(smsText(o))}
 function orderCard(o){
-  return `<div class="card"><div class="row"><b>${o.no?'№'+esc(o.no)+' · ':''}${esc(o.date)}</b><b class="price">${o.sum?money(o.sum):o.total?'≈ '+money(o.total):'Narxi keyin'}</b></div>${o.st?`<div class="row"><span>Holati</span><b class="price">${HOLAT[o.st]||esc(o.st)}</b></div>`:''}<p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br><span data-notr>${esc(o.addr)}</span></p>${o.key?'':`<a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a>`}</div>`}
+  return `<div class="card"><div class="row"><b>${o.no?'№'+esc(o.no)+' · ':''}${esc(o.date)}</b><b class="price">${o.sum?money(o.sum):o.total?'≈ '+money(o.total):'Narxi keyin'}</b></div>${o.st?`<div class="row"><span>Holati</span><b class="price">${HOLAT[o.st]||esc(o.st)}</b></div>`:''}<p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br><span data-notr>${esc(o.addr)}</span></p>${o.key?'':`<a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a>`}${rateHtml(o)}</div>`}
 function renderOrders(){
   if(!orders.length){$('#orderBody').innerHTML=`<div class="empty"><svg class="art" viewBox="0 0 80 80" style="width:110px"><use href="#box"/></svg><b>Hali buyurtma yo'q</b><p class="mut">Buyurtmalaringiz shu yerda turadi.</p><button class="big" data-go="services">Buyurtma berish</button></div>`;return}
   $('#orderBody').innerHTML=orders.map(orderCard).join('')
@@ -401,6 +419,8 @@ function readOrder(){
   if(!o.name){toast('Ismingizni yozing');$('#on').focus();return}
   if(digits(o.phone).length!==9){toast("Telefon raqamni to'liq yozing");$('#op').focus();return}
   if(!o.addr){toast('Manzilni yozing');$('#oa').focus();return}
+  if(CFG.slotsOn&&$('#osd')&&$('#ost').value){const dd=$('#osd').value;o.slot=dd+' '+$('#ost').value}
+  if(CFG.geoOn&&geo)o.geo=geo;
   o.items=Object.keys(cart).map(itemLine).join('\n');
   o.total=estimate().pay;o.gross=total();o.part=unknown();if(o.part&&!o.gross)o.total=0;o.date=new Date().toLocaleDateString('ru-RU');
   return o}
@@ -409,15 +429,18 @@ function keep(o){
   orders.unshift(o);orders=orders.slice(0,30);save('orders',orders);cart={};dims={};save('dims',dims);draft={addr:me.addr||'',note:''};save('cart',cart);badge();go('orders')}
 let sending=false;
 async function sendOrder(btn){
+  if(CFG.orderOn===false){toast(CFG.closedMsg||"Hozircha buyurtma qabul qilinmayapti",5000);return}
   const o=readOrder(); if(!o||sending)return;
   sending=true;btn.disabled=true;btn.textContent='Yuborilmoqda...';
   try{
-    const r=await api('order',{device:dev,name:o.name,phone:'998'+digits(o.phone),address:o.area+', '+o.addr,note:o.note,
+    const r=await api('order',{device:dev,tok:me.tok||'',slot:o.slot||'',geo:o.geo||null,name:o.name,phone:'998'+digits(o.phone),address:o.area+', '+o.addr,note:o.note,
       items:o.items.replace(/\n/g,', ')+(o.gross?' (taxminan '+money(o.gross)+(o.part?', o\'lchanmaganlarsiz':'')+')':'')});
     if(r.dup){toast("Oldingi buyurtmangiz hali kutilmoqda. Qo'shimcha bo'lsa, qo'ng'iroq qiling.",5000)}
     else{o.key=r.key;o.no=r.no;o.st='wait';keep(o);hello();toast("Buyurtmangiz qabul qilindi. Tez orada qo'ng'iroq qilamiz.",5000);return}
   }catch(e){
-    toast("Yuborilmadi. Internetni tekshiring yoki SMS yuboring.",5000);
+    if(e.message==='auth'){me.tok='';save('me',me);showVerify();toast('Avval raqamingizni tasdiqlang',4000)}
+    else if(e.message==='closed'){toast(CFG.closedMsg||'Hozircha buyurtma qabul qilinmayapti',5000)}
+    else toast("Yuborilmadi. Internetni tekshiring yoki SMS yuboring.",5000);
     const s=$('#sms'); if(s)s.hidden=false}
   finally{sending=false;btn.disabled=false;btn.textContent='Buyurtmani yuborish'}}
 document.addEventListener('click',e=>{
@@ -437,7 +460,7 @@ document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='on')$('#pn').value=t.value; if(t.id==='op')$('#pp').value=t.value});
 const sl=$('#slides');
 sl.addEventListener('scroll',()=>{const i=Math.round(sl.scrollLeft/(sl.clientWidth+12));$$('#dots i').forEach((d,n)=>d.classList.toggle('on',n===i))});
-setInterval(()=>{if(!$('#home').classList.contains('on'))return;const i=Math.round(sl.scrollLeft/(sl.clientWidth+12));sl.scrollTo({left:((i+1)%3)*(sl.clientWidth+12),behavior:'smooth'})},4500);
+setInterval(()=>{if(!$('#home').classList.contains('on'))return;const i=Math.round(sl.scrollLeft/(sl.clientWidth+12));sl.scrollTo({left:((i+1)%Math.max(1,sl.children.length))*(sl.clientWidth+12),behavior:'smooth'})},4500);
 const fmtPhone=()=>PHONE.replace(/^\+998(\d\d)(\d{3})(\d\d)(\d\d)$/,'+998 $1 $2 $3 $4');
 function saleHtml(p,btn){return `<div class="sale" style="margin-bottom:10px"><img src="img/gift.jpg" alt=""><b>${esc(p.title)}</b><h4>${esc(p.big)}</h4><p>${esc(p.text)}</p>${btn?'<button class="pill" data-go="promo">Batafsil →</button>':''}</div>`}
 function bonusText(){return bonus?`<b>Sizning bonusingiz</b><span class="price">${money(bonus)}</span><span class="mut">Buyurtma berganingizda hisobdan ayriladi.</span>`
@@ -463,8 +486,8 @@ function applyCfg(){
   SV=CFG.services; PHONE=branch().p||CFG.phone; prune();
   $$('a[href^="tel:"]').forEach(a=>a.href='tel:'+PHONE);
   $('#telText').textContent=fmtPhone();
-  $('#slideDays').textContent=`Buyurtmangiz ${CFG.days} kunda tayyor`;
-  $('#slideHours').textContent=`Har kuni ${CFG.hours}`;
+  if($('#slideDays'))$('#slideDays').textContent=`Buyurtmangiz ${CFG.days} kunda tayyor`;
+  if($('#slideHours'))$('#slideHours').textContent=`Har kuni ${CFG.hours}`;
   $('#hours').textContent=CFG.hours;
   {const b=branch(),el=$('#addrText'),lk=$('#addrLink');
    if(b.a){el.innerHTML=`<span data-notr>${esc(b.a)}</span><small>${esc(CFG.hours)}</small>`;lk.href='geo:0,0?q='+encodeURIComponent(b.a);lk.hidden=false}
@@ -480,9 +503,76 @@ function applyCfg(){
   const top=news.find(n=>n.ad);
   $('#homeAd').innerHTML=top?`<div class="card ad" data-go="promo">${adImg(top)}<b>${esc(top.title)}</b><p class="mut">${esc(top.text)}</p></div>`:'';
   $('#newsList').innerHTML=news.map(n=>`<div class="card ad">${n.img?adImg(n):''}<b>${esc(n.title)}</b><p class="mut">${esc(n.text)}</p><small class="mut">${new Date(n.id).toLocaleDateString('ru-RU')}</small></div>`).join('');
-  $$('.bonusText').forEach(e=>e.innerHTML=bonusText());drawFriends();
+  $$('.bonusText').forEach(e=>e.innerHTML=bonusText());drawFriends();brand();
   drawServices();badge();
   if($('#cart').classList.contains('on')&&!sending)drawCart()}
+// ---- admin sozlamalari: ko'rinish, slaydlar, havolalar, buyurtma holati ----
+function shade(c,k){const n=parseInt(c.slice(1),16);const f=x=>Math.max(0,Math.min(255,Math.round(x*k)));return '#'+[(n>>16)&255,(n>>8)&255,n&255].map(f).map(x=>x.toString(16).padStart(2,'0')).join('')}
+let slKey='';const SL0=$('#slides').innerHTML,DOTS0=$('#dots').innerHTML;
+function brand(){
+  const c=/^#[0-9a-f]{6}$/i.test(CFG.color||'')?CFG.color:'#d5151d';
+  document.documentElement.style.setProperty('--p',c);document.documentElement.style.setProperty('--pd',shade(c,.62));
+  const nm=String(CFG.appName||'Toza Gilam');$('#appNm').innerHTML='<i>'+esc(nm.slice(0,1))+'</i>'+esc(nm.slice(1));
+  $('#appSl').textContent=CFG.slogan||'Gilam yuvish xizmati';
+  const sd=Array.isArray(CFG.slides)?CFG.slides.filter(s=>s&&s.title):[];
+  const k=JSON.stringify(sd);
+  if(!sd.length&&slKey){slKey='';$('#slides').innerHTML=SL0;$('#dots').innerHTML=DOTS0}
+  if(sd.length&&k!==slKey){slKey=k;
+    $('#slides').innerHTML=sd.map(s=>`<div class="slide"><img src="img/hero.jpg" alt=""><span>${esc(s.tag||'')}</span><h1>${esc(s.title)}</h1><div class="tags"><i style="font-style:normal">✓ Toza</i><i style="font-style:normal">⚡ Tez</i><i style="font-style:normal">❧ Xavfsiz</i></div><button class="cta" data-go="services">Buyurtma berish →</button></div>`).join('');
+    $('#dots').innerHTML=sd.map((_,i)=>`<i${i?'':' class="on"'}></i>`).join('')}
+  const ins=CFG.insta||'';if(/^https:\/\//.test(ins)){$('#instaLink').href=ins;$('#instaLink small').textContent=ins.replace(/^https:\/\/(www\.)?instagram\.com\//,'').replace(/\/$/,'')}
+  const tg=CFG.telegram||'';$('#tgLink').hidden=!/^https:\/\//.test(tg);if(!$('#tgLink').hidden){$('#tgLink').href=tg;$('#tgText').textContent=tg.replace(/^https:\/\//,'')}
+  $('#aboutCard').hidden=!CFG.about;$('#aboutTxt').textContent=CFG.about||'';
+  $('#privLink').href=CRM+'/ilova-privacy';
+  const closed=CFG.orderOn===false;$('#closedBar').classList.toggle('on',closed);$('#closedTxt').textContent=CFG.closedMsg||"Hozircha buyurtma qabul qilinmayapti";
+  $('#delAcc').hidden=!me.in}
+// olib ketish vaqti va joylashuv
+let geo=null;
+function slotHtml(){
+  let s='';
+  if(CFG.slotsOn&&CFG.slots&&CFG.slots.length)s+=`<label for="osd">Olib ketish vaqti</label><div class="slotrow"><select id="osd"><option>Bugun</option><option>Ertaga</option><option>Indinga</option></select><select id="ost">${CFG.slots.map(t=>`<option>${esc(t)}</option>`).join('')}</select></div>`;
+  if(CFG.geoOn)s+=`<button class="big alt" id="geoBtn" style="margin-top:12px">${geo?'✓ Joylashuv qo\'shildi':'📍 Joylashuvimni yuborish'}</button>`;
+  return s}
+document.addEventListener('click',e=>{const b=e.target.closest('#geoBtn');if(!b)return;
+  if(!navigator.geolocation){toast("Joylashuv aniqlanmadi");return}
+  b.textContent='Aniqlanmoqda...';
+  navigator.geolocation.getCurrentPosition(p=>{geo=[+p.coords.latitude.toFixed(5),+p.coords.longitude.toFixed(5)];b.textContent="✓ Joylashuv qo'shildi"},
+    ()=>{b.textContent='📍 Joylashuvimni yuborish';toast("Joylashuv aniqlanmadi. Manzilni yozing.",4000)},{enableHighAccuracy:true,timeout:12000,maximumAge:60000})});
+// baho berish
+let rated=obj(load('rated',{}),{});
+function rateHtml(o){
+  if(!(CFG.rateOn&&o.st==='delivered'&&o.key))return '';
+  if(rated[o.key])return `<p class="mut">Bahoingiz uchun rahmat! ${'★'.repeat(rated[o.key])}</p>`;
+  return `<div><b>Xizmatni baholang</b><div class="stars">${[1,2,3,4,5].map(n=>`<button data-rate="${esc(o.key)}" data-s="${n}" aria-label="${n}">★</button>`).join('')}</div><input id="rt-${esc(o.key)}" placeholder="Fikringiz (ixtiyoriy)" maxlength="300"></div>`}
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-rate]');if(!b)return;
+  const key=b.dataset.rate,s=+b.dataset.s,t=($('#rt-'+key)||{}).value||'';
+  b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.s<=s));
+  try{await api('rate',{key,stars:s,text:t});rated[key]=s;save('rated',rated);renderOrders();toast('Rahmat! Bahoingiz qabul qilindi')}
+  catch(err){toast(err.message==='limit'?"Ko'p urinish. Birozdan keyin qayta urining":"Yuborilmadi. Internetni tekshiring",4000)}});
+// SMS orqali tasdiqlash
+let vTm=0;
+function showVerify(){if(!me.in)return;$('#vph').textContent=me.phone;$('#vc').value='';$('#vstep1').hidden=false;$('#vstep2').hidden=true;$('#verify').hidden=false}
+function vCount(){clearInterval(vTm);let n=45;const b=$('#vagain');b.disabled=true;
+  const tick=()=>{b.textContent=n>0?`Qayta yuborish (${n})`:'Kodni qayta yuborish';if(n<=0){b.disabled=false;clearInterval(vTm)}n--};tick();vTm=setInterval(tick,1000)}
+async function vSend(btn){btn.disabled=true;
+  try{await api('otp',{phone:'998'+digits(me.phone),device:dev});$('#vstep1').hidden=true;$('#vstep2').hidden=false;vCount();toast('Kod SMS orqali yuborildi',3000);$('#vc').focus()}
+  catch(err){btn.disabled=false;toast(err.message==='limit'?"Juda ko'p urinish. Birozdan keyin qayta urining":err.message==='sms'?"SMS yuborilmadi. Birozdan keyin qayta urining":"Internetni tekshiring",5000)}}
+$('#vsend').addEventListener('click',e=>vSend(e.currentTarget));
+$('#vagain').addEventListener('click',e=>vSend(e.currentTarget).then(()=>{}));
+$('#vok').addEventListener('click',async e=>{const code=$('#vc').value.replace(/\D/g,'');if(code.length!==5){toast('5 xonali kodni yozing');return}
+  const b=e.currentTarget;b.disabled=true;
+  try{const r=await api('verify',{phone:'998'+digits(me.phone),device:dev,code});me.tok=r.tok||'';save('me',me);$('#verify').hidden=true;toast('Raqam tasdiqlandi',2500);hello()}
+  catch(err){toast(err.message==='code'?"Kod noto'g'ri yoki eskirgan":err.message==='limit'?"Ko'p urinish. Birozdan keyin qayta urining":"Internetni tekshiring",4000)}
+  b.disabled=false});
+$('#vcancel').addEventListener('click',()=>{$('#verify').hidden=true;$('#out').click()});
+// hisobni o'chirish
+$('#delAcc').addEventListener('click',async()=>{
+  if(!confirm("Hisobingiz va bonuslaringiz butunlay o'chiriladi. Davom etasizmi?"))return;
+  try{await api('delete',{phone:'998'+digits(me.phone),device:dev,tok:me.tok||''});
+    orders=[];cart={};dims={};rated={};['orders','cart','dims','rated','ref','gotBonus','last'].forEach(k=>save(k,k==='orders'?[]:k==='cart'||k==='dims'||k==='rated'||k==='ref'?{}:0));
+    $('#out').click();toast("Hisobingiz o'chirildi",4000)}
+  catch(err){if(err.message==='auth'){me.tok='';save('me',me);showVerify()}else toast("O'chirib bo'lmadi. Internetni tekshiring",4000)}});
+
 let dev=load('dev','');
 if(!dev){dev=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');save('dev',dev)}
 let news=obj(load('news',[]),[]), imgs=obj(load('imgs',{}),{});
@@ -494,15 +584,17 @@ async function loadImages(){
   const keep=news.filter(n=>n.img&&imgs[n.id]).slice(0,3);
   save('imgs',Object.fromEntries(keep.map(n=>[n.id,imgs[n.id]])))}
 async function hello(){
-  try{const r=await api('hello',me.in?{phone:me.phone,device:dev,name:me.name||'',area:curArea(),lang:load('lang','uz'),ref:me.ref||'',addr:me.addr||''}:{});
+  try{const r=await api('hello',me.in?{phone:me.phone,device:dev,name:me.name||'',area:curArea(),lang:load('lang','uz'),ref:me.ref||'',addr:me.addr||'',tok:me.tok||''}:{});
+    if(me.in&&r.auth===false){if(me.tok){me.tok='';save('me',me)}CFG=Object.assign({},DEF,r.config);save('cfg',CFG);showVerify();return}
     const got=r.bonus>0&&!load('gotBonus',0);
     CFG=Object.assign({},DEF,r.config);save('cfg',CFG);
     if(me.in){bonus=r.bonus;save('bonus',bonus);if(r.ref)save('ref',r.ref)}
     news=r.news||[];save('news',news);
     const last=news.reduce((a,n)=>Math.max(a,n.id),0);
+    if(window.App&&App.setTok)App.setTok(me.tok||'');
     if(window.App&&App.sync)App.sync(me.in?me.phone:'',dev,load('lang','uz'),me.in?r.bonus:0,String(last));
     if(last>load('newsSeen',0))$('#bell').hidden=false;
-    loadImages();
+    loadImages();brand();
     const typing=document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName);
     if(!typing)applyCfg();
     if(got){save('gotBonus',1);toast(`Sizga ${money(r.bonus)} bonus berildi!`,4000)}

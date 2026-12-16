@@ -12,11 +12,12 @@ PORT = os.environ.get('GILAM_PORT', '8087')
 TEST = bool(os.environ.get('GILAM_TEST'))
 
 MODULE = r'''"""Mijoz ilovasi: ochiq so'rovlar (/api/public/) va rahbar paneli (/ilova-admin, /api/appadmin/)."""
-import base64, json, re, secrets, sys, threading, time
+import base64, hashlib, hmac, json, os, re, secrets, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 HITS = {}
 CORS = [('Access-Control-Allow-Origin', '*')]
 TZ = 5 * 3600
+SMS_BASE = os.environ.get('GILAM_SMS_BASE', 'https://notify.eskiz.uz')
 
 
 def svc(i, n, p, u='ta', d='1 dona', img=None, sizes=None):
@@ -27,6 +28,10 @@ DEFAULT = {
     'bonusOn': True, 'bonus': 50000, 'bonusMin': 100000,
     'phone': '+998938418900', 'hours': '08:00–21:00', 'days': '6–7', 'areas': ['Gijduvon', 'Uchquduq'], 'branches': {}, 'defArea': '',
     'refOn': True, 'refBonus': 20000, 'refMax': 20,
+    'appName': 'Toza Gilam', 'slogan': 'Gilam yuvish xizmati', 'color': '#d5151d', 'slides': [], 'about': '',
+    'insta': 'https://www.instagram.com/gilam_yuvish_korxonasii', 'telegram': '',
+    'orderOn': True, 'closedMsg': '', 'slotsOn': True, 'slots': ['09:00–12:00', '12:00–15:00', '15:00–18:00', '18:00–21:00'],
+    'geoOn': True, 'rateOn': True,
     'promos': [{'title': 'Yangi yil aksiyasi!', 'big': '10–30% chegirma', 'text': 'Barcha xizmatlarimizda!', 'pct': 0, 'on': True}],
     'services': [
         svc('gilam', 'Gilam', 12000, 'm²', '1 m² uchun'), svc('adyol', 'Adyol', 60000), svc('korpa', "Ko'rpa", 70000, img='adyol'),
@@ -81,6 +86,10 @@ def ensure(srv):
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_img(id INTEGER PRIMARY KEY, data BLOB)')
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_ref(phone TEXT PRIMARY KEY, inviter TEXT, ts INTEGER, paid INTEGER DEFAULT 0)')
     srv.DB.execute('CREATE INDEX IF NOT EXISTS app_ref_i ON app_ref(inviter)')
+    srv.DB.execute('CREATE TABLE IF NOT EXISTS app_otp(phone TEXT PRIMARY KEY, dev TEXT, h TEXT, ts INTEGER, tries INTEGER)')
+    srv.DB.execute('CREATE TABLE IF NOT EXISTS app_auth(dev TEXT PRIMARY KEY, phone TEXT, th TEXT, ts INTEGER)')
+    srv.DB.execute('CREATE TABLE IF NOT EXISTS app_rate(key TEXT PRIMARY KEY, phone TEXT, no INTEGER, name TEXT, stars INTEGER, text TEXT, ts INTEGER)')
+    srv.DB.execute('CREATE TABLE IF NOT EXISTS app_delreq(phone TEXT PRIMARY KEY, ts INTEGER)')
 
 
 def config(srv):
@@ -111,6 +120,24 @@ def check_config(d):
     c['refOn'] = bool(d.get('refOn', True))
     c['refBonus'] = money(d.get('refBonus'), 10000000)
     c['refMax'] = max(1, min(money(d.get('refMax')) or 20, 1000))
+    # ko'rinish va matnlar
+    c['appName'] = clean(d.get('appName'), 24) or DEFAULT['appName']
+    c['slogan'] = clean(d.get('slogan'), 40)
+    col = str(d.get('color') or '')
+    c['color'] = col if re.match(r'^#[0-9a-fA-F]{6}$', col) else DEFAULT['color']
+    c['slides'] = [{'tag': clean(s.get('tag'), 40), 'title': clean(s.get('title'), 80)} for s in (d.get('slides') or [])[:5]
+                   if isinstance(s, dict) and clean(s.get('title'), 80)]
+    c['about'] = clean(d.get('about'), 600)
+    for k in ('insta', 'telegram'):
+        u = clean(d.get(k), 120)
+        c[k] = u if u.startswith('https://') else ''
+    # buyurtma qoidalari
+    c['orderOn'] = bool(d.get('orderOn', True))
+    c['closedMsg'] = clean(d.get('closedMsg'), 160)
+    c['slotsOn'] = bool(d.get('slotsOn', True))
+    c['slots'] = [x for x in (clean(s, 20) for s in (d.get('slots') or [])[:8]) if x]
+    c['geoOn'] = bool(d.get('geoOn', True))
+    c['rateOn'] = bool(d.get('rateOn', True))
     for p in (d.get('promos') or [])[:10]:
         x = {'title': clean(p.get('title'), 60), 'big': clean(p.get('big'), 40), 'text': clean(p.get('text'), 200), 'pct': money(p.get('pct'), 90), 'on': bool(p.get('on'))}
         if x['title'] or x['big']:
@@ -333,6 +360,240 @@ def balance(srv, phone, rows):
     return max(0, (r[0] if r else 0) - used_bonus(rows, phone))
 
 
+DEFAULT_SMS = "Toza Gilam ilovasiga kirish kodi: {kod}"
+WEBDEV = 'webdeleteform'
+
+
+def sms_cfg(srv):
+    try:
+        return json.loads(srv.meta('app_sms') or '{}')
+    except Exception:
+        return {}
+
+
+def sms_on(srv):
+    c = sms_cfg(srv)
+    return bool(c.get('on') and c.get('email') and c.get('pass'))
+
+
+def _post(path, fields, token=None):
+    req = urllib.request.Request(SMS_BASE + path, urllib.parse.urlencode(fields).encode(), {'Authorization': 'Bearer ' + token} if token else {})
+    try:
+        with urllib.request.urlopen(req, timeout=12) as r:
+            return r.status, json.loads(r.read() or b'{}')
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read() or b'{}')
+        except Exception:
+            return e.code, {}
+    except Exception as e:
+        return 0, {'error': str(e)[:80]}
+
+
+def sms_send(srv, phone, text):
+    """SMS yuboradi (Eskiz). Tarmoq so'rovi qulf ichida emas. Qaytaradi: (ok, xato matni)."""
+    with srv.LOCK:
+        c = sms_cfg(srv)
+    tok, err = c.get('token'), ''
+    for attempt in (0, 1):
+        if not tok:
+            code, j = _post('/api/auth/login', {'email': c.get('email', ''), 'password': c.get('pass', '')})
+            tok = (j.get('data') or {}).get('token') if code == 200 and isinstance(j.get('data'), dict) else None
+            if not tok:
+                err = "Eskiz'ga kirib bo'lmadi (%s). Email va parolni tekshiring." % code
+                break
+            with srv.LOCK:
+                n = sms_cfg(srv)
+                n['token'] = tok
+                srv.set_meta('app_sms', json.dumps(n))
+        code, j = _post('/api/message/sms/send', {'mobile_phone': phone, 'message': text, 'from': c.get('from') or '4546'}, tok)
+        if code == 401 and attempt == 0:
+            tok = None
+            continue
+        err = '' if code == 200 else 'Eskiz xatosi (%s): %s' % (code, str(j.get('message') or j.get('error') or '')[:80])
+        break
+    with srv.LOCK:
+        n = sms_cfg(srv)
+        n['err'] = err
+        n['sent' if not err else 'fail'] = n.get('sent' if not err else 'fail', 0) + 1
+        srv.set_meta('app_sms', json.dumps(n))
+    return (not err), err
+
+
+def hsh(*a):
+    return hashlib.sha256('|'.join(a).encode()).hexdigest()
+
+
+def authed(srv, phone, dev, tok):
+    """SMS tasdiqlash yoqilgan bo'lsa: shu telefon va nomer tasdiqlanganmi."""
+    if not sms_on(srv):
+        return True
+    if not (isinstance(tok, str) and 16 <= len(tok) <= 64):
+        return False
+    r = srv.DB.execute('SELECT th FROM app_auth WHERE dev=? AND phone=?', (dev, phone)).fetchone()
+    return bool(r) and hmac.compare_digest(r[0], hsh(tok))
+
+
+def send_code(srv, h, phone, dev):
+    if not limit('otp:' + h.ip(), 30, 3600) or not limit('otpg:' + phone, 1, 45) or not limit('otpp:' + phone, 5, 3600) or not limit('otp', 800, 86400):
+        return reply(h, 429, {'error': 'limit'})
+    with srv.LOCK:
+        ensure(srv)
+        if not sms_on(srv):
+            return reply(h, 200, {'ok': True, 'off': True})
+        code = '%05d' % secrets.randbelow(100000)
+        srv.DB.execute('INSERT OR REPLACE INTO app_otp(phone,dev,h,ts,tries) VALUES(?,?,?,?,0)', (phone, dev, hsh(code, phone, dev), int(time.time())))
+        text = (sms_cfg(srv).get('text') or DEFAULT_SMS).replace('{kod}', code)
+    ok, err = sms_send(srv, phone, text)
+    if not ok:
+        return reply(h, 502, {'error': 'sms'})
+    return reply(h, 200, {'ok': True, 'mode': 'code'})
+
+
+def check_code(srv, phone, dev, code):
+    r = srv.DB.execute('SELECT h,ts,tries FROM app_otp WHERE phone=? AND dev=?', (phone, dev)).fetchone()
+    if not r or time.time() - r[1] > 600 or r[2] >= 5:
+        return False
+    srv.DB.execute('UPDATE app_otp SET tries=tries+1 WHERE phone=? AND dev=?', (phone, dev))
+    if hmac.compare_digest(r[0], hsh(str(code or ''), phone, dev)):
+        srv.DB.execute('DELETE FROM app_otp WHERE phone=?', (phone,))
+        return True
+    return False
+
+
+def otp(srv, h, d):
+    phone, dev = phone998(d.get('phone')), clean_dev(d.get('device'))
+    if not phone or len(dev) < 12:
+        return reply(h, 400, {'error': 'fields'})
+    return send_code(srv, h, phone, dev)
+
+
+def verify(srv, h, d):
+    phone, dev = phone998(d.get('phone')), clean_dev(d.get('device'))
+    if not phone or len(dev) < 12:
+        return reply(h, 400, {'error': 'fields'})
+    if not limit('ver:' + h.ip(), 60, 3600):
+        return reply(h, 429, {'error': 'limit'})
+    with srv.LOCK:
+        ensure(srv)
+        if not sms_on(srv):
+            return reply(h, 200, {'ok': True, 'off': True})
+        if not check_code(srv, phone, dev, d.get('code')):
+            return reply(h, 400, {'error': 'code'})
+        tok = secrets.token_hex(16)
+        srv.DB.execute('INSERT OR REPLACE INTO app_auth(dev,phone,th,ts) VALUES(?,?,?,?)', (dev, phone, hsh(tok), int(time.time())))
+    return reply(h, 200, {'ok': True, 'tok': tok})
+
+
+def purge(srv, phone):
+    """Mijozning ilovadagi shaxsiy ma'lumotlari o'chiriladi. CRM'dagi zakazlar (biznes hisobi) qoladi."""
+    for sql, a in (('DELETE FROM app_users WHERE phone=?', (phone,)), ('DELETE FROM app_bonus WHERE phone=?', (phone,)),
+                   ('DELETE FROM app_ref WHERE phone=? OR inviter=?', (phone, phone)), ('DELETE FROM app_auth WHERE phone=?', (phone,)),
+                   ('DELETE FROM app_otp WHERE phone=?', (phone,)), ('DELETE FROM app_rate WHERE phone=?', (phone,)),
+                   ('DELETE FROM app_delreq WHERE phone=?', (phone,)), ("UPDATE app_dev SET phone='' WHERE phone=?", (phone,))):
+        srv.DB.execute(sql, a)
+
+
+def delete_me(srv, h, d):
+    phone, dev = phone998(d.get('phone')), clean_dev(d.get('device'))
+    if not phone or len(dev) < 12:
+        return reply(h, 400, {'error': 'fields'})
+    if not limit('del:' + h.ip(), 20, 3600):
+        return reply(h, 429, {'error': 'limit'})
+    with srv.LOCK:
+        ensure(srv)
+        if not srv.DB.execute('SELECT 1 FROM app_users WHERE dev=? AND phone=?', (dev, phone)).fetchone():
+            return reply(h, 404, {'error': 'nomatch'})
+        if not authed(srv, phone, dev, d.get('tok')):
+            return reply(h, 401, {'error': 'auth'})
+        purge(srv, phone)
+    return reply(h, 200, {'ok': True})
+
+
+def delreq(srv, h, d):
+    """Sayt orqali hisobni o'chirish: SMS yoqilgan bo'lsa kod bilan darhol, yoqilmagan bo'lsa rahbarga so'rov."""
+    phone = phone998(d.get('phone'))
+    if not phone:
+        return reply(h, 400, {'error': 'fields'})
+    if not limit('dr:' + h.ip(), 20, 3600):
+        return reply(h, 429, {'error': 'limit'})
+    code = str(d.get('code') or '')
+    with srv.LOCK:
+        ensure(srv)
+        on = sms_on(srv)
+        if on and re.match(r'^\d{5}$', code):
+            if not check_code(srv, phone, WEBDEV, code):
+                return reply(h, 400, {'error': 'code'})
+            purge(srv, phone)
+            return reply(h, 200, {'ok': True, 'mode': 'done'})
+        if not on:
+            srv.DB.execute('INSERT OR REPLACE INTO app_delreq(phone,ts) VALUES(?,?)', (phone, int(time.time())))
+            return reply(h, 200, {'ok': True, 'mode': 'request'})
+    return send_code(srv, h, phone, WEBDEV)
+
+
+def rate(srv, h, d):
+    key = d.get('key')
+    try:
+        stars = int(d.get('stars'))
+    except Exception:
+        stars = 0
+    if not (isinstance(key, str) and re.match(r'^[A-Za-z0-9_-]{20,40}$', key)) or not 1 <= stars <= 5:
+        return reply(h, 400, {'error': 'fields'})
+    if not limit('rt:' + h.ip(), 60, 3600):
+        return reply(h, 429, {'error': 'limit'})
+    with srv.LOCK:
+        ensure(srv)
+        for (raw,) in srv.DB.execute("SELECT data FROM docs WHERE coll='orders' AND data LIKE ?", ('%' + key + '%',)).fetchall():
+            o = json.loads(raw)
+            if o.get('appKey') == key:
+                if o.get('status') != 'delivered':
+                    return reply(h, 400, {'error': 'state'})
+                srv.DB.execute('INSERT OR REPLACE INTO app_rate(key,phone,no,name,stars,text,ts) VALUES(?,?,?,?,?,?,?)',
+                               (key, okey(o), o.get('no'), clean(o.get('name'), 60), stars, clean(d.get('text'), 300), int(time.time())))
+                return reply(h, 200, {'ok': True})
+    return reply(h, 404, {'error': 'notfound'})
+
+
+PRIV = r"""<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%(n)s - maxfiylik siyosati</title>
+<style>body{font:16px/1.55 system-ui,sans-serif;max-width:720px;margin:0 auto;padding:18px;color:#1d1a1a}h1{font-size:24px}h2{font-size:18px;margin-top:26px}a{color:#b8121a}.l{font-size:14px;color:#777}</style></head><body>
+<p class="l"><a href="#uz">O'zbekcha</a> · <a href="#ru">Русский</a> · <a href="#en">English</a></p>
+<h1 id="uz">%(n)s ilovasi: maxfiylik siyosati</h1>
+<h2>Qanday ma'lumot yig'iladi</h2><p>Ism, telefon raqami, manzil, tanlangan shahar, telefon qurilmasining tasodifiy identifikatori, buyurtmalar tarixi va (mijoz ruxsat bersa) buyurtma uchun joylashuv. Mijoz yozgan baho va izoh ham saqlanadi.</p>
+<h2>Nima uchun ishlatiladi</h2><p>Gilamni olib ketish va yetkazib berish, buyurtma holatini ko'rsatish, bonus va chegirmalarni hisoblash, mijoz bilan bog'lanish va (agar yoqilgan bo'lsa) SMS kod orqali raqamni tasdiqlash uchun. Ma'lumotlar reklama maqsadida uchinchi tomonga sotilmaydi.</p>
+<h2>Kimga uzatiladi</h2><p>Faqat xizmat ko'rsatish uchun: %(n)s xodimlari (buyurtmani bajarish uchun) va SMS yuboruvchi xizmat (faqat raqam va kod). Ma'lumotlar bizning serverimizda saqlanadi va himoyalangan ulanish (HTTPS) orqali uzatiladi.</p>
+<h2>Saqlash va o'chirish</h2><p>Ma'lumotlar siz ilovadan foydalanayotgan vaqt davomida saqlanadi. Hisobni ilovaning «Profil» bo'limida «Hisobni o'chirish» tugmasi orqali yoki <a href="/ilova-delete">shu sahifada</a> o'chirishingiz mumkin. Ism, raqam, manzil, bonus va baholar o'chiriladi. Bajarilgan buyurtmalarning buxgalteriya yozuvlari qonun talabi bo'yicha qoladi.</p>
+<h2>Bog'lanish</h2><p>Savollar uchun: <a href="tel:%(p)s">%(p)s</a></p>
+<h1 id="ru">Политика конфиденциальности</h1>
+<p>Мы собираем имя, номер телефона, адрес, выбранный город, случайный идентификатор устройства, историю заказов и (с вашего разрешения) геопозицию для заказа, а также оценки и отзывы. Данные используются только для выполнения заказов, расчёта бонусов, связи с вами и подтверждения номера по SMS; они не продаются третьим лицам. Передаются только сотрудникам %(n)s и SMS-сервису. Удалить аккаунт можно в приложении (Профиль, «Удалить аккаунт») или <a href="/ilova-delete">на этой странице</a>: имя, номер, адрес, бонусы и оценки будут удалены; бухгалтерские записи о выполненных заказах сохраняются по закону. Контакт: %(p)s</p>
+<h1 id="en">Privacy policy</h1>
+<p>We collect your name, phone number, address, chosen city, a random device identifier, order history and (only with your permission) your location for an order, plus ratings and comments. Data is used only to carry out orders, calculate bonuses, contact you and verify your number by SMS; it is never sold to third parties. It is shared only with %(n)s staff and the SMS provider. You can delete your account in the app (Profile, “Delete account”) or on <a href="/ilova-delete">this page</a>: name, number, address, bonuses and ratings are erased; accounting records of completed orders are kept as required by law. Contact: %(p)s</p>
+</body></html>"""
+DELP = r"""<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%(n)s - hisobni o'chirish</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:520px;margin:0 auto;padding:18px;color:#1d1a1a}input,button{font:inherit;width:100%%;padding:12px;margin-top:10px;border-radius:12px;border:1px solid #ccc}button{background:#b8121a;color:#fff;border:0;font-weight:700}#m{margin-top:14px;font-weight:600}a{color:#b8121a}</style></head><body>
+<h1>Hisobni o'chirish</h1><p>%(n)s ilovasidagi hisobingiz va shaxsiy ma'lumotlaringiz (ism, raqam, manzil, bonus, baholar) o'chiriladi. <a href="/ilova-privacy">Maxfiylik siyosati</a>.</p>
+<input id="p" type="tel" inputmode="numeric" placeholder="Telefon raqamingiz: 90 123 45 67"><input id="c" inputmode="numeric" placeholder="SMS kod" hidden><button id="b">Davom etish</button><div id="m"></div>
+<script>
+const $=s=>document.querySelector(s);let step=0;
+$('#b').onclick=async()=>{const phone=$('#p').value.replace(/\D/g,'');if(phone.length<9)return $('#m').textContent="Raqamni to'liq yozing";
+ const body={phone};if(step===1)body.code=$('#c').value.trim();
+ try{const r=await fetch('/api/public/delreq',{method:'POST',body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));
+  if(!r.ok)return $('#m').textContent=r.status===429?"Ko'p urinish bo'ldi, keyinroq urining":j.error==='code'?"Kod noto'g'ri yoki eskirgan":"Xato. Qayta urinib ko'ring";
+  if(j.mode==='code'){step=1;$('#c').hidden=false;$('#m').textContent='SMS kod yuborildi. Uni yozing va yana bosing.'}
+  else if(j.mode==='done'){$('#m').textContent="Hisobingiz o'chirildi.";$('#b').hidden=$('#c').hidden=$('#p').hidden=true}
+  else{$('#m').textContent="So'rovingiz qabul qilindi. Hisob 3 kun ichida o'chiriladi.";$('#b').hidden=true}}
+ catch(e){$('#m').textContent="Internet yo'q"}};
+</script></body></html>"""
+
+
+def pages(srv, h, path):
+    with srv.LOCK:
+        cfg = config(srv)
+    v = {'n': cfg.get('appName') or 'Toza Gilam', 'p': cfg.get('phone') or ''}
+    body = (PRIV if path == '/ilova-privacy' else DELP) % {k: re.sub(r'[<>&"]', '', x) for k, x in v.items()}
+    return h.send(200, body.encode('utf-8'), 'text/html; charset=utf-8')
+
+
 def handle(srv, h, path):
     if path.startswith('/api/appadmin/'):
         return admin(srv, h, path)
@@ -348,7 +609,8 @@ def handle(srv, h, path):
         assert isinstance(d, dict)
     except Exception:
         return reply(h, 400, {'error': 'bad'})
-    f = {'/api/public/order': order, '/api/public/status': status, '/api/public/hello': hello, '/api/public/img': image}.get(path)
+    f = {'/api/public/order': order, '/api/public/status': status, '/api/public/hello': hello, '/api/public/img': image,
+         '/api/public/otp': otp, '/api/public/verify': verify, '/api/public/delete': delete_me, '/api/public/delreq': delreq, '/api/public/rate': rate}.get(path)
     if not f:
         return reply(h, 404, {'error': 'notfound'})
     try:
@@ -373,7 +635,9 @@ def hello(srv, h, d):
     with srv.LOCK:
         ensure(srv)
         cfg = config(srv)
-        if phone and len(dev) >= 12:
+        son = sms_on(srv)
+        okauth = not (phone and len(dev) >= 12) or authed(srv, phone, dev, d.get('tok'))
+        if phone and len(dev) >= 12 and okauth:
             row = (phone, clean(d.get('name'), 60), clean(d.get('area'), 30), clean(d.get('lang'), 4), clean(d.get('ver'), 12), now)
             addr = clean(d.get('addr'), 120)
             old = srv.DB.execute('SELECT 1 FROM app_users WHERE dev=?', (dev,)).fetchone()
@@ -396,8 +660,8 @@ def hello(srv, h, d):
                 if srv.DB.execute('SELECT 1 FROM app_bonus WHERE phone=?', (phone,)).fetchone():
                     bal = balance(srv, phone, bonus_orders(srv, phone))
         latest = news(srv)
-    pub = dict(cfg, defArea=def_area(cfg), services=[s for s in cfg['services'] if s['on']], promos=[p for p in cfg['promos'] if p['on']])
-    return reply(h, 200, {'ok': True, 'config': pub, 'bonus': bal, 'news': latest, 'ref': refout})
+    pub = dict(cfg, defArea=def_area(cfg), smsOn=son, services=[s for s in cfg['services'] if s['on']], promos=[p for p in cfg['promos'] if p['on']])
+    return reply(h, 200, {'ok': True, 'auth': okauth, 'config': pub, 'bonus': bal, 'news': latest, 'ref': refout})
 
 
 def order(srv, h, d):
@@ -410,6 +674,10 @@ def order(srv, h, d):
     with srv.LOCK:
         ensure(srv)
         cfg = config(srv)
+        if not cfg['orderOn']:
+            return reply(h, 403, {'error': 'closed', 'msg': cfg['closedMsg']})
+        if not authed(srv, digits, clean_dev(d.get('device')), d.get('tok')):
+            return reply(h, 401, {'error': 'auth'})
         rows = all_orders(srv)
         for o in rows:
             if o.get('pickup') is True and o.get('status') == 'new' and okey(o) == digits:
@@ -434,9 +702,21 @@ def order(srv, h, d):
             if part:
                 note += '. ' + part
         extra = {}
+        slot = clean(d.get('slot'), 40)
+        if slot:
+            note += ". Olib ketish: " + slot
+            extra['slot'] = slot
+        try:
+            geo = d.get('geo')
+            la, lo = round(float(geo[0]), 5), round(float(geo[1]), 5)
+            if -90 <= la <= 90 and -180 <= lo <= 180 and cfg['geoOn']:
+                note += ". Joylashuv: https://maps.google.com/?q=%s,%s" % (la, lo)
+                extra['geo'] = [la, lo]
+        except Exception:
+            pass
         if bon:
             low = max(cfg['bonusMin'], bon)
-            extra = {'bonusSum': bon, 'bonusMin': low}
+            extra.update(bonusSum=bon, bonusMin=low)
             note += ". BONUS: %s so'm (%s so'mdan yuqori zakazga)" % (format(bon, ',').replace(',', ' '), format(low, ',').replace(',', ' '))
         if pct:
             extra.update(disc=pct, discM=1)
@@ -491,6 +771,7 @@ def admin(srv, h, path):
     except Exception:
         h.close_connection = True
         return h.send(400, {'error': 'bad'})
+    pending = None
     try:
         with srv.LOCK:
             me, s = h.auth()
@@ -530,8 +811,38 @@ def admin(srv, h, path):
                     if not p:
                         return h.send(400, {'error': 'phone'})
                     srv.DB.execute('INSERT OR REPLACE INTO app_bonus(phone,sum,ts) VALUES(?,?,?)', (p, money(d.get('sum'), 10000000) + used_bonus(rows, p), now))
+            elif path == '/api/appadmin/sms':
+                n = sms_cfg(srv)
+                email, pw = clean(d.get('email'), 80), str(d.get('pass') or '')[:80]
+                changed = email != n.get('email', '') or bool(pw)
+                n.update(email=email, **{'from': clean(d.get('from'), 20)})
+                if pw:
+                    n['pass'] = pw
+                t = clean(d.get('text'), 160)
+                n['text'] = t if '{kod}' in t else DEFAULT_SMS
+                if changed:
+                    n.pop('token', None)
+                    n['tested'] = False
+                n['on'] = bool(d.get('on')) and bool(n.get('tested'))  # sinovsiz yoqib bo'lmaydi: mijozlar qulflanib qolmasin
+                srv.set_meta('app_sms', json.dumps(n))
+            elif path == '/api/appadmin/smstest':
+                pending = phone998(d.get('phone'))
+                if not pending:
+                    return h.send(400, {'error': 'phone'})
+            elif path == '/api/appadmin/user':
+                p = phone998(d.get('phone'))
+                if p and d.get('del'):
+                    purge(srv, p)
             elif path != '/api/appadmin/data':
                 return h.send(404, {'error': 'notfound'})
+            if not pending:
+                return h.send(200, data(srv))
+        # sinov SMS: tarmoq so'rovi qulf ichida emas
+        ok, err = sms_send(srv, pending, (sms_cfg(srv).get('text') or DEFAULT_SMS).replace('{kod}', '12345'))
+        with srv.LOCK:
+            n = sms_cfg(srv)
+            n['tested'] = bool(ok and n.get('email') and n.get('pass'))
+            srv.set_meta('app_sms', json.dumps(n))
             return h.send(200, data(srv))
     except Exception as e:
         sys.stderr.write('app_admin: %r\n' % (e,))
@@ -581,7 +892,14 @@ def data(srv):
         tg = len(srv.BOT.recipients('')) if srv.BOT.token() else 0
     except Exception:
         tg = 0
-    return {'ok': True, 'cfg': config(srv), 'stats': stats, 'users': lst[:500], 'news': items, 'tg': tg}
+    sm = sms_cfg(srv)
+    rt = srv.DB.execute('SELECT COUNT(*), COALESCE(AVG(stars),0) FROM app_rate').fetchone()
+    return {'ok': True, 'cfg': config(srv), 'stats': stats, 'users': lst[:500], 'news': items, 'tg': tg,
+            'sms': {'on': bool(sm.get('on')), 'email': sm.get('email', ''), 'from': sm.get('from', ''), 'text': sm.get('text') or DEFAULT_SMS,
+                    'hasPass': bool(sm.get('pass')), 'tested': bool(sm.get('tested')), 'sent': sm.get('sent', 0), 'fail': sm.get('fail', 0), 'err': sm.get('err', '')},
+            'delreqs': [{'phone': p, 'ts': ts} for p, ts in srv.DB.execute('SELECT phone,ts FROM app_delreq ORDER BY ts DESC LIMIT 100').fetchall()],
+            'rates': [{'no': no, 'name': nm, 'stars': st, 'text': tx, 'ts': ts, 'phone': ph} for ph, no, nm, st, tx, ts in srv.DB.execute('SELECT phone,no,name,stars,text,ts FROM app_rate ORDER BY ts DESC LIMIT 100').fetchall()],
+            'rateN': rt[0], 'rateAvg': round(rt[1], 2)}
 
 
 def page(h):
@@ -617,11 +935,12 @@ async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'
 async function load(path,body){
   try{D=await api(path||'/api/appadmin/data',body);if(!dirty){C=D.cfg;C.brs=C.areas.map(n=>({n,p:((C.branches||{})[n]||{}).p||'',a:((C.branches||{})[n]||{}).a||''}))}$('#login').hidden=true;$('#app').hidden=false;draw();return true}
   catch(e){if(e.code===401||e.code===403){$('#app').hidden=true;$('#login').hidden=false;if(e.code===403)msg('Bu panel faqat rahbar uchun')}else msg("Xato. Internetni tekshiring.");return false}}
-const TABS={users:'Mijozlar',bonus:'Bonus',promos:'Aksiyalar',services:'Narxlar',set:'Sozlamalar',news:'Reklama'};
+const TABS={users:'Mijozlar',bonus:'Bonus',promos:'Aksiyalar',services:'Narxlar',look:"Ko'rinish",order:'Buyurtma',set:'Sozlamalar',news:'Reklama',rev:'Sharhlar',safe:'Xavfsizlik'};
 const F=(label,path,v,type)=>`<label>${label}</label><input data-f="${path}" value="${esc(v)}" ${type==='n'?'type="number" inputmode="numeric"':''}>`;
+const T=(label,path,v,r)=>`<label>${label}</label><textarea rows="${r||3}" data-f="${path}">${esc(v)}</textarea>`;
 const CK=(label,path,v)=>`<label><input type="checkbox" data-f="${path}" ${v?'checked':''}>${label}</label>`;
 function userList(){const s=q.toLowerCase();return D.users.filter(u=>!s||(u.name+' '+u.phone+' '+u.area).toLowerCase().includes(s)).map(u=>
-  `<div class="card"><div class="row"><b>${esc(u.name||'Ismsiz')}</b><a href="tel:+${esc(u.phone)}">+${esc(u.phone)}</a></div><div class="mut">${esc(u.area)}${u.addr?', '+esc(u.addr):''} · ulangan ${day(u.first)} · oxirgi ${day(u.last)} · ${u.opens} marta kirgan${u.devices>1?' · '+u.devices+' ta telefon':''}</div><div class="row" style="margin-top:8px"><span>Buyurtma: <b>${u.orders}</b> · Bonus: <b>${som(u.bonus)}</b>${u.invited?' · Do\'st taklif qilgan: <b>'+u.invited+'</b>':''}</span><button class="btn alt" style="width:auto;margin:0;padding:7px 12px" data-bonus="${esc(u.phone)}" data-now="${u.bonus}">O'zgartirish</button></div></div>`).join('')||'<div class="card mut">Hali hech kim ulanmagan.</div>'}
+  `<div class="card"><div class="row"><b>${esc(u.name||'Ismsiz')}</b><a href="tel:+${esc(u.phone)}">+${esc(u.phone)}</a></div><div class="mut">${esc(u.area)}${u.addr?', '+esc(u.addr):''} · ulangan ${day(u.first)} · oxirgi ${day(u.last)} · ${u.opens} marta kirgan${u.devices>1?' · '+u.devices+' ta telefon':''}</div><div class="row" style="margin-top:8px"><span>Buyurtma: <b>${u.orders}</b> · Bonus: <b>${som(u.bonus)}</b>${u.invited?' · Do\'st taklif qilgan: <b>'+u.invited+'</b>':''}</span><button class="btn alt" style="width:auto;margin:0;padding:7px 12px" data-bonus="${esc(u.phone)}" data-now="${u.bonus}">O'zgartirish</button></div><button class="btn alt" style="padding:6px;margin-top:6px;font-size:13px" data-udel="${esc(u.phone)}">Hisobni o'chirish</button></div>`).join('')||'<div class="card mut">Hali hech kim ulanmagan.</div>'}
 function draw(){
   $('#app nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}" class="${k===tab?'on':''}">${v}</button>`).join('');
   const s=D.stats; let h='';
@@ -630,15 +949,20 @@ function draw(){
   if(tab==='promos')h=C.promos.map((p,i)=>`<div class="card">${CK("Ilovada ko'rinsin",'promos.'+i+'.on',p.on)}${F('Sarlavha','promos.'+i+'.title',p.title)}${F('Katta yozuv','promos.'+i+'.big',p.big)}${F('Izoh','promos.'+i+'.text',p.text)}${F('Ilova buyurtmasiga avtomatik chegirma, % (0 = yo\'q)','promos.'+i+'.pct',p.pct,'n')}<button class="btn alt" data-del="promos.${i}">O'chirish</button></div>`).join('')+'<button class="btn alt" data-new="promos">+ Yangi aksiya</button>';
   if(tab==='services')h=C.services.map((x,i)=>{const k='services.'+i+'.';return `<div class="card">${CK("Ilovada ko'rinsin",k+'on',x.on)}${F('Nomi',k+'n',x.n)}<div class="row2"><div>${x.sizes.length?'<label>Narx</label><div class="mut">o\'lchamlarda</div>':F("Narx (0 = kelishiladi)",k+'p',x.p,'n')}</div><div><label>O'lchov</label><select data-f="${k}u"><option value="ta" ${x.u!=='m²'?'selected':''}>dona</option><option value="m²" ${x.u==='m²'?'selected':''}>m²</option></select></div></div>${F('Narx yonidagi yozuv',k+'d',x.d)}<label>Rasm</label><select data-f="${k}img">${IMG.map(m=>`<option value="${m}" ${x.img===m?'selected':''}>${m||'rasmsiz'}</option>`).join('')}</select><label>O'lchamlar (har qatorda: 2 m=40000)</label><textarea rows="${Math.max(1,x.sizes.length)}" data-sizes="${i}">${esc(x.sizes.map(z=>z[0]+'='+z[1]).join('\n'))}</textarea><button class="btn alt" data-del="services.${i}">O'chirish</button></div>`}).join('')+'<button class="btn alt" data-new="services">+ Yangi xizmat</button>';
   if(tab==='set')h=`<div class="card">${F('Asosiy telefon raqam (filialning raqami yozilmagan bo\'lsa shu ko\'rinadi)','phone',C.phone)}${F('Ish vaqti','hours',C.hours)}${F('Necha kunda tayyor','days',C.days)}<label>Ilovaga birinchi kirganda ko'rinadigan shahar</label><select data-f="defArea"><option value="">G'ijduvon (avtomatik)</option>${C.brs.filter(b=>b.n.trim()).map(b=>`<option ${C.defArea===b.n.trim()?'selected':''}>${esc(b.n.trim())}</option>`).join('')}</select></div><b>Filiallar (shaharlar)</b><p class="mut">Mijoz ilovada shaharni tanlaganda shu shaharning raqami va manzili ko'rinadi.</p>`+C.brs.map((b,i)=>`<div class="card"><label style="margin-top:0">Shahar nomi</label><input data-br="${i}.n" value="${esc(b.n)}"><label>Shu filialning telefon raqami</label><input data-br="${i}.p" type="tel" value="${esc(b.p)}" placeholder="+998 90 123 45 67"><label>Manzil (shart emas)</label><input data-br="${i}.a" value="${esc(b.a)}"><button class="btn alt" data-delbr="${i}">O'chirish</button></div>`).join('')+'<button class="btn alt" data-newbr="1">+ Filial qo\'shish</button>';
+  if(tab==='look')h=`<div class="card">${F('Ilova nomi','appName',C.appName)}${F('Nom ostidagi yozuv','slogan',C.slogan)}<label>Asosiy rang</label><input type="color" data-f="color" value="${esc(C.color)}" style="height:46px;padding:4px">${F('Instagram havolasi (https://...)','insta',C.insta)}${F('Telegram havolasi (https://t.me/...)','telegram',C.telegram)}${T("Biz haqimizda (ilova menyusida ko'rinadi)",'about',C.about,4)}</div><b>Bosh sahifa bannerlari</b><p class="mut">Bo'sh qoldirsangiz, standart bannerlar chiqadi.</p>`+C.slides.map((s,i)=>`<div class="card">${F('Kichik yozuv','slides.'+i+'.tag',s.tag)}${F('Katta yozuv','slides.'+i+'.title',s.title)}<button class="btn alt" data-del="slides.${i}">O'chirish</button></div>`).join('')+(C.slides.length<5?'<button class="btn alt" data-new="slides">+ Banner qo\'shish</button>':'');
+  if(tab==='order')h=`<div class="card">${CK("Buyurtma qabul qilinsin (o'chirilsa, ilovada buyurtma berib bo'lmaydi)",'orderOn',C.orderOn)}${F("Yopiq bo'lganda mijozga xabar",'closedMsg',C.closedMsg)}</div><div class="card">${CK('Olib ketish vaqtini tanlash','slotsOn',C.slotsOn)}<label>Vaqt oralig'i (har qatorda bittadan)</label><textarea rows="5" data-list="slots">${esc(C.slots.join('\n'))}</textarea></div><div class="card">${CK('«Joylashuvni yuborish» tugmasi','geoOn',C.geoOn)}${CK('Yetkazilgandan keyin baholash','rateOn',C.rateOn)}</div>`;
+  if(tab==='rev')h=`<div class="stats"><div><b>${D.rateAvg||0}</b><span>o'rtacha baho</span></div><div><b>${D.rateN||0}</b><span>baho soni</span></div></div>`+((D.rates||[]).map(r=>`<div class="card"><div class="row"><b>${'★'.repeat(r.stars)}${'☆'.repeat(5-r.stars)}</b><span class="mut">${day(r.ts*1000)}</span></div><div>${esc(r.text)||'<span class="mut">izohsiz</span>'}</div><div class="mut">№${esc(r.no)} · ${esc(r.name)} · <a href="tel:+${esc(r.phone)}">+${esc(r.phone)}</a></div></div>`).join('')||'<div class="card mut">Hali baho yo\'q.</div>');
+  if(tab==='safe'){const m=D.sms;h=`<div class="card"><b>Raqamni SMS kod bilan tasdiqlash</b><p class="mut">Yoqilsa, mijoz birovning raqami bilan kira olmaydi. SMS xizmati: Eskiz (eskiz.uz). Eskiz'da ro'yxatdan o'tib, SMS matni shablonini tasdiqlating.</p><label>Eskiz email</label><input id="se" value="${esc(m.email)}" autocapitalize="none"><label>Eskiz parol ${m.hasPass?'(saqlangan; o\'zgartirmasangiz bo\'sh qoldiring)':''}</label><input id="sp" type="password" autocomplete="new-password"><label>Jo'natuvchi nomi (odatda 4546)</label><input id="sf" value="${esc(m.from)}" placeholder="4546"><label>SMS matni ({kod} o'rniga kod yoziladi)</label><input id="st" value="${esc(m.text)}"><label><input type="checkbox" id="son" ${m.on?'checked':''} ${m.tested?'':'disabled'}>Tasdiqlashni yoqish ${m.tested?'':'(avval sinov SMS yuboring)'}</label><button class="btn" id="ssave">Saqlash</button><label>Sinov uchun o'z raqamingiz</label><input id="sph" type="tel" placeholder="+998 90 123 45 67"><button class="btn alt" id="stest">Sinov SMS yuborish</button><p class="mut">Holat: <b>${m.on?'YOQILGAN':"o'chiq"}</b> · sinov: ${m.tested?"o'tgan":"o'tmagan"} · yuborilgan: ${m.sent} · xato: ${m.fail}${m.err?'<br>Oxirgi xato: '+esc(m.err):''}</p></div><div class="card"><b>Hisobni o'chirish so'rovlari</b>${(D.delreqs||[]).map(r=>`<div class="row" style="margin-top:8px"><span>+${esc(r.phone)} · ${day(r.ts*1000)}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-udel="${esc(r.phone)}">O'chirish</button></div>`).join('')||'<p class="mut">So\'rov yo\'q.</p>'}</div><div class="card"><b>Havolalar (Play Market uchun)</b><p class="mut"><a href="/ilova-privacy" target="_blank">Maxfiylik siyosati</a><br><a href="/ilova-delete" target="_blank">Hisobni o'chirish sahifasi</a></p></div>`}
   if(tab==='news')h=`<div class="card"><b>Reklama yuborish</b><label>Rasm (shart emas)</label><input id="pf" type="file" accept="image/*">${pic?`<img src="${pic}" style="width:100%;border-radius:12px;margin-top:8px"><button class="btn alt" id="nopic">Rasmni olib tashlash</button>`:''}<label>Sarlavha</label><input id="nt" maxlength="60" value="${esc(ad.t)}"><label>Matn</label><textarea id="nx" rows="4" maxlength="500">${esc(ad.x)}</textarea><label><input type="checkbox" id="ntg" ${ad.tg?'checked':''}>Telegram botdagi mijozlarga ham (${D.tg||0} kishi)</label><button class="btn" id="send">Yuborish</button><p class="mut">Ilovada bosh sahifada ko'rinadi. Ilova yopiq bo'lsa, bildirishnoma 30 daqiqagacha (ba'zi telefonlarda kechroq) boradi.</p></div>`+(D.news||[]).map(n=>`<div class="card">${n.src?`<img src="${n.src}" style="width:100%;border-radius:10px">`:''}<b>${esc(n.title)}</b><div>${esc(n.text)}</div><div class="row"><span class="mut">${day(n.id)}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-ndel="${n.id}">O'chirish</button></div></div>`).join('');
   if(tab==='promos'||tab==='services')h=`<label style="margin:0 0 8px"><input type="checkbox" id="notify" ${notify?'checked':''}>Saqlaganda mijozlarga bildirishnoma yuborilsin</label>`+h;
-  $('#app main').innerHTML=h; $('#save').hidden=tab==='users'||tab==='news'}
+  $('#app main').innerHTML=h; $('#save').hidden=['users','news','rev','safe'].includes(tab)}
 function set(path,v){const k=path.split('.'),last=k.pop();k.reduce((o,x)=>o[x],C)[last]=v;dirty=true}
 document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='notify')notify=t.checked;
   else if(t.id==='nt')ad.t=t.value; else if(t.id==='nx')ad.x=t.value; else if(t.id==='ntg')ad.tg=t.checked;
   else if(t.id==='pf'){}
   else if(t.id==='q'){q=t.value;$('#list').innerHTML=userList()}
+  else if(t.dataset.list){C[t.dataset.list]=t.value.split('\n').map(x=>x.trim()).filter(Boolean);dirty=true}
   else if(t.dataset.f)set(t.dataset.f,t.type==='checkbox'?t.checked:t.value);
   else if(t.dataset.sizes!==undefined){C.services[t.dataset.sizes].sizes=t.value.split('\n').map(l=>l.split('=')).filter(z=>z.length===2&&z[0].trim()).map(z=>[z[0].trim(),+z[1].replace(/\D/g,'')]);dirty=true}
   else if(t.dataset.br){const [i,k]=t.dataset.br.split('.');C.brs[+i][k]=t.value;dirty=true}});
@@ -646,11 +970,14 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   if(b.dataset.tab){tab=b.dataset.tab;draw();if(tab==='users')load()}
   else if(b.id==='go'){try{await api('/api/login',{login:$('#l').value,pass:$('#p').value});load()}catch(x){msg(x.message)}}
   else if(b.dataset.del){const [k,i]=b.dataset.del.split('.');if(confirm("O'chirilsinmi?")){C[k].splice(+i,1);dirty=true;draw();msg("«Saqlash»ni bosing")}}
-  else if(b.dataset.new){C[b.dataset.new].push(b.dataset.new==='promos'?{title:'',big:'',text:'',pct:0,on:true}:{id:'',n:'',d:'1 dona',p:0,u:'ta',img:'',sizes:[],on:true});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
+  else if(b.dataset.new){C[b.dataset.new].push(b.dataset.new==='promos'?{title:'',big:'',text:'',pct:0,on:true}:b.dataset.new==='slides'?{tag:'',title:''}:{id:'',n:'',d:'1 dona',p:0,u:'ta',img:'',sizes:[],on:true});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
   else if(b.dataset.delbr){if(C.brs.length>1&&confirm("O'chirilsinmi?")){C.brs.splice(+b.dataset.delbr,1);dirty=true;draw();msg("«Saqlash»ni bosing")}}
   else if(b.dataset.newbr){C.brs.push({n:'',p:'',a:''});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
   else if(b.id==='save'){C.areas=C.brs.map(x=>x.n.trim()).filter(Boolean);C.branches={};C.brs.forEach(x=>{const n=x.n.trim();if(n&&(x.p.trim()||x.a.trim()))C.branches[n]={p:x.p,a:x.a}});dirty=false;if(await load('/api/appadmin/save',{cfg:C,notify}))msg('Saqlandi. Mijozlar ilovani ochganda ko\'radi.');else dirty=true}
   else if(b.dataset.bonus){const v=prompt('Bu mijozning bonusi (so\'m):',b.dataset.now);if(v!==null&&/^\d+$/.test(v.trim())&&await load('/api/appadmin/bonus',{phone:b.dataset.bonus,sum:+v}))msg('Saqlandi')}
+  else if(b.dataset.udel){if(confirm("Bu mijozning ilovadagi ma'lumotlari (ism, manzil, bonus, baho) butunlay o'chirilsinmi?")&&await load('/api/appadmin/user',{phone:b.dataset.udel,del:true}))msg("O'chirildi")}
+  else if(b.id==='ssave'){if(await load('/api/appadmin/sms',{email:$('#se').value,pass:$('#sp').value,from:$('#sf').value,text:$('#st').value,on:$('#son').checked}))msg('Saqlandi')}
+  else if(b.id==='stest'){b.disabled=true;const ok=await load('/api/appadmin/smstest',{phone:$('#sph').value});msg(ok?(D.sms.tested?'Sinov SMS yuborildi. Endi yoqishingiz mumkin':'Yuborilmadi: '+D.sms.err):'Xato')}
   else if(b.id==='nopic'){pic='';draw()}
   else if(b.id==='send'){const title=ad.t.trim(),text=ad.x.trim();if(!title&&!pic)return msg('Rasm yoki sarlavha kerak');
     try{D=await api('/api/appadmin/data')}catch(e){return msg('Xato. Internetni tekshiring.')}
@@ -720,6 +1047,20 @@ def patch_server(t):
     return t.replace(GET, GET + GET_HOOK)
 
 
+GET_HOOK3 = ("        if u.path in ('/ilova-privacy', '/ilova-delete'):  # app-admin-v3\n"
+             "            import app_order\n"
+             "            return app_order.pages(sys.modules[__name__], self, u.path)\n")
+
+
+def patch_get3(t):
+    """Maxfiylik siyosati va hisobni o'chirish sahifalari (Play Market talabi)."""
+    if '# app-admin-v3' in t:
+        return t
+    if t.count(GET) != 1:
+        sys.exit("Mos kelmadi (server.py, do_GET) - hech narsa o'zgarmadi.")
+    return t.replace(GET, GET + GET_HOOK3)
+
+
 QUEUE = "    srv = ThreadingHTTPServer("
 BOT_DISC = ("        if o.get('disc'):\n"
             "            L += [('sep',), ('kv', 'Qaytish bonusi', '-%s%%' % o['disc'], 0, 0)]\n")
@@ -768,6 +1109,7 @@ def healthy():
             base = 'http://127.0.0.1:%s' % PORT
             urllib.request.urlopen(urllib.request.Request(base + '/api/public/hello', b'{"x":1}'), timeout=5)
             urllib.request.urlopen(base + '/ilova-admin', timeout=5)
+            urllib.request.urlopen(base + '/ilova-privacy', timeout=5)
             urllib.request.urlopen(base + '/', timeout=5)
             return True
         except Exception:
@@ -778,7 +1120,7 @@ def healthy():
 def main():
     files = {n: os.path.join(D, n) for n in ('server.py', 'index.html', 'app_order.py', 'bot.py')}
     read = lambda n: open(files[n], encoding='utf-8', newline='').read()
-    new = {'server.py': patch_queue(patch_server(read('server.py'))), 'index.html': patch_page(read('index.html')),
+    new = {'server.py': patch_get3(patch_queue(patch_server(read('server.py')))), 'index.html': patch_page(read('index.html')),
            'app_order.py': MODULE, 'bot.py': patch_bot(read('bot.py'))}
     with tempfile.TemporaryDirectory() as tmp:
         for n in ('server.py', 'app_order.py', 'bot.py'):
