@@ -129,6 +129,7 @@ nav .cart i{width:58px;height:58px;margin-top:-30px;border-radius:50%;background
 .pic img{width:100%;height:100%;object-fit:cover;border-radius:16px}.pic{width:76px}
 nav .cart i .ic{width:30px;height:30px;stroke-width:2.4}
 #verify{position:fixed;inset:0;z-index:30;background:var(--bg);overflow:auto;padding:28px 20px}#verify[hidden]{display:none}#verify>div{max-width:420px;margin:auto}
+#noticeBar{display:none;margin-bottom:12px;background:#fff8e6;border:1.5px solid var(--gold)}#noticeBar.on{display:block}
 #closedBar{display:none;margin-bottom:12px;border:1.5px solid var(--p)}#closedBar.on{display:block}
 .stars{display:flex;gap:6px;margin:8px 0}.stars button{font-size:28px;line-height:1;color:#d8d0d0;background:none}.stars button.on{color:var(--gold)}
 .slotrow{display:flex;gap:8px}.slotrow select{flex:1}
@@ -231,6 +232,7 @@ nav button{text-align:center;min-width:0}
 <main>
   <section id="home" class="on">
     <div class="card" id="upd"><div><b>Dasturning yangi versiyasi chiqdi</b><p class="mut">Yangilash uchun tugmani bosing.</p></div><button class="pill" id="updBtn" style="margin:0">Yangilash</button></div>
+    <div class="card" id="noticeBar"><b id="noticeTxt"></b></div>
     <div class="card" id="closedBar"><b id="closedTxt"></b></div>
     <div class="slides" id="slides">
       <div class="slide"><img src="img/hero.jpg" alt=""><span>★ Professional gilam yuvish</span><h1>Gilamingizni bizga ishonib topshiring!</h1><div class="tags"><i style="font-style:normal">✓ Toza</i><i style="font-style:normal">⚡ Tez</i><i style="font-style:normal">❧ Xavfsiz</i></div><button class="cta" data-go="services">Buyurtma berish →</button></div>
@@ -309,6 +311,7 @@ nav button{text-align:center;min-width:0}
       <a href="https://www.instagram.com/gilam_yuvish_korxonasii" id="instaLink"><span class="round"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/></svg></span><div>Instagram<small>gilam_yuvish_korxonasii</small></div></a>
       <a href="geo:0,0?q=Sarvarida,Gijduvon" id="addrLink"><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 11.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z"/></svg></span><div id="addrText">Gijduvon tumani, Sarvarida<small>Ish vaqti: 08:00–21:00</small></div></a>
       <a href="#" id="tgLink" hidden><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z"/></svg></span><div>Telegram<small id="tgText"></small></div></a>
+      <a href="#" id="waLink" hidden><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1.500-4.500A8 8 0 1112 20a8 8 0 01-3.500-.8z"/></svg></span><div>WhatsApp<small id="waText"></small></div></a>
       <a href="#" id="privLink"><span class="round"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/></svg></span><div>Maxfiylik siyosati<small>Ma'lumotlaringiz qanday saqlanadi</small></div></a>
     </div>
     <div class="card" id="aboutCard" hidden><b>Biz haqimizda</b><p class="mut" id="aboutTxt" style="white-space:pre-line"></p></div>
@@ -337,7 +340,7 @@ async function api(path,data){
     const j=await r.json(); if(!r.ok||!j.ok)throw new Error(j.error||r.status); return j}
   finally{clearTimeout(t)}}
 const S0=(id,n,p,d,u,img,sizes)=>({id,n,p,d:d||'1 dona',u:u||'ta',img:img??id,sizes:sizes||[]});
-const DEF={orderOn:true,closedMsg:'',slotsOn:false,slots:[],geoOn:false,rateOn:false,smsOn:false,slides:[],about:'',insta:'',telegram:'',appName:'Toza Gilam',slogan:'Gilam yuvish xizmati',color:'#d5151d',bonusOn:true,bonus:50000,bonusMin:100000,phone:'+998938418900',hours:'08:00–21:00',days:'6–7',areas:['Gijduvon','Uchquduq'],
+const DEF={wa:'',notice:'',orderOn:true,closedMsg:'',slotsOn:false,slots:[],geoOn:false,rateOn:false,smsOn:false,slides:[],about:'',insta:'',telegram:'',appName:'Toza Gilam',slogan:'Gilam yuvish xizmati',color:'#d5151d',bonusOn:true,bonus:50000,bonusMin:100000,phone:'+998938418900',hours:'08:00–21:00',days:'6–7',areas:['Gijduvon','Uchquduq'],
  promos:[{title:'Yangi yil aksiyasi!',big:'10–30% chegirma',text:'Barcha xizmatlarimizda!',pct:0}],
  services:[S0('gilam','Gilam',12000,'1 m² uchun','m²'),S0('adyol','Adyol',60000),S0('korpa',"Ko'rpa",70000,0,0,'adyol'),
   S0('korpacha',"Ko'rpacha",40000,0,0,0,[['2 m',40000],['2,5 m',45000],['3 m',50000]]),S0('yostiq','Yostiq',30000),
@@ -467,6 +470,7 @@ function bonusText(){return bonus?`<b>Sizning bonusingiz</b><span class="price">
   :`<b>Bonus dasturi</b><span class="mut">Bonuslar shu yerda ko'rinadi.</span>`}
 const defArea=()=>CFG.areas.includes(CFG.defArea)?CFG.defArea:CFG.areas[0];
 const curArea=()=>CFG.areas.includes(me.area)?me.area:defArea();
+const HRS=()=>branch().h||CFG.hours;
 const branch=()=>(CFG.branches&&CFG.branches[curArea()])||{};
 const ADDR0=()=>$('#addrText').dataset.o||($('#addrText').dataset.o=$('#addrText').innerHTML);
 const APK='https://github.com/alisherjon199579-hash/Toza-gilam-app/releases/download/mijoz/toza-gilam-mijoz.apk';
@@ -487,10 +491,10 @@ function applyCfg(){
   $$('a[href^="tel:"]').forEach(a=>a.href='tel:'+PHONE);
   $('#telText').textContent=fmtPhone();
   if($('#slideDays'))$('#slideDays').textContent=`Buyurtmangiz ${CFG.days} kunda tayyor`;
-  if($('#slideHours'))$('#slideHours').textContent=`Har kuni ${CFG.hours}`;
-  $('#hours').textContent=CFG.hours;
+  if($('#slideHours'))$('#slideHours').textContent=`Har kuni ${HRS()}`;
+  $('#hours').textContent=HRS();
   {const b=branch(),el=$('#addrText'),lk=$('#addrLink');
-   if(b.a){el.innerHTML=`<span data-notr>${esc(b.a)}</span><small>${esc(CFG.hours)}</small>`;lk.href='geo:0,0?q='+encodeURIComponent(b.a);lk.hidden=false}
+   if(b.a){el.innerHTML=`<span data-notr>${esc(b.a)}</span><small>${esc(HRS())}</small>`;lk.href='geo:0,0?q='+encodeURIComponent(b.a);lk.hidden=false}
    else{el.innerHTML=ADDR0();lk.href='geo:0,0?q=Sarvarida,Gijduvon';lk.hidden=curArea()!==defArea()}}
   $('#area').innerHTML=CFG.areas.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
   $('#area').value=curArea();
@@ -520,8 +524,11 @@ function brand(){
   if(sd.length&&k!==slKey){slKey=k;
     $('#slides').innerHTML=sd.map(s=>`<div class="slide"><img src="img/hero.jpg" alt=""><span>${esc(s.tag||'')}</span><h1>${esc(s.title)}</h1><div class="tags"><i style="font-style:normal">✓ Toza</i><i style="font-style:normal">⚡ Tez</i><i style="font-style:normal">❧ Xavfsiz</i></div><button class="cta" data-go="services">Buyurtma berish →</button></div>`).join('');
     $('#dots').innerHTML=sd.map((_,i)=>`<i${i?'':' class="on"'}></i>`).join('')}
-  const ins=CFG.insta||'';if(/^https:\/\//.test(ins)){$('#instaLink').href=ins;$('#instaLink small').textContent=ins.replace(/^https:\/\/(www\.)?instagram\.com\//,'').replace(/\/$/,'')}
-  const tg=CFG.telegram||'';$('#tgLink').hidden=!/^https:\/\//.test(tg);if(!$('#tgLink').hidden){$('#tgLink').href=tg;$('#tgText').textContent=tg.replace(/^https:\/\//,'')}
+  const bb=branch(),ins=bb.i||CFG.insta||'';
+  $('#instaLink').hidden=!/^https:\/\//.test(ins);if(!$('#instaLink').hidden){$('#instaLink').href=ins;$('#instaLink small').textContent='@'+ins.replace(/^https:\/\/(www\.)?instagram\.com\//,'').replace(/\/$/,'')}
+  const tg=bb.t||CFG.telegram||'';$('#tgLink').hidden=!/^https:\/\//.test(tg);if(!$('#tgLink').hidden){$('#tgLink').href=tg;$('#tgText').textContent='@'+tg.replace(/^https:\/\/t\.me\//,'')}
+  const wa=digits(CFG.wa||'');$('#waLink').hidden=wa.length!==9;if(wa.length===9){$('#waLink').href='https://wa.me/998'+wa;$('#waText').textContent=('+998'+wa).replace(/^\+998(\d\d)(\d{3})(\d\d)(\d\d)$/,'+998 $1 $2 $3 $4')}
+  $('#noticeBar').classList.toggle('on',!!CFG.notice);$('#noticeTxt').textContent=CFG.notice||'';
   $('#aboutCard').hidden=!CFG.about;$('#aboutTxt').textContent=CFG.about||'';
   $('#privLink').href=CRM+'/ilova-privacy';
   const closed=CFG.orderOn===false;$('#closedBar').classList.toggle('on',closed);$('#closedTxt').textContent=CFG.closedMsg||"Hozircha buyurtma qabul qilinmayapti";

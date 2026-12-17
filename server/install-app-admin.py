@@ -29,7 +29,7 @@ DEFAULT = {
     'phone': '+998938418900', 'hours': '08:00–21:00', 'days': '6–7', 'areas': ['Gijduvon', 'Uchquduq'], 'branches': {}, 'defArea': '',
     'refOn': True, 'refBonus': 20000, 'refMax': 20,
     'appName': 'Toza Gilam', 'slogan': 'Gilam yuvish xizmati', 'color': '#d5151d', 'slides': [], 'about': '',
-    'insta': 'https://www.instagram.com/gilam_yuvish_korxonasii', 'telegram': '',
+    'insta': 'https://www.instagram.com/gilam_yuvish_korxonasii', 'telegram': '', 'wa': '', 'notice': '',
     'orderOn': True, 'closedMsg': '', 'slotsOn': True, 'slots': ['09:00–12:00', '12:00–15:00', '15:00–18:00', '18:00–21:00'],
     'geoOn': True, 'rateOn': True,
     'promos': [{'title': 'Yangi yil aksiyasi!', 'big': '10–30% chegirma', 'text': 'Barcha xizmatlarimizda!', 'pct': 0, 'on': True}],
@@ -101,6 +101,23 @@ def config(srv):
     return c
 
 
+def social(v, kind):
+    """Instagram/Telegram manzilini tartibga keltiradi: @nom, nom, t.me/nom yoki to'liq havola qabul qilinadi."""
+    v = clean(v, 120).strip()
+    if not v:
+        return ''
+    host = {'i': ('instagram.com', 'www.instagram.com'), 't': ('t.me', 'telegram.me', 'telegram.dog')}[kind]
+    m = re.match(r'^(?:https?://)?(?:(?:www\.)?([a-z0-9.]+)/)?@?([A-Za-z0-9_.+-]{3,64})/?(?:\?.*)?$', v)
+    if not m:
+        return ''
+    h = (m.group(1) or '').lower()
+    if h and h not in host and 'www.' + h not in host:
+        return ''
+    if not h and '/' in v.replace('://', ''):
+        return ''
+    return ('https://www.instagram.com/' if kind == 'i' else 'https://t.me/') + m.group(2)
+
+
 def check_config(d):
     c = {'bonusOn': bool(d.get('bonusOn')), 'bonus': money(d.get('bonus'), 10000000), 'bonusMin': money(d.get('bonusMin')),
          'phone': '+' + (phone998(d.get('phone')) or DEFAULT['phone'][1:]), 'hours': clean(d.get('hours'), 30), 'days': clean(d.get('days'), 20),
@@ -112,8 +129,9 @@ def check_config(d):
         b = bd.get(a)
         if isinstance(b, dict):
             ph, ad = phone998(b.get('p')), clean(b.get('a'), 80)
-            if ph or ad:
-                c['branches'][a] = {'p': '+' + ph if ph else '', 'a': ad}
+            ig, tg, hr = social(b.get('i'), 'i'), social(b.get('t'), 't'), clean(b.get('h'), 30)
+            if ph or ad or ig or tg or hr:
+                c['branches'][a] = {'p': '+' + ph if ph else '', 'a': ad, 'i': ig, 't': tg, 'h': hr}
     da = clean(d.get('defArea'), 30)
     c['defArea'] = da if da in c['areas'] else ''
     # do'st taklif qilish
@@ -128,9 +146,10 @@ def check_config(d):
     c['slides'] = [{'tag': clean(s.get('tag'), 40), 'title': clean(s.get('title'), 80)} for s in (d.get('slides') or [])[:5]
                    if isinstance(s, dict) and clean(s.get('title'), 80)]
     c['about'] = clean(d.get('about'), 600)
-    for k in ('insta', 'telegram'):
-        u = clean(d.get(k), 120)
-        c[k] = u if u.startswith('https://') else ''
+    c['insta'], c['telegram'] = social(d.get('insta'), 'i'), social(d.get('telegram'), 't')
+    wa = phone998(d.get('wa'))
+    c['wa'] = '+' + wa if wa else ''
+    c['notice'] = clean(d.get('notice'), 160)
     # buyurtma qoidalari
     c['orderOn'] = bool(d.get('orderOn', True))
     c['closedMsg'] = clean(d.get('closedMsg'), 160)
@@ -933,7 +952,7 @@ function msg(t){const m=$('#msg');m.textContent=t;m.hidden=false;clearTimeout(m.
 async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'X-CRM':'1','Content-Type':'application/json'},body:JSON.stringify(body||{})});
   const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||r.status);e.code=r.status;throw e}return j}
 async function load(path,body){
-  try{D=await api(path||'/api/appadmin/data',body);if(!dirty){C=D.cfg;C.brs=C.areas.map(n=>({n,p:((C.branches||{})[n]||{}).p||'',a:((C.branches||{})[n]||{}).a||''}))}$('#login').hidden=true;$('#app').hidden=false;draw();return true}
+  try{D=await api(path||'/api/appadmin/data',body);if(!dirty){C=D.cfg;C.brs=C.areas.map(n=>{const b=(C.branches||{})[n]||{};return {n,p:b.p||'',a:b.a||'',i:b.i||'',t:b.t||'',h:b.h||''}})}$('#login').hidden=true;$('#app').hidden=false;draw();return true}
   catch(e){if(e.code===401||e.code===403){$('#app').hidden=true;$('#login').hidden=false;if(e.code===403)msg('Bu panel faqat rahbar uchun')}else msg("Xato. Internetni tekshiring.");return false}}
 const TABS={users:'Mijozlar',bonus:'Bonus',promos:'Aksiyalar',services:'Narxlar',look:"Ko'rinish",order:'Buyurtma',set:'Sozlamalar',news:'Reklama',rev:'Sharhlar',safe:'Xavfsizlik'};
 const F=(label,path,v,type)=>`<label>${label}</label><input data-f="${path}" value="${esc(v)}" ${type==='n'?'type="number" inputmode="numeric"':''}>`;
@@ -948,8 +967,8 @@ function draw(){
   if(tab==='bonus')h=`<div class="card">${CK('Yangi mijozga bonus berilsin','bonusOn',C.bonusOn)}${F("Har bir yangi nomerga bonus (so'm)",'bonus',C.bonus,'n')}${F("Bonus ishlashi uchun eng kam zakaz (so'm)",'bonusMin',C.bonusMin,'n')}<p class="mut">Bonus bir nomerga bir marta beriladi va ilovadan buyurtma berilganda zakaz summasidan ayriladi. Telegram botdagi mijozlarga bu bonus berilmaydi.</p></div><div class="card"><b>Do'stlarni taklif qilish</b>${CK("Do'st taklif qilish yoqilgan",'refOn',C.refOn)}${F("Taklif qilgan mijozga bonus (so'm)",'refBonus',C.refBonus,'n')}${F("Bitta mijoz ko'pi bilan nechta do'st taklif qila oladi",'refMax',C.refMax,'n')}<p class="mut">Do'st ilovaga kirganda taklif qilgan odamning raqamini yozadi. Do'stining birinchi buyurtmasi yetkazib berilgach, bonus taklif qilgan mijozga qo'shiladi. Taklif qilingan: <b>${s.invited||0}</b>, bonus berilgan: <b>${s.refPaid||0}</b>.</p></div><div class="card"><b>Hamma ulanganlarga qo'shimcha bonus</b>${'<label>Summa (so\'m)</label><input id="allsum" type="number" inputmode="numeric">'}<button class="btn alt" id="all">Hammaga qo'shish</button></div>`;
   if(tab==='promos')h=C.promos.map((p,i)=>`<div class="card">${CK("Ilovada ko'rinsin",'promos.'+i+'.on',p.on)}${F('Sarlavha','promos.'+i+'.title',p.title)}${F('Katta yozuv','promos.'+i+'.big',p.big)}${F('Izoh','promos.'+i+'.text',p.text)}${F('Ilova buyurtmasiga avtomatik chegirma, % (0 = yo\'q)','promos.'+i+'.pct',p.pct,'n')}<button class="btn alt" data-del="promos.${i}">O'chirish</button></div>`).join('')+'<button class="btn alt" data-new="promos">+ Yangi aksiya</button>';
   if(tab==='services')h=C.services.map((x,i)=>{const k='services.'+i+'.';return `<div class="card">${CK("Ilovada ko'rinsin",k+'on',x.on)}${F('Nomi',k+'n',x.n)}<div class="row2"><div>${x.sizes.length?'<label>Narx</label><div class="mut">o\'lchamlarda</div>':F("Narx (0 = kelishiladi)",k+'p',x.p,'n')}</div><div><label>O'lchov</label><select data-f="${k}u"><option value="ta" ${x.u!=='m²'?'selected':''}>dona</option><option value="m²" ${x.u==='m²'?'selected':''}>m²</option></select></div></div>${F('Narx yonidagi yozuv',k+'d',x.d)}<label>Rasm</label><select data-f="${k}img">${IMG.map(m=>`<option value="${m}" ${x.img===m?'selected':''}>${m||'rasmsiz'}</option>`).join('')}</select><label>O'lchamlar (har qatorda: 2 m=40000)</label><textarea rows="${Math.max(1,x.sizes.length)}" data-sizes="${i}">${esc(x.sizes.map(z=>z[0]+'='+z[1]).join('\n'))}</textarea><button class="btn alt" data-del="services.${i}">O'chirish</button></div>`}).join('')+'<button class="btn alt" data-new="services">+ Yangi xizmat</button>';
-  if(tab==='set')h=`<div class="card">${F('Asosiy telefon raqam (filialning raqami yozilmagan bo\'lsa shu ko\'rinadi)','phone',C.phone)}${F('Ish vaqti','hours',C.hours)}${F('Necha kunda tayyor','days',C.days)}<label>Ilovaga birinchi kirganda ko'rinadigan shahar</label><select data-f="defArea"><option value="">G'ijduvon (avtomatik)</option>${C.brs.filter(b=>b.n.trim()).map(b=>`<option ${C.defArea===b.n.trim()?'selected':''}>${esc(b.n.trim())}</option>`).join('')}</select></div><b>Filiallar (shaharlar)</b><p class="mut">Mijoz ilovada shaharni tanlaganda shu shaharning raqami va manzili ko'rinadi.</p>`+C.brs.map((b,i)=>`<div class="card"><label style="margin-top:0">Shahar nomi</label><input data-br="${i}.n" value="${esc(b.n)}"><label>Shu filialning telefon raqami</label><input data-br="${i}.p" type="tel" value="${esc(b.p)}" placeholder="+998 90 123 45 67"><label>Manzil (shart emas)</label><input data-br="${i}.a" value="${esc(b.a)}"><button class="btn alt" data-delbr="${i}">O'chirish</button></div>`).join('')+'<button class="btn alt" data-newbr="1">+ Filial qo\'shish</button>';
-  if(tab==='look')h=`<div class="card">${F('Ilova nomi','appName',C.appName)}${F('Nom ostidagi yozuv','slogan',C.slogan)}<label>Asosiy rang</label><input type="color" data-f="color" value="${esc(C.color)}" style="height:46px;padding:4px">${F('Instagram havolasi (https://...)','insta',C.insta)}${F('Telegram havolasi (https://t.me/...)','telegram',C.telegram)}${T("Biz haqimizda (ilova menyusida ko'rinadi)",'about',C.about,4)}</div><b>Bosh sahifa bannerlari</b><p class="mut">Bo'sh qoldirsangiz, standart bannerlar chiqadi.</p>`+C.slides.map((s,i)=>`<div class="card">${F('Kichik yozuv','slides.'+i+'.tag',s.tag)}${F('Katta yozuv','slides.'+i+'.title',s.title)}<button class="btn alt" data-del="slides.${i}">O'chirish</button></div>`).join('')+(C.slides.length<5?'<button class="btn alt" data-new="slides">+ Banner qo\'shish</button>':'');
+  if(tab==='set')h=`<div class="card">${F('Asosiy telefon raqam (filialning raqami yozilmagan bo\'lsa shu ko\'rinadi)','phone',C.phone)}${F('Ish vaqti','hours',C.hours)}${F('Necha kunda tayyor','days',C.days)}<label>Ilovaga birinchi kirganda ko'rinadigan shahar</label><select data-f="defArea"><option value="">G'ijduvon (avtomatik)</option>${C.brs.filter(b=>b.n.trim()).map(b=>`<option ${C.defArea===b.n.trim()?'selected':''}>${esc(b.n.trim())}</option>`).join('')}</select></div><b>Filiallar (shaharlar)</b><p class="mut">Mijoz ilovada shaharni tanlaganda shu shaharning raqami va manzili ko'rinadi.</p>`+C.brs.map((b,i)=>`<div class="card"><label style="margin-top:0">Shahar nomi</label><input data-br="${i}.n" value="${esc(b.n)}"><label>Shu filialning telefon raqami</label><input data-br="${i}.p" type="tel" value="${esc(b.p)}" placeholder="+998 90 123 45 67"><label>Manzil (shart emas)</label><input data-br="${i}.a" value="${esc(b.a)}"><label>Ish vaqti (bo'sh bo'lsa umumiy ish vaqti)</label><input data-br="${i}.h" value="${esc(b.h)}" placeholder="08:00–21:00"><label>Instagram (@nom yoki havola; bo'sh bo'lsa umumiy)</label><input data-br="${i}.i" value="${esc(b.i)}" placeholder="@buxoro_gilam" autocapitalize="none"><label>Telegram (@nom yoki havola; bo'sh bo'lsa umumiy)</label><input data-br="${i}.t" value="${esc(b.t)}" placeholder="@buxoro_gilam" autocapitalize="none"><button class="btn alt" data-delbr="${i}">O'chirish</button></div>`).join('')+'<button class="btn alt" data-newbr="1">+ Filial qo\'shish</button>';
+  if(tab==='look')h=`<div class="card">${F('Ilova nomi','appName',C.appName)}${F('Nom ostidagi yozuv','slogan',C.slogan)}<label>Asosiy rang</label><input type="color" data-f="color" value="${esc(C.color)}" style="height:46px;padding:4px">${F('Instagram (@nom yoki havola)','insta',C.insta)}${F('Telegram (@nom yoki havola)','telegram',C.telegram)}${F('WhatsApp raqam (ixtiyoriy)','wa',C.wa)}${F('Bosh sahifadagi e\'lon (bo\'sh bo\'lsa ko\'rinmaydi)','notice',C.notice)}${T("Biz haqimizda (ilova menyusida ko'rinadi)",'about',C.about,4)}</div><b>Bosh sahifa bannerlari</b><p class="mut">Bo'sh qoldirsangiz, standart bannerlar chiqadi.</p>`+C.slides.map((s,i)=>`<div class="card">${F('Kichik yozuv','slides.'+i+'.tag',s.tag)}${F('Katta yozuv','slides.'+i+'.title',s.title)}<button class="btn alt" data-del="slides.${i}">O'chirish</button></div>`).join('')+(C.slides.length<5?'<button class="btn alt" data-new="slides">+ Banner qo\'shish</button>':'');
   if(tab==='order')h=`<div class="card">${CK("Buyurtma qabul qilinsin (o'chirilsa, ilovada buyurtma berib bo'lmaydi)",'orderOn',C.orderOn)}${F("Yopiq bo'lganda mijozga xabar",'closedMsg',C.closedMsg)}</div><div class="card">${CK('Olib ketish vaqtini tanlash','slotsOn',C.slotsOn)}<label>Vaqt oralig'i (har qatorda bittadan)</label><textarea rows="5" data-list="slots">${esc(C.slots.join('\n'))}</textarea></div><div class="card">${CK('«Joylashuvni yuborish» tugmasi','geoOn',C.geoOn)}${CK('Yetkazilgandan keyin baholash','rateOn',C.rateOn)}</div>`;
   if(tab==='rev')h=`<div class="stats"><div><b>${D.rateAvg||0}</b><span>o'rtacha baho</span></div><div><b>${D.rateN||0}</b><span>baho soni</span></div></div>`+((D.rates||[]).map(r=>`<div class="card"><div class="row"><b>${'★'.repeat(r.stars)}${'☆'.repeat(5-r.stars)}</b><span class="mut">${day(r.ts*1000)}</span></div><div>${esc(r.text)||'<span class="mut">izohsiz</span>'}</div><div class="mut">№${esc(r.no)} · ${esc(r.name)} · <a href="tel:+${esc(r.phone)}">+${esc(r.phone)}</a></div></div>`).join('')||'<div class="card mut">Hali baho yo\'q.</div>');
   if(tab==='safe'){const m=D.sms;h=`<div class="card"><b>Raqamni SMS kod bilan tasdiqlash</b><p class="mut">Yoqilsa, mijoz birovning raqami bilan kira olmaydi. SMS xizmati: Eskiz (eskiz.uz). Eskiz'da ro'yxatdan o'tib, SMS matni shablonini tasdiqlating.</p><label>Eskiz email</label><input id="se" value="${esc(m.email)}" autocapitalize="none"><label>Eskiz parol ${m.hasPass?'(saqlangan; o\'zgartirmasangiz bo\'sh qoldiring)':''}</label><input id="sp" type="password" autocomplete="new-password"><label>Jo'natuvchi nomi (odatda 4546)</label><input id="sf" value="${esc(m.from)}" placeholder="4546"><label>SMS matni ({kod} o'rniga kod yoziladi)</label><input id="st" value="${esc(m.text)}"><label><input type="checkbox" id="son" ${m.on?'checked':''} ${m.tested?'':'disabled'}>Tasdiqlashni yoqish ${m.tested?'':'(avval sinov SMS yuboring)'}</label><button class="btn" id="ssave">Saqlash</button><label>Sinov uchun o'z raqamingiz</label><input id="sph" type="tel" placeholder="+998 90 123 45 67"><button class="btn alt" id="stest">Sinov SMS yuborish</button><p class="mut">Holat: <b>${m.on?'YOQILGAN':"o'chiq"}</b> · sinov: ${m.tested?"o'tgan":"o'tmagan"} · yuborilgan: ${m.sent} · xato: ${m.fail}${m.err?'<br>Oxirgi xato: '+esc(m.err):''}</p></div><div class="card"><b>Hisobni o'chirish so'rovlari</b>${(D.delreqs||[]).map(r=>`<div class="row" style="margin-top:8px"><span>+${esc(r.phone)} · ${day(r.ts*1000)}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-udel="${esc(r.phone)}">O'chirish</button></div>`).join('')||'<p class="mut">So\'rov yo\'q.</p>'}</div><div class="card"><b>Havolalar (Play Market uchun)</b><p class="mut"><a href="/ilova-privacy" target="_blank">Maxfiylik siyosati</a><br><a href="/ilova-delete" target="_blank">Hisobni o'chirish sahifasi</a></p></div>`}
@@ -972,8 +991,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   else if(b.dataset.del){const [k,i]=b.dataset.del.split('.');if(confirm("O'chirilsinmi?")){C[k].splice(+i,1);dirty=true;draw();msg("«Saqlash»ni bosing")}}
   else if(b.dataset.new){C[b.dataset.new].push(b.dataset.new==='promos'?{title:'',big:'',text:'',pct:0,on:true}:b.dataset.new==='slides'?{tag:'',title:''}:{id:'',n:'',d:'1 dona',p:0,u:'ta',img:'',sizes:[],on:true});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
   else if(b.dataset.delbr){if(C.brs.length>1&&confirm("O'chirilsinmi?")){C.brs.splice(+b.dataset.delbr,1);dirty=true;draw();msg("«Saqlash»ni bosing")}}
-  else if(b.dataset.newbr){C.brs.push({n:'',p:'',a:''});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
-  else if(b.id==='save'){C.areas=C.brs.map(x=>x.n.trim()).filter(Boolean);C.branches={};C.brs.forEach(x=>{const n=x.n.trim();if(n&&(x.p.trim()||x.a.trim()))C.branches[n]={p:x.p,a:x.a}});dirty=false;if(await load('/api/appadmin/save',{cfg:C,notify}))msg('Saqlandi. Mijozlar ilovani ochganda ko\'radi.');else dirty=true}
+  else if(b.dataset.newbr){C.brs.push({n:'',p:'',a:'',i:'',t:'',h:''});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
+  else if(b.id==='save'){C.areas=C.brs.map(x=>x.n.trim()).filter(Boolean);C.branches={};C.brs.forEach(x=>{const n=x.n.trim();if(n&&(x.p.trim()||x.a.trim()||x.i.trim()||x.t.trim()||x.h.trim()))C.branches[n]={p:x.p,a:x.a,i:x.i,t:x.t,h:x.h}});dirty=false;if(await load('/api/appadmin/save',{cfg:C,notify}))msg('Saqlandi. Mijozlar ilovani ochganda ko\'radi.');else dirty=true}
   else if(b.dataset.bonus){const v=prompt('Bu mijozning bonusi (so\'m):',b.dataset.now);if(v!==null&&/^\d+$/.test(v.trim())&&await load('/api/appadmin/bonus',{phone:b.dataset.bonus,sum:+v}))msg('Saqlandi')}
   else if(b.dataset.udel){if(confirm("Bu mijozning ilovadagi ma'lumotlari (ism, manzil, bonus, baho) butunlay o'chirilsinmi?")&&await load('/api/appadmin/user',{phone:b.dataset.udel,del:true}))msg("O'chirildi")}
   else if(b.id==='ssave'){if(await load('/api/appadmin/sms',{email:$('#se').value,pass:$('#sp').value,from:$('#sf').value,text:$('#st').value,on:$('#son').checked}))msg('Saqlandi')}
