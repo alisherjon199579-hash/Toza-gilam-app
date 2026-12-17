@@ -21,6 +21,7 @@ final class Updater {
     static volatile int latest;
 
     static boolean available() {
+        if (BuildConfig.PLAY) return false; // Play Market o'zi yangilaydi
         return latest > BuildConfig.VERSION_CODE;
     }
 
@@ -29,6 +30,7 @@ final class Updater {
     }
 
     static void check(final Callback cb) {
+        if (BuildConfig.PLAY) return;
         new Thread(new Runnable() {
             @Override
             public void run() {

@@ -87,6 +87,7 @@ public class NewsJob extends JobService {
     }
 
     private void checkVersion() {
+        if (BuildConfig.PLAY) return;
         int v = Updater.fetch();
         if (v <= BuildConfig.VERSION_CODE || v == prefs(this).getInt("ver", 0)) return;
         String lang = prefs(this).getString("lang", "uz");

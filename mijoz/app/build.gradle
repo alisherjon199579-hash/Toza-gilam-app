@@ -2,14 +2,17 @@ plugins {
     id 'com.android.application'
 }
 
+def play = project.hasProperty('play')
+
 android {
     namespace 'uz.tozagilam.mijoz'
-    compileSdk 34
+    compileSdk play ? 35 : 34
 
     defaultConfig {
         applicationId 'uz.tozagilam.mijoz'
         minSdk 21
-        targetSdk 34
+        targetSdk play ? 35 : 34
+        buildConfigField 'boolean', 'PLAY', play ? 'true' : 'false'
         versionCode project.hasProperty('verCode') ? project.verCode.toInteger() : 1
         versionName "1.0." + (project.hasProperty('verCode') ? project.verCode : "1")
     }
@@ -28,8 +31,22 @@ android {
         }
     }
 
+    signingConfigs {
+        upload {
+            if (System.getenv('UPLOAD_KEYSTORE')) {
+                storeFile file(System.getenv('UPLOAD_KEYSTORE'))
+                storePassword System.getenv('UPLOAD_STORE_PASSWORD')
+                keyAlias 'upload'
+                keyPassword System.getenv('UPLOAD_STORE_PASSWORD')
+            }
+        }
+    }
+
     buildTypes {
         debug { signingConfig signingConfigs.shared }
+        release {
+            if (System.getenv('UPLOAD_KEYSTORE')) signingConfig signingConfigs.upload
+        }
     }
 
     lint {

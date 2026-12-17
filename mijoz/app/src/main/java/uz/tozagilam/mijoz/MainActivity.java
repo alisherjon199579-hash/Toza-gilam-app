@@ -99,6 +99,15 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        // Android 15 (targetSdk 35): ilova butun ekranga chiqadi, shuning uchun tizim panellari va klaviatura uchun joy qoldiramiz
+        web.setOnApplyWindowInsetsListener((v, in) -> {
+            int top = in.getSystemWindowInsetTop(), bottom = in.getSystemWindowInsetBottom();
+            if (Build.VERSION.SDK_INT >= 30) {
+                bottom = Math.max(bottom, in.getInsets(android.view.WindowInsets.Type.ime()).bottom);
+            }
+            v.setPadding(in.getSystemWindowInsetLeft(), top, in.getSystemWindowInsetRight(), bottom);
+            return in;
+        });
         setContentView(web);
         try {
             NewsJob.schedule(this);

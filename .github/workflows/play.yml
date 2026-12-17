@@ -1,0 +1,46 @@
+name: Toza Gilam Play Market (AAB)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Kalitni tayyorlash
+        env:
+          KEY_B64: ${{ secrets.UPLOAD_KEYSTORE_B64 }}
+          KEY_PASS: ${{ secrets.UPLOAD_STORE_PASSWORD }}
+        run: |
+          if [ -z "$KEY_B64" ] || [ -z "$KEY_PASS" ]; then
+            echo "::warning::Yuklash kaliti sirlari yo'q: SINOV fayli yig'iladi, Play'ga yuklab bo'lmaydi"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/upload.jks" -storetype PKCS12 -alias upload -keyalg RSA -keysize 2048 -validity 100 -storepass sinov123 -keypass sinov123 -dname "CN=sinov"
+            echo "UPLOAD_STORE_PASSWORD=sinov123" >> "$GITHUB_ENV"
+            echo "AAB_NAME=toza-gilam-play-SINOV.aab" >> "$GITHUB_ENV"
+          else
+            echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            echo "UPLOAD_STORE_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+            echo "AAB_NAME=toza-gilam-play.aab" >> "$GITHUB_ENV"
+          fi
+          echo "UPLOAD_KEYSTORE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+      - name: Play uchun sozlash (o'zi yangilash ruxsati olib tashlanadi)
+        run: sed -i '/REQUEST_INSTALL_PACKAGES/d' mijoz/app/src/main/AndroidManifest.xml
+      - name: AAB yig'ish
+        run: gradle -p mijoz bundleRelease --no-daemon -Pplay -PverCode=$(( ${{ github.run_number }} + 100 ))
+      - name: Faylni tayyorlash
+        run: cp mijoz/app/build/outputs/bundle/release/app-release.aab "$AAB_NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toza-gilam-play-aab
+          path: ${{ env.AAB_NAME }}
