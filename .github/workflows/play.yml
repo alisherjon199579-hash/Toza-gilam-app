@@ -47,3 +47,13 @@ jobs:
         with:
           name: toza-gilam-play-aab
           path: ${{ env.AAB_NAME }}
+      - name: Tekshirish
+        run: |
+          unzip -p "$AAB_NAME" base/manifest/AndroidManifest.xml | strings -el | grep -E "permission\.|targetSdk|uz\.tozagilam" | sort -u || true
+          unzip -l "$AAB_NAME" | grep -E "assets/index.html|classes.dex" || true
+      - name: Yuklab olish uchun qo'yish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete play --yes --cleanup-tag || true
+          gh release create play "$AAB_NAME" --target "$GITHUB_SHA" --title "Play Market fayli (${{ github.run_number }})" --notes "AAB: Play Console'ga yuklash uchun."
