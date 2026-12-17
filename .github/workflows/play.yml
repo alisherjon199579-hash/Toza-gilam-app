@@ -1,7 +1,10 @@
 name: Toza Gilam Play Market (AAB)
 
 on:
-  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/play.yml'
+      - 'play-build.txt'
 
 permissions:
   contents: write
