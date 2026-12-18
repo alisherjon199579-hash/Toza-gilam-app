@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "383203509730",
+    "project_id": "toza-gilam-3e8b1",
+    "storage_bucket": "toza-gilam-3e8b1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:383203509730:android:aaf8efc910186e18d6e5bb",
+        "android_client_info": {
+          "package_name": "uz.tozagilam.mijoz"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC-xXHC1uo1YFyKb16ZfsGd1hTQaGdUIE4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
