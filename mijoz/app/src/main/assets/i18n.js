@@ -163,6 +163,7 @@ function tr(s,lang){
   let out=D[t]?D[t][i]:null, x;
   if(out===null){
     if((x=t.match(/^(≈ )?([\d ]+) so'm$/)))out=(x[1]||'')+x[2]+' '+one("so'm");
+    else if((x=t.match(/^Qayta yuborish \((\d+)\)$/)))out=(i?'Resend (':'Отправить ещё раз (')+x[1]+')';
     else if((x=t.match(/^Har kuni (.+)$/)))out=(i?'Daily ':'Ежедневно ')+x[1];
     else if((x=t.match(/^Buyurtmangiz (.+) kunda tayyor$/)))out=i?`Your order is ready in ${x[1]} days`:`Заказ готов за ${x[1]} дней`;
     else if((x=t.match(/^Holatini bilish uchun (.+) raqamiga qo'ng'iroq qiling\.$/)))out=i?`To check the status, call ${x[1]}.`:`Чтобы узнать статус, позвоните ${x[1]}.`;
