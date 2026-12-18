@@ -183,7 +183,45 @@ def news(srv):
         return []
 
 
-def add_news(srv, title, text, ad=False, img=None):
+CYR = {'sh': 'ш', 'ch': 'ч', 'yo': 'ё', 'yu': 'ю', 'ya': 'я', 'ye': 'е', "o'": 'ў', "g'": 'ғ', 'a': 'а', 'b': 'б', 'd': 'д', 'f': 'ф', 'g': 'г', 'h': 'ҳ',
+       'i': 'и', 'j': 'ж', 'k': 'к', 'l': 'л', 'm': 'м', 'n': 'н', 'o': 'о', 'p': 'п', 'q': 'қ', 'r': 'р', 's': 'с', 't': 'т', 'u': 'у', 'v': 'в', 'x': 'х',
+       'y': 'й', 'z': 'з', 'e': 'е', 'c': 'с', 'w': 'в', "'": 'ъ'}
+CYR_RE = re.compile(r"Toza Gilam|Instagram|SMS|m²|sh|ch|yo'|yo|yu|ya|ye|o'|g'|[a-z']", re.I)
+
+
+def cyr(t):
+    """O'zbek lotinini kirillga o'tkazadi (ilovadagi o'tkazish bilan bir xil)."""
+    t = (t or '').replace("SMS'", 'SMS')
+
+    def one(m):
+        w, low = m.group(0), m.group(0).lower()
+        if re.match(r'^(Toza Gilam|Instagram|SMS|m²)$', w, re.I):
+            return w
+        i = m.start()
+        prev = t[i - 1] if i else ''
+        out = 'йў' if low == "yo'" else ('э' if low == 'e' and not re.match(r"[a-z'’]", prev, re.I) else CYR.get(low))
+        if out is None:
+            return w
+        return out[0].upper() + out[1:] if w[0] != w[0].lower() else out
+    return CYR_RE.sub(one, t)
+
+
+def localize(items, lang):
+    """Reklamani mijoz tiliga moslaydi: ruscha/inglizcha matn bo'lsa shuni, bo'lmasa o'zbekchani beradi."""
+    out = []
+    for n in items:
+        m = dict(n)
+        tr = m.pop('tr', None) or {}
+        x = tr.get(lang) if lang in ('ru', 'en') and isinstance(tr, dict) else None
+        if x:
+            m['title'], m['text'] = x.get('t') or m['title'], x.get('x') or m['text']
+        elif lang == 'uzc':
+            m['title'], m['text'] = cyr(m['title']), cyr(m['text'])
+        out.append(m)
+    return out
+
+
+def add_news(srv, title, text, ad=False, img=None, tr=None):
     """Ilovani o'rnatganlarga bildirishnoma (ilova fonda tekshirib oladi)."""
     title, text = clean(title, 60), clean(text, 500)
     if not title and not img:
@@ -191,6 +229,8 @@ def add_news(srv, title, text, ad=False, img=None):
     old = news(srv)
     nid = max([int(time.time() * 1000)] + [n['id'] + 1 for n in old])
     item = {'id': nid, 'title': title, 'text': text}
+    if tr:
+        item['tr'] = tr
     if ad:
         item['ad'] = True
     if img:
@@ -685,7 +725,7 @@ def hello(srv, h, d):
                     bal = balance(srv, phone, bonus_orders(srv, phone))
         latest = news(srv)
     pub = dict(cfg, defArea=def_area(cfg), smsOn=son, services=[s for s in cfg['services'] if s['on']], promos=[p for p in cfg['promos'] if p['on']])
-    return reply(h, 200, {'ok': True, 'auth': okauth, 'config': pub, 'bonus': bal, 'news': latest, 'ref': refout})
+    return reply(h, 200, {'ok': True, 'auth': okauth, 'config': pub, 'bonus': bal, 'news': localize(latest, clean(d.get('lang'), 4)), 'ref': refout})
 
 
 def order(srv, h, d):
@@ -816,7 +856,12 @@ def admin(srv, h, path):
                     title, text, img = clean(d.get('title'), 60), clean(d.get('text'), 500), jpeg(d.get('img'))
                     if not title and not img or d.get('img') and not img:
                         return h.send(400, {'error': 'bad'})
-                    add_news(srv, title, text, True, img)
+                    tr = {}
+                    for lg in ('ru', 'en'):
+                        t2, x2 = clean(d.get(lg + 't'), 60), clean(d.get(lg + 'x'), 500)
+                        if t2 or x2:
+                            tr[lg] = {'t': t2, 'x': x2}
+                    add_news(srv, title, text, True, img, tr)
                     if d.get('tg') and srv.BOT.token():
                         chats, admins = srv.BOT.recipients(''), srv.BOT.admins()
                         if chats:
@@ -954,7 +999,7 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const som=n=>String(Math.round(n||0)).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+" so'm";
 const day=t=>new Date(t).toLocaleDateString('ru-RU'), IMG=['','gilam','adyol','korpacha','yostiq','mebel','parda','fasad','bruschatka'];
-let D, C, tab='users', q='', dirty=false, notify=true, pic='', ad={t:'',x:'',tg:true};
+let D, C, tab='users', q='', dirty=false, notify=true, pic='', ad={t:'',x:'',tg:true,rt:'',rx:'',et:'',ex:''};
 function msg(t){const m=$('#msg');m.textContent=t;m.hidden=false;clearTimeout(m.t);m.t=setTimeout(()=>m.hidden=true,2500)}
 async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'X-CRM':'1','Content-Type':'application/json'},body:JSON.stringify(body||{})});
   const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||r.status);e.code=r.status;throw e}return j}
@@ -979,13 +1024,13 @@ function draw(){
   if(tab==='order')h=`<div class="card">${CK("Buyurtma qabul qilinsin (o'chirilsa, ilovada buyurtma berib bo'lmaydi)",'orderOn',C.orderOn)}${F("Yopiq bo'lganda mijozga xabar",'closedMsg',C.closedMsg)}</div><div class="card">${CK('Olib ketish vaqtini tanlash','slotsOn',C.slotsOn)}<label>Vaqt oralig'i (har qatorda bittadan)</label><textarea rows="5" data-list="slots">${esc(C.slots.join('\n'))}</textarea></div><div class="card">${CK('«Joylashuvni yuborish» tugmasi','geoOn',C.geoOn)}${CK('Yetkazilgandan keyin baholash','rateOn',C.rateOn)}</div>`;
   if(tab==='rev')h=`<div class="stats"><div><b>${D.rateAvg||0}</b><span>o'rtacha baho</span></div><div><b>${D.rateN||0}</b><span>baho soni</span></div></div>`+((D.rates||[]).map(r=>`<div class="card"><div class="row"><b>${'★'.repeat(r.stars)}${'☆'.repeat(5-r.stars)}</b><span class="mut">${day(r.ts*1000)}</span></div><div>${esc(r.text)||'<span class="mut">izohsiz</span>'}</div><div class="mut">№${esc(r.no)} · ${esc(r.name)} · <a href="tel:+${esc(r.phone)}">+${esc(r.phone)}</a></div></div>`).join('')||'<div class="card mut">Hali baho yo\'q.</div>');
   if(tab==='safe'){const m=D.sms;h=`<div class="card"><b>Raqamni SMS kod bilan tasdiqlash</b><p class="mut">Yoqilsa, mijoz birovning raqami bilan kira olmaydi. SMS xizmati: Eskiz (eskiz.uz). Eskiz'da ro'yxatdan o'tib, SMS matni shablonini tasdiqlating. Tartib: 1) email va parolni yozib «Saqlash» bosing; 2) pastda o'z raqamingizga «Sinov SMS»; 3) SMS kelsa, yuqoridagi katakchani yoqib «Saqlash» bosing.</p><label>Eskiz email</label><input id="se" value="${esc(m.email)}" autocapitalize="none"><label>Eskiz parol ${m.hasPass?'(saqlangan; o\'zgartirmasangiz bo\'sh qoldiring)':''}</label><input id="sp" type="password" autocomplete="new-password"><label>Jo'natuvchi nomi (odatda 4546)</label><input id="sf" value="${esc(m.from)}" placeholder="4546"><label>SMS matni ({kod} o'rniga kod yoziladi)</label><input id="st" value="${esc(m.text)}"><label>Google Play tekshiruvchisi uchun sinov raqami (ixtiyoriy; shu raqamga SMS ketmaydi)</label><input id="sdp" type="tel" value="${esc(m.demo)}" placeholder="+998 99 000 00 00"><label>Sinov raqami uchun qat'iy 5 xonali kod</label><input id="sdc" inputmode="numeric" maxlength="5" value="${esc(m.demoCode)}" placeholder="12345"><label><input type="checkbox" id="son" ${m.on?'checked':''} ${m.tested?'':'disabled'}>Tasdiqlashni yoqish ${m.tested?'':'(avval sinov SMS yuboring)'}</label><button class="btn" id="ssave">Saqlash</button><label>Sinov uchun o'z raqamingiz</label><input id="sph" type="tel" placeholder="+998 90 123 45 67"><button class="btn alt" id="stest">Sinov SMS yuborish</button><p class="mut">Holat: <b>${m.on?'YOQILGAN':"o'chiq"}</b> · sinov: ${m.tested?"o'tgan":"o'tmagan"} · yuborilgan: ${m.sent} · xato: ${m.fail}${m.err?'<br>Oxirgi xato: '+esc(m.err):''}</p></div><div class="card"><b>Hisobni o'chirish so'rovlari</b>${(D.delreqs||[]).map(r=>`<div class="row" style="margin-top:8px"><span>+${esc(r.phone)} · ${day(r.ts*1000)}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-udel="${esc(r.phone)}">O'chirish</button></div>`).join('')||'<p class="mut">So\'rov yo\'q.</p>'}</div><div class="card"><b>Havolalar (Play Market uchun)</b><p class="mut"><a href="/ilova-privacy" target="_blank">Maxfiylik siyosati</a><br><a href="/ilova-delete" target="_blank">Hisobni o'chirish sahifasi</a></p></div>`}
-  if(tab==='news')h=`<div class="card"><b>Reklama yuborish</b><label>Rasm (shart emas)</label><input id="pf" type="file" accept="image/*">${pic?`<img src="${pic}" style="width:100%;border-radius:12px;margin-top:8px"><button class="btn alt" id="nopic">Rasmni olib tashlash</button>`:''}<label>Sarlavha</label><input id="nt" maxlength="60" value="${esc(ad.t)}"><label>Matn</label><textarea id="nx" rows="4" maxlength="500">${esc(ad.x)}</textarea><label><input type="checkbox" id="ntg" ${ad.tg?'checked':''}>Telegram botdagi mijozlarga ham (${D.tg||0} kishi)</label><button class="btn" id="send">Yuborish</button><p class="mut">Ilovada bosh sahifada ko'rinadi. Ilova yopiq bo'lsa, bildirishnoma 30 daqiqagacha (ba'zi telefonlarda kechroq) boradi.</p></div>`+(D.news||[]).map(n=>`<div class="card">${n.src?`<img src="${n.src}" style="width:100%;border-radius:10px">`:''}<b>${esc(n.title)}</b><div>${esc(n.text)}</div><div class="row"><span class="mut">${day(n.id)}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-ndel="${n.id}">O'chirish</button></div></div>`).join('');
+  if(tab==='news')h=`<div class="card"><b>Reklama yuborish</b><label>Rasm (shart emas)</label><input id="pf" type="file" accept="image/*">${pic?`<img src="${pic}" style="width:100%;border-radius:12px;margin-top:8px"><button class="btn alt" id="nopic">Rasmni olib tashlash</button>`:''}<label>Sarlavha</label><input id="nt" maxlength="60" value="${esc(ad.t)}"><label>Matn</label><textarea id="nx" rows="4" maxlength="500">${esc(ad.x)}</textarea><p class="mut">Boshqa tillar (shart emas). Ilovada rus tilini tanlagan mijozga ruscha, ingliz tilini tanlaganga inglizcha boradi. Bo'sh qoldirsangiz, o'zbekcha ketadi. Kirill o'zbekcha avtomatik.</p><label>Sarlavha (ruscha)</label><input id="rt" maxlength="60" value="${esc(ad.rt)}"><label>Matn (ruscha)</label><textarea id="rx" rows="3" maxlength="500">${esc(ad.rx)}</textarea><label>Sarlavha (inglizcha)</label><input id="et" maxlength="60" value="${esc(ad.et)}"><label>Matn (inglizcha)</label><textarea id="ex" rows="3" maxlength="500">${esc(ad.ex)}</textarea><label><input type="checkbox" id="ntg" ${ad.tg?'checked':''}>Telegram botdagi mijozlarga ham (${D.tg||0} kishi)</label><button class="btn" id="send">Yuborish</button><p class="mut">Ilovada bosh sahifada ko'rinadi. Ilova yopiq bo'lsa, bildirishnoma 30 daqiqagacha (ba'zi telefonlarda kechroq) boradi.</p></div>`+(D.news||[]).map(n=>`<div class="card">${n.src?`<img src="${n.src}" style="width:100%;border-radius:10px">`:''}<b>${esc(n.title)}</b><div>${esc(n.text)}</div><div class="row"><span class="mut">${day(n.id)}${n.tr&&n.tr.ru?' · RU':''}${n.tr&&n.tr.en?' · EN':''}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-ndel="${n.id}">O'chirish</button></div></div>`).join('');
   if(tab==='promos'||tab==='services')h=`<label style="margin:0 0 8px"><input type="checkbox" id="notify" ${notify?'checked':''}>Saqlaganda mijozlarga bildirishnoma yuborilsin</label>`+h;
   $('#app main').innerHTML=h; $('#save').hidden=['users','news','rev','safe'].includes(tab)}
 function set(path,v){const k=path.split('.'),last=k.pop();k.reduce((o,x)=>o[x],C)[last]=v;dirty=true}
 document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='notify')notify=t.checked;
-  else if(t.id==='nt')ad.t=t.value; else if(t.id==='nx')ad.x=t.value; else if(t.id==='ntg')ad.tg=t.checked;
+  else if(t.id==='nt')ad.t=t.value; else if(t.id==='nx')ad.x=t.value;else if(['rt','rx','et','ex'].includes(t.id))ad[t.id]=t.value; else if(t.id==='ntg')ad.tg=t.checked;
   else if(t.id==='pf'){}
   else if(t.id==='q'){q=t.value;$('#list').innerHTML=userList()}
   else if(t.dataset.list){C[t.dataset.list]=t.value.split('\n').map(x=>x.trim()).filter(Boolean);dirty=true}
@@ -1008,8 +1053,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   else if(b.id==='send'){const title=ad.t.trim(),text=ad.x.trim();if(!title&&!pic)return msg('Rasm yoki sarlavha kerak');
     try{D=await api('/api/appadmin/data')}catch(e){return msg('Xato. Internetni tekshiring.')}
     const n=ad.tg?D.tg||0:0;
-    if(confirm('Yuborilsinmi? Ilovada '+D.stats.phones+' kishi'+(n?', botda '+n+' kishi':''))){b.disabled=true;const body={title,text,img:pic||null,tg:ad.tg};
-      pic='';ad.t=ad.x='';if(await load('/api/appadmin/news',body))msg('Yuborildi');else{pic=body.img||'';ad.t=title;ad.x=text;draw()}}}
+    if(confirm('Yuborilsinmi? Ilovada '+D.stats.phones+' kishi'+(n?', botda '+n+' kishi':''))){b.disabled=true;const body={title,text,img:pic||null,tg:ad.tg,rut:ad.rt,rux:ad.rx,ent:ad.et,enx:ad.ex};
+      pic='';ad.t=ad.x=ad.rt=ad.rx=ad.et=ad.ex='';if(await load('/api/appadmin/news',body))msg('Yuborildi');else{pic=body.img||'';ad.t=title;ad.x=text;draw()}}}
   else if(b.dataset.ndel){if(confirm("O'chirilsinmi?"))load('/api/appadmin/news',{del:+b.dataset.ndel})}
   else if(b.id==='all'){const v=+$('#allsum').value;if(v>0&&confirm('Hamma mijozga '+som(v)+' qo\'shilsinmi?')&&await load('/api/appadmin/bonus',{all:true,sum:v}))msg('Qo\'shildi')}});
 // rasm telefonda kichraytiriladi (eni 1080 gacha, JPEG)

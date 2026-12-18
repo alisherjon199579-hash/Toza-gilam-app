@@ -100,7 +100,7 @@ public class NewsJob extends JobService {
     private void checkNews() throws Exception {
         SharedPreferences p = prefs(this);
         String phone = p.getString("phone", "");
-        JSONObject body = new JSONObject().put("bg", true).put("phone", phone).put("device", p.getString("device", "")).put("tok", p.getString("tok", ""));
+        JSONObject body = new JSONObject().put("bg", true).put("phone", phone).put("device", p.getString("device", "")).put("tok", p.getString("tok", "")).put("lang", p.getString("lang", "uz"));
         JSONObject r = post("hello", body.toString());
         if (r == null || !r.optBoolean("ok")) return;
         String lang = p.getString("lang", "uz");
