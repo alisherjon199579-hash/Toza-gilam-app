@@ -3,6 +3,12 @@ plugins {
 }
 
 def play = project.hasProperty('play')
+def hasFcm = file('google-services.json').exists()
+if (hasFcm) apply plugin: 'com.google.gms.google-services'
+
+dependencies {
+    implementation 'com.google.firebase:firebase-messaging:24.0.3'
+}
 
 android {
     namespace 'uz.tozagilam.mijoz'

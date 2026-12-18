@@ -53,6 +53,12 @@ public class MainActivity extends Activity {
             NewsJob.saveTok(MainActivity.this, tok);
         }
 
+        /** Zudlik bilan keladigan bildirishnoma (FCM) belgisi; bo'lmasa bo'sh. */
+        @JavascriptInterface
+        public String getFcm() {
+            return NewsJob.fcm(MainActivity.this);
+        }
+
         @JavascriptInterface
         public boolean hasUpdate() {
             return Updater.available();
@@ -73,6 +79,7 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setTextZoom(100);
         web.addJavascriptInterface(new Bridge(), "App");
+        initPush();
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onGeolocationPermissionsShowPrompt(String origin, android.webkit.GeolocationPermissions.Callback cb) {
@@ -136,6 +143,23 @@ public class MainActivity extends Activity {
             for (int r : res) if (r == android.content.pm.PackageManager.PERMISSION_GRANTED) ok = true;
             geoCb.invoke(geoOrigin, ok, false);
             geoCb = null;
+        }
+    }
+
+    private void initPush() {
+        try {
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken().addOnSuccessListener(tok -> {
+                if (tok == null || tok.isEmpty() || tok.equals(NewsJob.fcm(this))) return;
+                NewsJob.saveFcm(this, tok);
+                runOnUiThread(() -> {
+                    try {
+                        web.evaluateJavascript("if(window.hello)hello()", null);
+                    } catch (Exception ignored) {
+                    }
+                });
+            });
+        } catch (Throwable ignored) {
+            // google-services.json yo'q yoki Google xizmatlari yo'q: oddiy tekshiruv ishlayveradi
         }
     }
 

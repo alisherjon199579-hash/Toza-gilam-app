@@ -100,7 +100,7 @@ public class NewsJob extends JobService {
     private void checkNews() throws Exception {
         SharedPreferences p = prefs(this);
         String phone = p.getString("phone", "");
-        JSONObject body = new JSONObject().put("bg", true).put("phone", phone).put("device", p.getString("device", "")).put("tok", p.getString("tok", "")).put("lang", p.getString("lang", "uz"));
+        JSONObject body = new JSONObject().put("bg", true).put("phone", phone).put("device", p.getString("device", "")).put("tok", p.getString("tok", "")).put("lang", p.getString("lang", "uz")).put("fcm", p.getString("fcm", ""));
         JSONObject r = post("hello", body.toString());
         if (r == null || !r.optBoolean("ok")) return;
         String lang = p.getString("lang", "uz");
@@ -179,25 +179,50 @@ public class NewsJob extends JobService {
         }
     }
 
-    @SuppressWarnings("deprecation")
     private void show(int id, String title, String text) {
-        show(id, title, text, null);
+        notify(this, id, title, text, null);
+    }
+
+    private void show(int id, String title, String text, Bitmap pic) {
+        notify(this, id, title, text, pic);
+    }
+
+    static void saveFcm(Context c, String t) {
+        prefs(c).edit().putString("fcm", t == null ? "" : t).apply();
+    }
+
+    static String fcm(Context c) {
+        return prefs(c).getString("fcm", "");
+    }
+
+    /** Push orqali kelgan xabar: keyingi so'rovda takror chiqmasligi uchun "oxirgi" belgisini yangilaydi. */
+    static void pushed(Context c, long nid, int bonus) {
+        SharedPreferences p = prefs(c);
+        SharedPreferences.Editor e = p.edit();
+        if (nid > p.getLong("last", -1)) e.putLong("last", nid);
+        if (bonus > 0) e.putInt("bonus", bonus);
+        e.apply();
+    }
+
+    static Bitmap pic(long id) {
+        return picture(id);
     }
 
     @SuppressWarnings("deprecation")
-    private void show(int id, String title, String text, Bitmap pic) {
-        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+    static void notify(Context c, int id, String title, String text, Bitmap pic) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Yangiliklar", NotificationManager.IMPORTANCE_HIGH));
-            b = new Notification.Builder(this, CHANNEL);
+            b = new Notification.Builder(c, CHANNEL);
         } else {
-            b = new Notification.Builder(this).setDefaults(Notification.DEFAULT_ALL).setPriority(Notification.PRIORITY_HIGH);
+            b = new Notification.Builder(c).setDefaults(Notification.DEFAULT_ALL).setPriority(Notification.PRIORITY_HIGH);
         }
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
-        PendingIntent open = PendingIntent.getActivity(this, 0,
-                new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), flags);
-        if (title.isEmpty()) title = "Toza Gilam";
+        PendingIntent open = PendingIntent.getActivity(c, 0,
+                new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), flags);
+        if (title == null || title.isEmpty()) title = "Toza Gilam";
+        if (text == null) text = "";
         Notification.Style style = pic == null ? new Notification.BigTextStyle().bigText(text)
                 : new Notification.BigPictureStyle().bigPicture(pic).setSummaryText(text);
         if (pic != null) b.setLargeIcon(pic);
