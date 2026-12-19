@@ -31,7 +31,7 @@ import java.net.URL;
  * tekshirib, bildirishnoma ko'rsatadi.
  */
 public class NewsJob extends JobService {
-    private static final String URL_API = "https://162-250-122-181.sslip.io/api/public/";
+    private static final String[] HOSTS = {"https://162-250-122-181.sslip.io", "https://api.toza-gilam.uz"};
     private static final int JOB_ID = 7;
     private static final String CHANNEL = "news";
 
@@ -156,7 +156,19 @@ public class NewsJob extends JobService {
     }
 
     private static JSONObject post(String path, String body) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(URL_API + path).openConnection();
+        Exception last = null;
+        for (String h : HOSTS) {
+            try {
+                return post1(h + "/api/public/" + path, body);
+            } catch (java.io.IOException e) {
+                last = e;  // keyingi manzilni sinaymiz
+            }
+        }
+        throw last;
+    }
+
+    private static JSONObject post1(String url, String body) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
             c.setConnectTimeout(15_000);
             c.setReadTimeout(15_000);

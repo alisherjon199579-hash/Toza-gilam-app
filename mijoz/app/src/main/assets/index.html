@@ -332,11 +332,15 @@ nav button{text-align:center;min-width:0}
 
 <script>
 let PHONE='+998938418900';
-const CRM='https://162-250-122-181.sslip.io';
+const HOSTS=['https://162-250-122-181.sslip.io','https://api.toza-gilam.uz'];let HI=0;
+const CRM=HOSTS[0];
 const HOLAT={wait:'Kutilmoqda',new:'Qabul qilindi',washing:'Yuvilmoqda',washed:'Yuvildi',packed:'Tayyor',delivered:'Yetkazildi',cancelled:'Bekor qilindi'};
 async function api(path,data){
   const c=new AbortController(), t=setTimeout(()=>c.abort(),15000);
-  try{const r=await fetch(CRM+'/api/public/'+path,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(data),signal:c.signal});
+  try{let r;
+    for(let k=0;k<HOSTS.length;k++){const i=(HI+k)%HOSTS.length;
+      try{r=await fetch(HOSTS[i]+'/api/public/'+path,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(data),signal:c.signal});HI=i;break}
+      catch(e){if(c.signal.aborted||k===HOSTS.length-1)throw e}}
     const j=await r.json(); if(!r.ok||!j.ok)throw new Error(j.error||r.status); return j}
   finally{clearTimeout(t)}}
 const S0=(id,n,p,d,u,img,sizes)=>({id,n,p,d:d||'1 dona',u:u||'ta',img:img??id,sizes:sizes||[]});
