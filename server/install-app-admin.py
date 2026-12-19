@@ -93,6 +93,7 @@ def ensure(srv):
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_fcm(dev TEXT PRIMARY KEY, phone TEXT, tok TEXT, lang TEXT, ts INTEGER)')
     srv.DB.execute('CREATE INDEX IF NOT EXISTS app_fcm_p ON app_fcm(phone)')
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_pst(key TEXT PRIMARY KEY, st TEXT)')
+    srv.DB.execute('CREATE TABLE IF NOT EXISTS app_fcmw(tok TEXT PRIMARY KEY, who TEXT, ts INTEGER)')
 
 
 def config(srv):
@@ -596,6 +597,7 @@ def delreq(srv, h, d):
             return reply(h, 200, {'ok': True, 'mode': 'done'})
         if not on:
             srv.DB.execute('INSERT OR REPLACE INTO app_delreq(phone,ts) VALUES(?,?)', (phone, int(time.time())))
+            push_staff(srv, "Hisobni o'chirish so'rovi", '+' + phone)
             return reply(h, 200, {'ok': True, 'mode': 'request'})
     return send_code(srv, h, phone, WEBDEV)
 
@@ -619,6 +621,7 @@ def rate(srv, h, d):
                     return reply(h, 400, {'error': 'state'})
                 srv.DB.execute('INSERT OR REPLACE INTO app_rate(key,phone,no,name,stars,text,ts) VALUES(?,?,?,?,?,?,?)',
                                (key, okey(o), o.get('no'), clean(o.get('name'), 60), stars, clean(d.get('text'), 300), int(time.time())))
+                push_staff(srv, 'Yangi sharh: %d yulduz' % stars, '#%s %s %s' % (o.get('no') or '', clean(o.get('name'), 30), clean(d.get('text'), 80)))
                 return reply(h, 200, {'ok': True})
     return reply(h, 404, {'error': 'notfound'})
 
@@ -840,7 +843,7 @@ def fcm_one(sa, tok, data):
     at, err = fcm_access(sa)
     if not at:
         return err or 'oauth'
-    body = {'message': {'token': tok, 'data': {k: str(v) for k, v in data.items()}, 'android': {'priority': 'HIGH', 'ttl': '86400s'}}}
+    body = {'message': {'token': tok, 'data': {k: str(v) for k, v in data.items()}, 'android': {'priority': 'HIGH', 'ttl': '86400s'}, 'webpush': {'headers': {'Urgency': 'high', 'TTL': '86400'}}}}
     req = urllib.request.Request('%s/v1/projects/%s/messages:send' % (FCM_BASE, sa['project_id']), json.dumps(body).encode(),
                                  {'Authorization': 'Bearer ' + at, 'Content-Type': 'application/json; charset=UTF-8'})
     try:
@@ -893,6 +896,7 @@ def fcm_send(srv, targets, make):
         with srv.LOCK:
             for tok in gone:
                 srv.DB.execute('DELETE FROM app_fcm WHERE tok=?', (tok,))
+                srv.DB.execute('DELETE FROM app_fcmw WHERE tok=?', (tok,))
             c = fcm_cfg(srv)
             c['sent'], c['fail'], c['err'] = c.get('sent', 0) + ok, c.get('fail', 0) + bad, last if bad else c.get('err', '') if ok == 0 else ''
             fcm_save(srv, c)
@@ -949,6 +953,45 @@ def push_status(srv, phone, st, no):
         text = T[3] if lg == 'ru' else T[5] if lg == 'en' else (cyr(T[1]) if lg == 'uzc' else T[1])
         return {'title': title + (' #%s' % no if no else ''), 'text': text}
     fcm_send(srv, fcm_targets(srv, phone), make)
+
+
+def push_staff(srv, title, text):
+    """Rahbar (va CRM'ga kirgan xodim) brauzeri/telefoniga: yangi zakaz, sharh, o'chirish so'rovi."""
+    try:
+        if not fcm_on(srv):
+            return
+        rows = srv.DB.execute('SELECT tok FROM app_fcmw').fetchall()
+        if rows:
+            fcm_send(srv, [(r[0], 'uz') for r in rows], lambda lg: {'title': title, 'text': text})
+    except Exception as e:
+        sys.stderr.write('push_staff: %r\n' % (e,))
+
+
+def web_cfg(srv):
+    try:
+        return json.loads(srv.meta('app_fcmweb') or '{}')
+    except Exception:
+        return {}
+
+
+def web_set(srv, d):
+    raw = str(d.get('cfg') or '')
+    got = {k: v for k, v in re.findall(r'["\']?([A-Za-z]+)["\']?\s*:\s*["\']([^"\']*)["\']', raw)}
+    keys = ('apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId')
+    cfg = {k: got[k][:120] for k in keys if k in got}
+    vapid = str(d.get('vapid') or '').strip()
+    if not all(k in cfg for k in ('apiKey', 'projectId', 'messagingSenderId', 'appId')) or not re.match(r'^[A-Za-z0-9_\-]{60,120}$', vapid):
+        return False
+    srv.set_meta('app_fcmweb', json.dumps({'cfg': cfg, 'vapid': vapid}))
+    return True
+
+
+SW_JS = r"""importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js','https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js');
+var q=new URL(self.location.href).searchParams,c={};try{c=JSON.parse(q.get('c')||'{}')}catch(e){}
+firebase.initializeApp(c);
+firebase.messaging().onBackgroundMessage(function(p){var d=p.data||{};return self.registration.showNotification(d.title||'Toza Gilam',{body:d.text||'',tag:d.tag||'tg',renotify:true})});
+self.addEventListener('notificationclick',function(e){e.notification.close();e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(function(l){for(var i=0;i<l.length;i++){if(l[i].url.indexOf('/ilova-admin')>0&&l[i].focus)return l[i].focus()}return clients.openWindow('/ilova-admin')}))});
+"""
 
 
 WATCH = {'on': False, 'key': None}
@@ -1126,6 +1169,7 @@ def order(srv, h, d):
             srv.put_doc('clients/' + digits, {'name': name, 'phone': '+' + digits, 'address': addr, 'updatedAt': now})
     try:
         srv.BOT.staff_event(None, o)
+        push_staff(srv, 'Yangi zakaz #%s' % (o.get('no') or ''), '%s, %s' % (clean(o.get('name'), 40), clean(o.get('address'), 60)))
     except Exception as e:
         sys.stderr.write('app_order bot: %r\n' % (e,))
     try:
@@ -1241,6 +1285,14 @@ def admin(srv, h, path):
             elif path == '/api/appadmin/fcm':
                 if not fcm_set(srv, d):
                     return h.send(400, {'error': 'json'})
+            elif path == '/api/appadmin/fcmweb':
+                if not web_set(srv, d):
+                    return h.send(400, {'error': 'web'})
+            elif path == '/api/appadmin/webtoken':
+                tk = str(d.get('tok') or '')
+                if not FCM_TXT.match(tk):
+                    return h.send(400, {'error': 'tok'})
+                srv.DB.execute('INSERT OR REPLACE INTO app_fcmw(tok,who,ts) VALUES(?,?,?)', (tk, str((me or {}).get('login') or '')[:40] if isinstance(me, dict) else '', int(time.time())))
             elif path == '/api/appadmin/fcmtest':
                 pending = ('fcm', phone998(d.get('phone')))
             elif path == '/api/appadmin/user':
@@ -1319,11 +1371,14 @@ def data(srv):
             'rates': [{'no': no, 'name': nm, 'stars': st, 'text': tx, 'ts': ts, 'phone': ph} for ph, no, nm, st, tx, ts in srv.DB.execute('SELECT phone,no,name,stars,text,ts FROM app_rate ORDER BY ts DESC LIMIT 100').fetchall()],
             'fcm': {'on': fcm_on(srv), 'has': bool(fcm_cfg(srv).get('sa')), 'tested': bool(fcm_cfg(srv).get('tested')), 'project': (fcm_cfg(srv).get('sa') or {}).get('project_id', ''),
                     'sent': fcm_cfg(srv).get('sent', 0), 'fail': fcm_cfg(srv).get('fail', 0), 'err': fcm_cfg(srv).get('err', ''), 'test': fcm_cfg(srv).get('test'),
-                    'devices': srv.DB.execute('SELECT COUNT(*) FROM app_fcm').fetchone()[0]},
+                    'devices': srv.DB.execute('SELECT COUNT(*) FROM app_fcm').fetchone()[0],
+                    'web': {'cfg': web_cfg(srv).get('cfg'), 'vapid': web_cfg(srv).get('vapid'), 'n': srv.DB.execute('SELECT COUNT(*) FROM app_fcmw').fetchone()[0]}},
             'rateN': rt[0], 'rateAvg': round(rt[1], 2)}
 
 
 def page(h):
+    if 'sw=1' in (getattr(h, 'path', '') or ''):
+        return h.send(200, SW_JS.encode('utf-8'), 'application/javascript; charset=utf-8', [('Cache-Control', 'no-store')])
     return h.send(200, PAGE.encode('utf-8'), 'text/html; charset=utf-8', [('X-Frame-Options', 'DENY')])
 
 
@@ -1353,6 +1408,24 @@ let D, C, tab='users', q='', dirty=false, notify=true, pic='', ad={t:'',x:'',tg:
 function msg(t){const m=$('#msg');m.textContent=t;m.hidden=false;clearTimeout(m.t);m.t=setTimeout(()=>m.hidden=true,2500)}
 async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'X-CRM':'1','Content-Type':'application/json'},body:JSON.stringify(body||{})});
   const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||r.status);e.code=r.status;throw e}return j}
+function loadJs(u){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
+async function enableWeb(){
+  const w=D.fcm.web;
+  try{
+    if(!('serviceWorker' in navigator)||!('Notification' in window))return msg("Bu brauzer bildirishnomani qollamaydi");
+    if(await Notification.requestPermission()!=='granted')return msg("Bildirishnomaga ruxsat berilmadi");
+    await loadJs('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');await loadJs('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js');
+    firebase.initializeApp(w.cfg);
+    const reg=await navigator.serviceWorker.register('/ilova-admin?sw=1&c='+encodeURIComponent(JSON.stringify(w.cfg)),{scope:'/ilova-admin'});
+    await navigator.serviceWorker.ready;
+    const m=firebase.messaging();
+    const tok=await m.getToken({vapidKey:w.vapid,serviceWorkerRegistration:reg});
+    if(!tok)return msg("Kalit olinmadi");
+    m.onMessage(p=>{const d=p.data||{};reg.showNotification(d.title||'Toza Gilam',{body:d.text||''})});
+    await api('/api/appadmin/webtoken',{tok});
+    msg("Yoqildi. Endi yangi zakaz kelsa shu qurilmaga xabar keladi");load();
+  }catch(e){msg("Xato: "+String(e&&e.message||e).slice(0,120))}
+}
 async function load(path,body){
   try{D=await api(path||'/api/appadmin/data',body);if(!dirty){C=D.cfg;C.brs=C.areas.map(n=>{const b=(C.branches||{})[n]||{};return {n,p:b.p||'',a:b.a||'',i:b.i||'',t:b.t||'',h:b.h||''}})}$('#login').hidden=true;$('#app').hidden=false;draw();return true}
   catch(e){if(e.code===401||e.code===403){$('#app').hidden=true;$('#login').hidden=false;if(e.code===403)msg('Bu panel faqat rahbar uchun')}else msg("Xato. Internetni tekshiring.");return false}}
@@ -1373,7 +1446,7 @@ function draw(){
   if(tab==='look')h=`<div class="card">${F('Ilova nomi','appName',C.appName)}${F('Nom ostidagi yozuv','slogan',C.slogan)}<label>Asosiy rang</label><input type="color" data-f="color" value="${esc(C.color)}" style="height:46px;padding:4px">${F('Instagram (@nom yoki havola)','insta',C.insta)}${F('Telegram (@nom yoki havola)','telegram',C.telegram)}${F('WhatsApp raqam (ixtiyoriy)','wa',C.wa)}${F('Bosh sahifadagi e\'lon (bo\'sh bo\'lsa ko\'rinmaydi)','notice',C.notice)}${T("Biz haqimizda (ilova menyusida ko'rinadi)",'about',C.about,4)}</div><b>Bosh sahifa bannerlari</b><p class="mut">Bo'sh qoldirsangiz, standart bannerlar chiqadi.</p>`+C.slides.map((s,i)=>`<div class="card">${F('Kichik yozuv','slides.'+i+'.tag',s.tag)}${F('Katta yozuv','slides.'+i+'.title',s.title)}<button class="btn alt" data-del="slides.${i}">O'chirish</button></div>`).join('')+(C.slides.length<5?'<button class="btn alt" data-new="slides">+ Banner qo\'shish</button>':'');
   if(tab==='order')h=`<div class="card">${CK("Buyurtma qabul qilinsin (o'chirilsa, ilovada buyurtma berib bo'lmaydi)",'orderOn',C.orderOn)}${F("Yopiq bo'lganda mijozga xabar",'closedMsg',C.closedMsg)}</div><div class="card">${CK('Olib ketish vaqtini tanlash','slotsOn',C.slotsOn)}<label>Vaqt oralig'i (har qatorda bittadan)</label><textarea rows="5" data-list="slots">${esc(C.slots.join('\n'))}</textarea></div><div class="card">${CK('«Joylashuvni yuborish» tugmasi','geoOn',C.geoOn)}${CK('Yetkazilgandan keyin baholash','rateOn',C.rateOn)}</div>`;
   if(tab==='rev')h=`<div class="stats"><div><b>${D.rateAvg||0}</b><span>o'rtacha baho</span></div><div><b>${D.rateN||0}</b><span>baho soni</span></div></div>`+((D.rates||[]).map(r=>`<div class="card"><div class="row"><b>${'★'.repeat(r.stars)}${'☆'.repeat(5-r.stars)}</b><span class="mut">${day(r.ts*1000)}</span></div><div>${esc(r.text)||'<span class="mut">izohsiz</span>'}</div><div class="mut">№${esc(r.no)} · ${esc(r.name)} · <a href="tel:+${esc(r.phone)}">+${esc(r.phone)}</a></div></div>`).join('')||'<div class="card mut">Hali baho yo\'q.</div>');
-  if(tab==='safe'){const m=D.sms;h=`<div class="card"><b>Raqamni SMS kod bilan tasdiqlash</b><p class="mut">Yoqilsa, mijoz birovning raqami bilan kira olmaydi. SMS xizmati: Eskiz (eskiz.uz). Eskiz'da ro'yxatdan o'tib, SMS matni shablonini tasdiqlating. Tartib: 1) email va parolni yozib «Saqlash» bosing; 2) pastda o'z raqamingizga «Sinov SMS»; 3) SMS kelsa, yuqoridagi katakchani yoqib «Saqlash» bosing.</p><label>Eskiz email</label><input id="se" value="${esc(m.email)}" autocapitalize="none"><label>Eskiz parol ${m.hasPass?'(saqlangan; o\'zgartirmasangiz bo\'sh qoldiring)':''}</label><input id="sp" type="password" autocomplete="new-password"><label>Jo'natuvchi nomi (odatda 4546)</label><input id="sf" value="${esc(m.from)}" placeholder="4546"><label>SMS matni ({kod} o'rniga kod yoziladi)</label><input id="st" value="${esc(m.text)}"><label>Google Play tekshiruvchisi uchun sinov raqami (ixtiyoriy; shu raqamga SMS ketmaydi)</label><input id="sdp" type="tel" value="${esc(m.demo)}" placeholder="+998 99 000 00 00"><label>Sinov raqami uchun qat'iy 5 xonali kod</label><input id="sdc" inputmode="numeric" maxlength="5" value="${esc(m.demoCode)}" placeholder="12345"><label><input type="checkbox" id="son" ${m.on?'checked':''} ${m.tested?'':'disabled'}>Tasdiqlashni yoqish ${m.tested?'':'(avval sinov SMS yuboring)'}</label><button class="btn" id="ssave">Saqlash</button><label>Sinov uchun o'z raqamingiz</label><input id="sph" type="tel" placeholder="+998 90 123 45 67"><button class="btn alt" id="stest">Sinov SMS yuborish</button><p class="mut">Holat: <b>${m.on?'YOQILGAN':"o'chiq"}</b> · sinov: ${m.tested?"o'tgan":"o'tmagan"} · yuborilgan: ${m.sent} · xato: ${m.fail}${m.err?'<br>Oxirgi xato: '+esc(m.err):''}</p></div><div class="card"><b>Zudlik bilan bildirishnoma (Firebase)</b><p class="mut">Reklama, bonus va zakaz holati telefonga bir necha soniyada boradi. Firebase konsolida: Project settings → Service accounts → «Generate new private key». Yuklangan faylning ichidagi matnni to'liq nusxalab shu yerga qo'ying (boshqa hech kimga yubormang). Keyin «Tekshirish», so'ng yoqing.</p>${(()=>{const f=D.fcm;return `<label>Xizmat hisobi kaliti (JSON) ${f.has?'(saqlangan: '+esc(f.project)+')':''}</label><textarea id="fj" rows="4" placeholder='{"type":"service_account", ...}' autocapitalize="none"></textarea><label>Yoki yuklangan .json faylni tanlang (nusxalashdan ishonchliroq)</label><input type="file" id="ff" accept=".json,application/json" onchange="var f=this.files[0];if(f){var r=new FileReader();r.onload=function(){document.getElementById('fj').value=r.result;document.getElementById('fmsg').textContent='Fayl o\\'qildi ('+r.result.length+' belgi). Endi Saqlash bosing.'};r.readAsText(f)}"><p class="mut" id="fmsg"></p><label><input type="checkbox" id="fon" ${f.on?'checked':''} ${f.tested?'':'disabled'}>Yoqish ${f.tested?'':'(avval tekshiring)'}</label><button class="btn" id="fsave">Saqlash</button><button class="btn alt" id="fchk">Tekshirish</button><label>Sinov uchun mijoz raqami (ixtiyoriy)</label><input id="fph" type="tel" placeholder="+998 90 123 45 67"><button class="btn alt" id="ftest">Sinov xabari yuborish</button><p class="mut">Holat: <b>${f.on?'YOQILGAN':"o'chiq"}</b> · kalit: ${f.tested?"tekshirilgan":(f.has?'tekshirilmagan':'yo\'q')} · ulangan telefonlar: ${f.devices} · yuborilgan: ${f.sent} · xato: ${f.fail}${f.test?'<br>Sinov: '+f.test.sent+' / '+f.test.n+' qurilmaga yetdi':''}${f.err?'<br>Xato: '+esc(f.err):''}</p>`})()}</div><div class="card"><b>Hisobni o'chirish so'rovlari</b>${(D.delreqs||[]).map(r=>`<div class="row" style="margin-top:8px"><span>+${esc(r.phone)} · ${day(r.ts*1000)}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-udel="${esc(r.phone)}">O'chirish</button></div>`).join('')||'<p class="mut">So\'rov yo\'q.</p>'}</div><div class="card"><b>Havolalar (Play Market uchun)</b><p class="mut"><a href="/ilova-privacy" target="_blank">Maxfiylik siyosati</a><br><a href="/ilova-delete" target="_blank">Hisobni o'chirish sahifasi</a></p></div>`}
+  if(tab==='safe'){const m=D.sms;h=`<div class="card"><b>Raqamni SMS kod bilan tasdiqlash</b><p class="mut">Yoqilsa, mijoz birovning raqami bilan kira olmaydi. SMS xizmati: Eskiz (eskiz.uz). Eskiz'da ro'yxatdan o'tib, SMS matni shablonini tasdiqlating. Tartib: 1) email va parolni yozib «Saqlash» bosing; 2) pastda o'z raqamingizga «Sinov SMS»; 3) SMS kelsa, yuqoridagi katakchani yoqib «Saqlash» bosing.</p><label>Eskiz email</label><input id="se" value="${esc(m.email)}" autocapitalize="none"><label>Eskiz parol ${m.hasPass?'(saqlangan; o\'zgartirmasangiz bo\'sh qoldiring)':''}</label><input id="sp" type="password" autocomplete="new-password"><label>Jo'natuvchi nomi (odatda 4546)</label><input id="sf" value="${esc(m.from)}" placeholder="4546"><label>SMS matni ({kod} o'rniga kod yoziladi)</label><input id="st" value="${esc(m.text)}"><label>Google Play tekshiruvchisi uchun sinov raqami (ixtiyoriy; shu raqamga SMS ketmaydi)</label><input id="sdp" type="tel" value="${esc(m.demo)}" placeholder="+998 99 000 00 00"><label>Sinov raqami uchun qat'iy 5 xonali kod</label><input id="sdc" inputmode="numeric" maxlength="5" value="${esc(m.demoCode)}" placeholder="12345"><label><input type="checkbox" id="son" ${m.on?'checked':''} ${m.tested?'':'disabled'}>Tasdiqlashni yoqish ${m.tested?'':'(avval sinov SMS yuboring)'}</label><button class="btn" id="ssave">Saqlash</button><label>Sinov uchun o'z raqamingiz</label><input id="sph" type="tel" placeholder="+998 90 123 45 67"><button class="btn alt" id="stest">Sinov SMS yuborish</button><p class="mut">Holat: <b>${m.on?'YOQILGAN':"o'chiq"}</b> · sinov: ${m.tested?"o'tgan":"o'tmagan"} · yuborilgan: ${m.sent} · xato: ${m.fail}${m.err?'<br>Oxirgi xato: '+esc(m.err):''}</p></div><div class="card"><b>Zudlik bilan bildirishnoma (Firebase)</b><p class="mut">Reklama, bonus va zakaz holati telefonga bir necha soniyada boradi. Firebase konsolida: Project settings → Service accounts → «Generate new private key». Yuklangan faylning ichidagi matnni to'liq nusxalab shu yerga qo'ying (boshqa hech kimga yubormang). Keyin «Tekshirish», so'ng yoqing.</p>${(()=>{const f=D.fcm;return `<label>Xizmat hisobi kaliti (JSON) ${f.has?'(saqlangan: '+esc(f.project)+')':''}</label><textarea id="fj" rows="4" placeholder='{"type":"service_account", ...}' autocapitalize="none"></textarea><label>Yoki yuklangan .json faylni tanlang (nusxalashdan ishonchliroq)</label><input type="file" id="ff" accept=".json,application/json" onchange="var f=this.files[0];if(f){var r=new FileReader();r.onload=function(){document.getElementById('fj').value=r.result;document.getElementById('fmsg').textContent='Fayl o\\'qildi ('+r.result.length+' belgi). Endi Saqlash bosing.'};r.readAsText(f)}"><p class="mut" id="fmsg"></p><label><input type="checkbox" id="fon" ${f.on?'checked':''} ${f.tested?'':'disabled'}>Yoqish ${f.tested?'':'(avval tekshiring)'}</label><button class="btn" id="fsave">Saqlash</button><button class="btn alt" id="fchk">Tekshirish</button><label>Sinov uchun mijoz raqami (ixtiyoriy)</label><input id="fph" type="tel" placeholder="+998 90 123 45 67"><button class="btn alt" id="ftest">Sinov xabari yuborish</button><p class="mut">Holat: <b>${f.on?'YOQILGAN':"o'chiq"}</b> · kalit: ${f.tested?"tekshirilgan":(f.has?'tekshirilmagan':'yo\'q')} · ulangan telefonlar: ${f.devices} · yuborilgan: ${f.sent} · xato: ${f.fail}${f.test?'<br>Sinov: '+f.test.sent+' / '+f.test.n+' qurilmaga yetdi':''}${f.err?'<br>Xato: '+esc(f.err):''}</p>`})()}</div><div class="card"><b>Rahbar telefoniga bildirishnoma (yangi zakaz, sharh)</b><p class="mut">Firebase → Project settings → General → «Add app» → Web (&lt;/&gt;) → ilovaga nom bering → chiqqan firebaseConfig matnini shu yerga qo'ying. VAPID kalit: Cloud Messaging → Web configuration → «Generate key pair» (ochiq kalit).</p>${(()=>{const w=D.fcm.web||{};return `<label>firebaseConfig ${w.cfg?'(saqlangan: '+esc(w.cfg.projectId)+')':''}</label><textarea id="fwc" rows="4" placeholder='{apiKey:"...", projectId:"...", messagingSenderId:"...", appId:"..."}' autocapitalize="none"></textarea><label>VAPID ochiq kalit</label><input id="fwv" value="${esc(w.vapid||'')}" autocapitalize="none"><button class="btn" id="fwsave">Saqlash</button>${w.cfg&&D.fcm.on?'<button class="btn alt" id="fwon">🔔 Shu qurilmada yoqish</button>':'<p class="mut">Avval yuqoridagi Firebase bildirishnomani yoqing va shu yerni saqlang.</p>'}<p class="mut">Yoqilgan qurilmalar: ${w.n||0}</p>`})()}</div><div class="card"><b>Hisobni o'chirish so'rovlari</b>${(D.delreqs||[]).map(r=>`<div class="row" style="margin-top:8px"><span>+${esc(r.phone)} · ${day(r.ts*1000)}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-udel="${esc(r.phone)}">O'chirish</button></div>`).join('')||'<p class="mut">So\'rov yo\'q.</p>'}</div><div class="card"><b>Havolalar (Play Market uchun)</b><p class="mut"><a href="/ilova-privacy" target="_blank">Maxfiylik siyosati</a><br><a href="/ilova-delete" target="_blank">Hisobni o'chirish sahifasi</a></p></div>`}
   if(tab==='news')h=`<div class="card"><b>Reklama yuborish</b><label>Rasm (shart emas)</label><input id="pf" type="file" accept="image/*">${pic?`<img src="${pic}" style="width:100%;border-radius:12px;margin-top:8px"><button class="btn alt" id="nopic">Rasmni olib tashlash</button>`:''}<label>Sarlavha</label><input id="nt" maxlength="60" value="${esc(ad.t)}"><label>Matn</label><textarea id="nx" rows="4" maxlength="500">${esc(ad.x)}</textarea><p class="mut">Boshqa tillar (shart emas). Ilovada rus tilini tanlagan mijozga ruscha, ingliz tilini tanlaganga inglizcha boradi. Bo'sh qoldirsangiz, o'zbekcha ketadi. Kirill o'zbekcha avtomatik.</p><label>Sarlavha (ruscha)</label><input id="rt" maxlength="60" value="${esc(ad.rt)}"><label>Matn (ruscha)</label><textarea id="rx" rows="3" maxlength="500">${esc(ad.rx)}</textarea><label>Sarlavha (inglizcha)</label><input id="et" maxlength="60" value="${esc(ad.et)}"><label>Matn (inglizcha)</label><textarea id="ex" rows="3" maxlength="500">${esc(ad.ex)}</textarea><label><input type="checkbox" id="ntg" ${ad.tg?'checked':''}>Telegram botdagi mijozlarga ham (${D.tg||0} kishi)</label><button class="btn" id="send">Yuborish</button><p class="mut">Ilovada bosh sahifada ko'rinadi. Ilova yopiq bo'lsa, bildirishnoma 30 daqiqagacha (ba'zi telefonlarda kechroq) boradi.</p></div>`+(D.news||[]).map(n=>`<div class="card">${n.src?`<img src="${n.src}" style="width:100%;border-radius:10px">`:''}<b>${esc(n.title)}</b><div>${esc(n.text)}</div><div class="row"><span class="mut">${day(n.id)}${n.tr&&n.tr.ru?' · RU':''}${n.tr&&n.tr.en?' · EN':''}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-ndel="${n.id}">O'chirish</button></div></div>`).join('');
   if(tab==='promos'||tab==='services')h=`<label style="margin:0 0 8px"><input type="checkbox" id="notify" ${notify?'checked':''}>Saqlaganda mijozlarga bildirishnoma yuborilsin</label>`+h;
   $('#app main').innerHTML=h; $('#save').hidden=['users','news','rev','safe'].includes(tab)}
@@ -1401,6 +1474,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   else if(b.id==='stest'){b.disabled=true;const ok=await load('/api/appadmin/smstest',{phone:$('#sph').value});msg(ok?(D.sms.tested?'Sinov SMS yuborildi. Endi yoqishingiz mumkin':'Yuborilmadi: '+D.sms.err):'Xato')}
   else if(b.id==='fsave'){if(await load('/api/appadmin/fcm',{json:$('#fj').value,on:$('#fon')&&$('#fon').checked}))msg('Saqlandi. Endi «Tekshirish» bosing')}
   else if(b.id==='fchk'||b.id==='ftest'){b.disabled=true;if(await load('/api/appadmin/fcmtest',{phone:$('#fph').value}))msg(D.fcm.tested?'Google bilan aloqa yaxshi. Endi yoqing':'Xato: '+D.fcm.err)}
+  else if(b.id==='fwsave'){if(await load('/api/appadmin/fcmweb',{cfg:$('#fwc').value||JSON.stringify((D.fcm.web||{}).cfg||{}),vapid:$('#fwv').value}))msg("Saqlandi")}
+  else if(b.id==='fwon'){enableWeb()}
   else if(b.id==='nopic'){pic='';draw()}
   else if(b.id==='send'){const title=ad.t.trim(),text=ad.x.trim();if(!title&&!pic)return msg('Rasm yoki sarlavha kerak');
     try{D=await api('/api/appadmin/data')}catch(e){return msg('Xato. Internetni tekshiring.')}
