@@ -1093,6 +1093,29 @@ def backup_now(srv, mode):
     return True
 
 
+def gs_sheets(srv):
+    """Google Sheets'ga (CRM'ning mavjud yuborishi bilan birga) ilova varaqlari."""
+    ensure(srv)
+    tz = lambda ts: time.strftime('%Y-%m-%d %H:%M', time.gmtime((int(ts) / 1000 if int(ts) > 10 ** 11 else int(ts)) + 5 * 3600)) if ts else ''
+    us, bal = [], {}
+    inv = dict((a, b) for a, b in srv.DB.execute('SELECT phone, inviter FROM app_ref').fetchall())
+    for ph, nm, ar, lg, ver, fi, la, op in srv.DB.execute(
+            "SELECT phone, MAX(name), MAX(area), MAX(lang), MAX(ver), MIN(first), MAX(last), SUM(opens) FROM app_users WHERE phone<>'' GROUP BY phone ORDER BY MAX(last) DESC LIMIT 5000").fetchall():
+        try:
+            b = balance(srv, ph, bonus_orders(srv, ph))
+        except Exception:
+            b = 0
+        n = srv.DB.execute('SELECT COUNT(*) FROM app_fcm WHERE phone=?', (ph,)).fetchone()[0]
+        us.append(['+' + ph, nm or '', ar or '', lg or '', ver or '', tz(fi), tz(la), op or 0, b, ('+' + inv[ph]) if inv.get(ph) else '', 'ha' if n else ''])
+    rt = [[tz(ts), no or '', nm or '', '+' + ph if ph else '', st, tx or ''] for ph, no, nm, st, tx, ts in srv.DB.execute('SELECT phone,no,name,stars,text,ts FROM app_rate ORDER BY ts DESC LIMIT 5000').fetchall()]
+    rf = [['+' + ph, '+' + iv, tz(ts), 'ha' if paid else "yo'q"] for ph, iv, ts, paid in srv.DB.execute('SELECT phone,inviter,ts,paid FROM app_ref ORDER BY ts DESC LIMIT 5000').fetchall()]
+    return {
+        'Ilova mijozlar': {'head': ['Telefon', 'Ism', 'Shahar', 'Til', 'Versiya', 'Birinchi kirgan', 'Oxirgi kirgan', 'Kirishlar', "Bonus qoldig'i", 'Taklif qilgan', 'Push'], 'rows': us, 'text': [0, 5, 6, 9], 'money': [8]},
+        'Ilova baholar': {'head': ['Sana', 'Zakaz №', 'Mijoz', 'Telefon', 'Yulduz', 'Izoh'], 'rows': rt, 'text': [0, 3]},
+        'Ilova takliflar': {'head': ['Taklif qilingan', 'Taklif qilgan', 'Sana', "Bonus berildi"], 'rows': rf, 'text': [0, 1, 2]},
+    }
+
+
 def watch_start(srv):
     if not WATCH['on']:
         WATCH['on'] = True
@@ -1598,6 +1621,46 @@ def patch_server(t):
     return t.replace(GET, GET + GET_HOOK)
 
 
+GS_OLD = "        sheets = _gs_build()\n"
+GS_NEW = ("        sheets = _gs_build()\n"
+          "        try:  # app-admin-v4: ilova varaqlari\n"
+          "            import app_order\n"
+          "            sheets.update(app_order.gs_sheets(sys.modules[__name__]))\n"
+          "        except Exception as e:\n"
+          "            sys.stderr.write('gs app: %r\\n' % (e,))\n")
+BK_OLD = "bk.execute(\"DELETE FROM meta WHERE k IN ('gs_secret','gs_url','gs_hash')\")"
+BK_NEW = "bk.execute(\"DELETE FROM meta WHERE k IN ('gs_secret','gs_url','gs_hash','app_fcm','app_sms','app_fcmweb')\")"
+TG_OLD = "            self.s.DB.execute('VACUUM INTO ?', (tmp,))\n        with open(tmp, 'rb') as f:\n            raw = f.read()"
+TG_NEW = ("            self.s.DB.execute('VACUUM INTO ?', (tmp,))\n"
+          "        _c = __import__('sqlite3').connect(tmp)  # app-admin-v4: maxfiy kalitlar nusxaga tushmasin\n"
+          "        _c.execute(\"DELETE FROM meta WHERE k IN ('app_fcm','app_sms','app_fcmweb')\")\n"
+          "        _c.commit()\n"
+          "        _c.close()\n"
+          "        with open(tmp, 'rb') as f:\n            raw = f.read()")
+
+
+def patch_gs(t):
+    """CRM'ning Google Sheets yuborishiga ilova varaqlari qo'shiladi; Drive nusxasiga maxfiy kalitlar tushmaydi."""
+    if '# app-admin-v4' in t:
+        return t
+    if t.count(GS_OLD) == 1:
+        t = t.replace(GS_OLD, GS_NEW)
+    else:
+        print("Eslatma: Google Sheets bloki mos kelmadi, ilova varaqlari qo'shilmadi.")
+    if t.count(BK_OLD) == 1:
+        t = t.replace(BK_OLD, BK_NEW)
+    return t
+
+
+def patch_tg(t):
+    if '# app-admin-v4' in t:
+        return t
+    if t.count(TG_OLD) == 1:
+        return t.replace(TG_OLD, TG_NEW)
+    print("Eslatma: Telegram zaxira bloki mos kelmadi, o'zgartirilmadi.")
+    return t
+
+
 GET_HOOK3 = ("        if u.path in ('/ilova-privacy', '/ilova-delete'):  # app-admin-v3\n"
              "            import app_order\n"
              "            return app_order.pages(sys.modules[__name__], self, u.path)\n")
@@ -1671,8 +1734,8 @@ def healthy():
 def main():
     files = {n: os.path.join(D, n) for n in ('server.py', 'index.html', 'app_order.py', 'bot.py')}
     read = lambda n: open(files[n], encoding='utf-8', newline='').read()
-    new = {'server.py': patch_get3(patch_queue(patch_server(read('server.py')))), 'index.html': patch_page(read('index.html')),
-           'app_order.py': MODULE, 'bot.py': patch_bot(read('bot.py'))}
+    new = {'server.py': patch_gs(patch_get3(patch_queue(patch_server(read('server.py'))))), 'index.html': patch_page(read('index.html')),
+           'app_order.py': MODULE, 'bot.py': patch_tg(patch_bot(read('bot.py')))}
     with tempfile.TemporaryDirectory() as tmp:
         for n in ('server.py', 'app_order.py', 'bot.py'):
             p = os.path.join(tmp, n)
