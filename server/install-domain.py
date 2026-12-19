@@ -27,7 +27,20 @@ def main():
     if re.search(r'^\s*%s\s*[{,]' % re.escape(dom), t, re.M):
         print('Bu domen Caddyfile\'da bor.')
     else:
-        m = re.search(r'^([^\s#][^{\n]*sslip\.io[^{\n]*)\{\n(.*?)\n\}', t, re.S | re.M)
+        # CRM bloki: sslip.io sarlavhali va :8087 ga yo'naltirilgan blok (boshqa ilovalar, masalan kundalik, emas)
+        allt = t
+        sd = os.path.join(os.path.dirname(CF), 'sites')
+        if os.path.isdir(sd):
+            for fn in sorted(os.listdir(sd)):
+                try:
+                    allt += '\n' + open(os.path.join(sd, fn)).read()
+                except Exception:
+                    pass
+        m = None
+        for mm in re.finditer(r'^([^\s#][^{\n]*sslip\.io[^{\n]*)\{\n(.*?)\n\}', allt, re.S | re.M):
+            if ':8087' in mm.group(2):
+                m = mm
+                break
         if not m:
             sys.exit("Caddyfile'dagi sslip.io bloki topilmadi. Faylni menga ko'rsating: cat %s" % CF)
         block = '\n\n%s {\n%s\n}\n' % (dom, m.group(2))
