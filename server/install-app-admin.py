@@ -1416,12 +1416,13 @@ function loadJs(u){return new Promise((ok,no)=>{const s=document.createElement('
 async function enableWeb(){
   const w=D.fcm.web;
   try{
-    if(!('serviceWorker' in navigator)||!('Notification' in window)||!('PushManager' in window))return msg("Bu brauzerda push yoq. Sahifani Chrome ilovasida oching (⋮ menyu, Chrome'da ochish)");
+    if(!('serviceWorker' in navigator)||!('Notification' in window)||!('PushManager' in window))return msg("Bu brauzerda push yoq ("+navigator.userAgent.replace(/.*\) /,'').slice(0,50)+"). Chrome ilovasida oching");
     if(await Notification.requestPermission()!=='granted')return msg("Bildirishnomaga ruxsat berilmadi");
     await loadJs('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');await loadJs('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js');
     firebase.initializeApp(w.cfg);
     const reg=await navigator.serviceWorker.register('/ilova-admin?sw=1&c='+encodeURIComponent(JSON.stringify(w.cfg)),{scope:'/ilova-admin'});
     await navigator.serviceWorker.ready;
+    if(!reg.pushManager)return msg("Bu brauzerda push yoq (pushManager). Chrome ilovasida oching");
     const m=firebase.messaging();
     const tok=await m.getToken(w.vapid?{vapidKey:w.vapid,serviceWorkerRegistration:reg}:{serviceWorkerRegistration:reg});
     if(!tok)return msg("Kalit olinmadi");
