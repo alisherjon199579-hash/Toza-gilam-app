@@ -798,7 +798,12 @@ def fcm_access(sa):
     try:
         os.chmod(path, 0o600)
         with os.fdopen(fd, 'w') as f:
-            f.write(sa['private_key'])
+            k = sa['private_key'].replace('\\n', '\n').replace('\r', '').strip()
+            m = re.match(r'^-----BEGIN ([A-Z ]+)-----(.*?)-----END ([A-Z ]+)-----$', k, re.S)
+            if m:  # qatorlar buzilgan bo'lsa ham to'g'ri PEM qilib tiklaydi
+                b = re.sub(r'\s+', '', m.group(2))
+                k = '-----BEGIN %s-----\n%s\n-----END %s-----' % (m.group(1), '\n'.join(b[i:i + 64] for i in range(0, len(b), 64)), m.group(3))
+            f.write(k + '\n')
         p = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', path], input=(head + '.' + claim).encode(), capture_output=True, timeout=15)
     except Exception as e:
         return '', 'Kalitni o\'qib bo\'lmadi: %s' % str(e)[:60]
@@ -808,7 +813,7 @@ def fcm_access(sa):
         except Exception:
             pass
     if p.returncode != 0 or not p.stdout:
-        return '', "Maxfiy kalit yaroqsiz (JSON'ni to'liq nusxalang)."
+        return '', "Maxfiy kalit yaroqsiz (JSON'ni to'liq nusxalang). %s" % (p.stderr.decode('utf-8', 'replace').strip()[-80:] or 'openssl kod %s' % p.returncode)
     jwt = head + '.' + claim + '.' + b64u(p.stdout)
     req = urllib.request.Request(uri, urllib.parse.urlencode({'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion': jwt}).encode())
     try:
