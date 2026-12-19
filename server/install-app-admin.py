@@ -1416,7 +1416,7 @@ function loadJs(u){return new Promise((ok,no)=>{const s=document.createElement('
 async function enableWeb(){
   const w=D.fcm.web;
   try{
-    if(!('serviceWorker' in navigator)||!('Notification' in window))return msg("Bu brauzer bildirishnomani qollamaydi");
+    if(!('serviceWorker' in navigator)||!('Notification' in window)||!('PushManager' in window))return msg("Bu brauzerda push yoq. Sahifani Chrome ilovasida oching (⋮ menyu, Chrome'da ochish)");
     if(await Notification.requestPermission()!=='granted')return msg("Bildirishnomaga ruxsat berilmadi");
     await loadJs('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');await loadJs('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js');
     firebase.initializeApp(w.cfg);
