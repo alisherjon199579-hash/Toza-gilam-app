@@ -976,7 +976,11 @@ def web_cfg(srv):
 
 def web_set(srv, d):
     raw = str(d.get('cfg') or '')
-    got = {k: v for k, v in re.findall(r'["\']?([A-Za-z]+)["\']?\s*:\s*["\']([^"\']*)["\']', raw)}
+    ali = {'xabarlarsenderid': 'messagingSenderId', 'ilovaidentifikatori': 'appId', 'ilovaid': 'appId', 'apikaliti': 'apiKey', 'loyihaid': 'projectId'}
+    got = {}
+    for k, v in re.findall(r'["\']?([A-Za-z][A-Za-z ]{1,30})["\']?\s*:\s*["\']([^"\']*)["\']', raw):
+        k = k.strip()
+        got[ali.get(k.replace(' ', '').lower(), k)] = v
     keys = ('apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId')
     cfg = {k: got[k][:120] for k in keys if k in got}
     vapid = str(d.get('vapid') or '').strip()
