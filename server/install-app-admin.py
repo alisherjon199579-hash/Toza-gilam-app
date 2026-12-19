@@ -813,7 +813,9 @@ def fcm_access(sa):
         except Exception:
             pass
     if p.returncode != 0 or not p.stdout:
-        return '', "Maxfiy kalit yaroqsiz (JSON'ni to'liq nusxalang). %s" % (p.stderr.decode('utf-8', 'replace').strip()[-80:] or 'openssl kod %s' % p.returncode)
+        kb = re.sub(r'-----[A-Z ]+-----|\s', '', sa['private_key'].replace('\\n', ''))
+        bad = len(re.findall(r'[^A-Za-z0-9+/=]', kb))
+        return '', "Maxfiy kalit buzilgan: uzunligi %d (to'g'risi ~1624), noto'g'ri belgi %d. JSON faylni qaytadan to'liq nusxalang." % (len(kb), bad)
     jwt = head + '.' + claim + '.' + b64u(p.stdout)
     req = urllib.request.Request(uri, urllib.parse.urlencode({'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion': jwt}).encode())
     try:
