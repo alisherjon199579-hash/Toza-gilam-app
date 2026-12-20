@@ -61,6 +61,15 @@ public class MainActivity extends Activity {
         }
 
         /** Bildirishnomani bosib kirilganda qaysi bo'limni ochish (bir marta o'qiladi). */
+        /** Oldingi qulash haqida ma'lumot (bir marta o'qiladi), sahifa serverga yuboradi. */
+        @JavascriptInterface
+        public String getCrash() {
+            android.content.SharedPreferences sp = MainActivity.this.getSharedPreferences("crash", android.content.Context.MODE_PRIVATE);
+            String c = sp.getString("c", "");
+            if (!c.isEmpty()) sp.edit().remove("c").apply();
+            return c;
+        }
+
         @JavascriptInterface
         public String getOpen() {
             String o = pendingOpen == null ? "" : pendingOpen;
@@ -130,8 +139,33 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             android.util.Log.w("TozaGilam", "Fon tekshiruvi yoqilmadi", e); // ilova baribir ochilsin
         }
+        installCrashLog();
         pendingOpen = getIntent() == null ? null : getIntent().getStringExtra("open");
         web.loadUrl("file:///android_asset/index.html");
+    }
+
+    /** Ilova qulasa, sababini saqlab qo'yadi; keyingi ochilishda serverga yuboriladi. */
+    private void installCrashLog() {
+        try {
+            final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+                @Override
+                public void uncaughtException(Thread t, Throwable e) {
+                    try {
+                        java.io.StringWriter sw = new java.io.StringWriter();
+                        e.printStackTrace(new java.io.PrintWriter(sw));
+                        org.json.JSONObject j = new org.json.JSONObject();
+                        j.put("msg", e.getClass().getName() + ": " + String.valueOf(e.getMessage()));
+                        j.put("stack", sw.toString());
+                        j.put("dev", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + ", Android " + android.os.Build.VERSION.RELEASE);
+                        MainActivity.this.getSharedPreferences("crash", android.content.Context.MODE_PRIVATE).edit().putString("c", j.toString()).commit();
+                    } catch (Throwable ignored) {
+                    }
+                    if (old != null) old.uncaughtException(t, e);
+                }
+            });
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override

@@ -341,6 +341,12 @@ let PHONE='+998938418900';
 const HOSTS=['https://162-250-122-181.sslip.io','https://api.toza-gilam.uz'];let HI=0;
 const CRM=HOSTS[0];
 const HOLAT={wait:'Kutilmoqda',new:'Qabul qilindi',washing:'Yuvilmoqda',washed:'Yuvildi',packed:'Tayyor',delivered:'Yetkazildi',cancelled:'Bekor qilindi'};
+const ERRS={n:0,seen:{}};
+function reportErr(kind,msg,stack,dev){try{msg=String(msg||'').slice(0,300);if(!msg||ERRS.n>=5||ERRS.seen[msg])return;ERRS.seen[msg]=1;ERRS.n++;
+  fetch(HOSTS[HI%HOSTS.length]+'/api/public/err',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({kind,msg,stack:String(stack||'').slice(0,1500),dev:dev||(navigator.userAgent||'').slice(0,120),ver:''})}).catch(()=>{})}catch(e){}}
+window.addEventListener('error',e=>reportErr('js',e.message,(e.filename||'').split('/').pop()+':'+e.lineno+':'+e.colno+' '+((e.error&&e.error.stack)||'')));
+window.addEventListener('unhandledrejection',e=>reportErr('js','Promise: '+((e.reason&&e.reason.message)||e.reason),(e.reason&&e.reason.stack)||''));
+try{if(window.App&&App.getCrash){const c=App.getCrash();if(c){const j=JSON.parse(c);reportErr('java',j.msg,j.stack,j.dev)}}}catch(e){}
 async function api(path,data){
   const c=new AbortController(), t=setTimeout(()=>c.abort(),15000);
   try{let r;
