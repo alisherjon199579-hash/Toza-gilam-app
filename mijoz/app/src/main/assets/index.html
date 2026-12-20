@@ -146,6 +146,9 @@ nav .cart i .ic{width:30px;height:30px;stroke-width:2.4}
 nav button{text-align:center;min-width:0}
 @media(max-width:380px){header{gap:6px;padding:10px}.hdr-logo svg{width:30px}.hdr-logo b{font-size:16px}.hdr-logo small{font-size:8.5px}.loc{font-size:11px;padding-left:6px}.loc .ic{width:13px}.loc select{max-width:88px}.hbtn{width:26px}}
 .hdr-logo svg{flex:none}
+.lv{display:flex;gap:12px;align-items:center}.lvb{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;flex:none;box-shadow:inset 0 -4px 8px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.2);text-shadow:0 1px 2px rgba(0,0,0,.4)}
+.lv1{background:linear-gradient(135deg,#9aa1a8,#5f666d)}.lv2{background:linear-gradient(135deg,#d98a54,#9a5524)}.lv3{background:linear-gradient(135deg,#d9dde0,#9aa3ab)}.lv4{background:linear-gradient(135deg,#dd9a4b,#a35f1a)}.lv5{background:linear-gradient(135deg,#7f8c9a,#4a5663)}.lv6{background:linear-gradient(135deg,#e6e8ea,#a7adb3)}.lv7{background:linear-gradient(135deg,#ffd84d,#c99200)}.lv8{background:linear-gradient(135deg,#f0f0f4,#8fa0b8)}.lv9{background:linear-gradient(135deg,#9a9a94,#5e5e58)}.lv10{background:linear-gradient(135deg,#8be3ff,#2ea0d8)}
+.lvbar{height:8px;border-radius:6px;background:#eee;overflow:hidden}.lvbar i{display:block;height:100%;background:linear-gradient(90deg,#d5151d,#ff6b6b);border-radius:6px}
 .gsel{display:flex;gap:10px;margin-top:6px}.gsel button{flex:1;padding:12px;border-radius:12px;border:2px solid #ddd;background:#fff;font:inherit;font-weight:600}.gsel button.on{border-color:var(--red,#d5151d);background:#fdecec;color:#d5151d}
 #lb{position:fixed;inset:0;z-index:99;background:#000d;align-items:center;justify-content:center;padding:12px;display:flex}#lb[hidden]{display:none}#lbImg{max-width:100%;max-height:100%;border-radius:10px}
 </style>
@@ -235,6 +238,7 @@ nav button{text-align:center;min-width:0}
 <main>
   <section id="home" class="on">
     <div class="card" id="upd"><div><b>Dasturning yangi versiyasi chiqdi</b><p class="mut">Yangilash uchun tugmani bosing.</p></div><button class="pill" id="updBtn" style="margin:0">Yangilash</button></div>
+    <div class="card" id="lvCard" hidden></div>
     <div class="card" id="noticeBar"><b id="noticeTxt"></b></div>
     <div class="card" id="closedBar"><b id="closedTxt"></b></div>
     <div class="slides" id="slides">
@@ -422,7 +426,13 @@ function drawCart(){
 function smsText(o){return `Buyurtma (ilova)\n${o.name}, ${o.phone}\nManzil: ${o.area}, ${o.addr}\n${o.items}\nTaxminan: ${o.total?money(o.total):'keyin hisoblanadi'}${o.note?'\nIzoh: '+o.note:''}`}
 function smsLink(o){return 'sms:'+PHONE+'?body='+encodeURIComponent(smsText(o))}
 function orderCard(o,i){
-  return `<div class="card"><div class="row"><b>${o.no?'№'+esc(o.no)+' · ':''}${esc(o.date)}</b><b class="price">${o.sum?money(o.sum):o.total?'≈ '+money(o.total):'Narxi keyin'}</b></div>${o.st?`<div class="row"><span>Holati</span><b class="price">${HOLAT[o.st]||esc(o.st)}</b></div>`:''}${o.pic?`<div class="opic" data-pic="${o.pic}"><p class="mut">Gilamingiz rasmi yuklanmoqda...</p></div>`:''}<p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br><span data-notr>${esc(o.addr)}</span></p>${o.key?'':`<a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a>`}${o.rc&&o.st!=='wait'?`<button class="big alt" data-re="${i}">Qayta buyurtma</button>`:''}${rateHtml(o)}</div>`}
+  return `<div class="card"><div class="row"><b>${o.no?'№'+esc(o.no)+' · ':''}${esc(o.date)}</b><b class="price">${o.sum?money(o.sum):o.total?'≈ '+money(o.total):'Narxi keyin'}</b></div>${o.st?`<div class="row"><span>Holati</span><b class="price">${HOLAT[o.st]||esc(o.st)}</b></div>`:''}${o.pic?`<div class="opic" data-pic="${o.pic}"><p class="mut">Gilamingiz rasmi yuklanmoqda...</p></div>`:''}<p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br><span data-notr>${esc(o.addr)}</span></p>${o.key?'':`<a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a>`}${o.rc&&o.st!=='wait'?`<button class="big alt" data-re="${i}">Qayta buyurtma</button>`:''}${dvHtml(o,i)}${rateHtml(o)}</div>`}
+const DVW=['09:00–12:00','12:00–16:00','16:00–20:00'];
+function dvHtml(o,i){if(o.st!=='packed'||!o.key)return '';
+  const f=o._dvf||!o.dv;
+  if(!f)return `<div class="dv"><p style="margin:8px 0 2px"><b>Yetkazish: ${esc(o.dv)}</b></p><button class="big alt" data-dvf="${i}">Vaqtni o'zgartirish</button></div>`;
+  const dd=['Bugun','Ertaga'];
+  return `<div class="dv"><b style="display:block;margin-top:8px">Yetkazish vaqtini tasdiqlang</b><p class="mut" style="margin:4px 0">Gilamingiz tayyor. Qaysi kuni uyda bo'lasiz?</p><div class="gsel">${dd.map((x,k)=>`<button type="button" data-dvd="${i}.${k}" class="${o._dd===k?'on':''}">${x}</button>`).join('')}</div><div class="gsel" style="flex-wrap:wrap">${DVW.map((x,k)=>`<button type="button" data-dvw="${i}.${k}" class="${o._dw===k?'on':''}" data-notr>${x}</button>`).join('')}</div><button class="big" data-dvok="${i}">Tasdiqlash</button></div>`}
 const PICS={};
 function loadPics(){$$('.opic').forEach(async d=>{const id=d.dataset.pic;if(!id||d.dataset.done)return;d.dataset.done='1';
   try{if(!PICS[id])PICS[id]=(await api('img',{id:+id})).img;d.innerHTML=`<img src="${PICS[id]}" alt="" data-lb="1" style="width:100%;border-radius:12px;margin:8px 0;display:block"><p class="mut" style="margin:0 0 6px">Tayyor gilamingiz rasmi. Kattalashtirish uchun bosing.</p>`}
@@ -438,7 +448,7 @@ async function drawOrders(){
   renderOrders();
   const keys=orders.map(o=>o.key).filter(Boolean); if(!keys.length)return;
   try{const r=await api('status',{keys});
-    orders.forEach(o=>{const s=r.orders[o.key];if(s){o.st=s.st;o.no=s.no;o.sum=s.total;o.pic=s.pic||0}});
+    orders.forEach(o=>{const s=r.orders[o.key];if(s){o.st=s.st;o.no=s.no;o.sum=s.total;o.pic=s.pic||0;o.dv=s.dv||''}});
     save('orders',orders);renderOrders()}catch(e){}}
 function readOrder(){
   const o={name:$('#on').value.trim(),phone:$('#op').value.trim(),addr:$('#oa').value.trim(),area:$('#area').value,note:$('#oc').value.trim()};
@@ -459,7 +469,7 @@ async function sendOrder(btn){
   const o=readOrder(); if(!o||sending)return;
   sending=true;btn.disabled=true;btn.textContent='Yuborilmoqda...';
   try{
-    const r=await api('order',{device:dev,tok:me.tok||'',slot:o.slot||'',geo:o.geo||null,name:o.name,phone:'998'+digits(o.phone),address:o.area+', '+o.addr,note:o.note,
+    const r=await api('order',{device:dev,tok:me.tok||'',slot:o.slot||'',geo:o.geo||null,name:o.name,phone:'998'+digits(o.phone),area:o.area,address:o.area+', '+o.addr,note:o.note,
       items:o.items.replace(/\n/g,', ')+(o.gross?' (taxminan '+money(o.gross)+(o.part?', o\'lchanmaganlarsiz':'')+')':'')});
     if(r.dup){toast("Oldingi buyurtmangiz hali kutilmoqda. Qo'shimcha bo'lsa, qo'ng'iroq qiling.",5000)}
     else{o.key=r.key;o.no=r.no;o.st='wait';keep(o);hello();toast("Buyurtmangiz qabul qilindi. Tez orada qo'ng'iroq qilamiz.",5000);return}
@@ -481,6 +491,11 @@ document.addEventListener('click',e=>{
     if(o&&o.rc){cart=Object.assign({},o.rc.c);dims=JSON.parse(JSON.stringify(o.rc.d||{}));prune();save('dims',dims);badge();
       if(Object.keys(cart).length){go('cart');toast("Oldingi buyurtma savatga qo'yildi")}else{go('services');toast("Xizmatlar o'zgargan. Qaytadan tanlang.")}}}
   else if(b.id==='pbs'){const v=$('#pb').value;if(!v)return toast("Tug'ilgan kunni tanlang");me.bday=v.slice(5);me.bdayF=v;save('me',me);hello().then(()=>toast("Saqlandi. Tug'ilgan kuningizda bonus beramiz",4000))}
+  else if(b.dataset.dvf!==undefined){const o=orders[+b.dataset.dvf];o._dvf=1;renderOrders()}
+  else if(b.dataset.dvd!==undefined){const [i,k]=b.dataset.dvd.split('.');orders[+i]._dd=+k;renderOrders()}
+  else if(b.dataset.dvw!==undefined){const [i,k]=b.dataset.dvw.split('.');orders[+i]._dw=+k;renderOrders()}
+  else if(b.dataset.dvok!==undefined){const o=orders[+b.dataset.dvok];if(o._dd===undefined||o._dw===undefined)return toast('Kun va vaqtni tanlang');
+    b.disabled=true;api('deliv',{key:o.key,device:dev,tok:me.tok||'',day:o._dd,win:o._dw}).then(r=>{o.dv=r.dv;o._dvf=0;save('orders',orders);renderOrders();toast('Rahmat! Yetkazish vaqti tasdiqlandi',3500)}).catch(()=>{b.disabled=false;toast('Yuborib bo\'lmadi. Internetni tekshiring')})}
   else if(b.id==='send')sendOrder(b);
   else if(b.id==='sms'){const o=readOrder();if(o){keep(o);location.href=smsLink(o);toast("SMS oynasida «Yuborish»ni bosing")}}
 });
@@ -619,6 +634,13 @@ async function loadImages(){
       $$(`[data-img="${+n.id}"]`).forEach(e=>{e.src=r.img;e.hidden=false})}catch(e){}}
   const keep=news.filter(n=>n.img&&imgs[n.id]).slice(0,3);
   save('imgs',Object.fromEntries(keep.map(n=>[n.id,imgs[n.id]])))}
+const LVN={ru:{Temir:'Железо',Mis:'Медь',Alyuminiy:'Алюминий',Bronza:'Бронза',"Po'lat":'Сталь',Kumush:'Серебро',Oltin:'Золото',Platina:'Платина',Titan:'Титан',Olmos:'Алмаз'},en:{Temir:'Iron',Mis:'Copper',Alyuminiy:'Aluminium',Bronza:'Bronze',"Po'lat":'Steel',Kumush:'Silver',Oltin:'Gold',Platina:'Platinum',Titan:'Titanium',Olmos:'Diamond'}};
+function renderLv(){const L=load('lv',{}),c=$('#lvCard');if(!c)return;if(!L||!L.i||!me.in){c.hidden=true;return}
+  const lg=load('lang','uz'),nm=x=>(LVN[lg]&&LVN[lg][x])||x,nx=L.nx;
+  const T=lg==='ru'?{h:n=>'Уровень «'+n+'»',n:(n,k)=>'До «'+n+'»: ещё '+k+' зак.',m:'У вас самый высокий уровень!',d:p=>' · Ваша скидка: '+p+'%'}
+    :lg==='en'?{h:n=>'Level «'+n+'»',n:(n,k)=>'Next level «'+n+'»: '+k+' more order(s)',m:'You are at the highest level!',d:p=>' · Your discount: '+p+'%'}
+    :{h:n=>'«'+n+'» daraja',n:(n,k)=>'Keyingi daraja «'+n+'»: yana '+k+' ta zakaz',m:'Eng yuqori darajadasiz!',d:p=>' · Chegirmangiz: '+p+'%'};
+  c.hidden=false;c.innerHTML=`<div class="lv"><div class="lvb lv${L.i}"><b>${L.i}</b></div><div style="flex:1;min-width:0"><b data-notr>${esc(T.h(nm(L.n)))}</b><p class="mut" style="margin:2px 0 6px" data-notr>${esc(nx?T.n(nm(nx.n),nx.left):T.m)}${L.pct?esc(T.d(L.pct)):''}</p><div class="lvbar"><i style="width:${nx?Math.round(100*L.c/(L.c+nx.left)):100}%"></i></div></div></div>`}
 function syncGender(){document.querySelectorAll('.gsel').forEach(b=>b.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.g===(b.id==='lg'?lgSel:me.g))));$('#gBox').hidden=!me.in}
 let lgSel='';
 document.querySelectorAll('.gsel button').forEach(x=>x.addEventListener('click',()=>{if(x.parentNode.id==='lg')lgSel=x.dataset.g;else{me.g=x.dataset.g;save('me',me);hello().then(()=>toast('Saqlandi'))}syncGender()}));
@@ -628,7 +650,7 @@ async function hello(){
     if(me.in&&r.auth===false){if(me.tok){me.tok='';save('me',me)}CFG=Object.assign({},DEF,r.config);save('cfg',CFG);showVerify();return}
     const got=r.bonus>0&&!load('gotBonus',0);
     CFG=Object.assign({},DEF,r.config);save('cfg',CFG);
-    if(me.in){bonus=r.bonus;save('bonus',bonus);if(r.ref)save('ref',r.ref);if(r.bday&&r.bday!==me.bday){me.bday=r.bday;save('me',me)}if(r.gender&&r.gender!==me.g){me.g=r.gender;save('me',me)}syncGender();if(!me.g&&!window._gn){window._gn=1;setTimeout(()=>toast('Profilda jinsingizni tanlang',4000),1500)}}
+    if(me.in){bonus=r.bonus;save('bonus',bonus);if(r.ref)save('ref',r.ref);if(r.bday&&r.bday!==me.bday){me.bday=r.bday;save('me',me)}if(r.gender&&r.gender!==me.g){me.g=r.gender;save('me',me)}save('lv',r.lv||{});renderLv();syncGender();if(!me.g&&!window._gn){window._gn=1;setTimeout(()=>toast('Profilda jinsingizni tanlang',4000),1500)}}
     news=r.news||[];save('news',news);
     const last=news.reduce((a,n)=>Math.max(a,n.id),0);
     if(window.App&&App.setTok)App.setTok(me.tok||'');
