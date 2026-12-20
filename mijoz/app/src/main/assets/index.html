@@ -146,6 +146,7 @@ nav .cart i .ic{width:30px;height:30px;stroke-width:2.4}
 nav button{text-align:center;min-width:0}
 @media(max-width:380px){header{gap:6px;padding:10px}.hdr-logo svg{width:30px}.hdr-logo b{font-size:16px}.hdr-logo small{font-size:8.5px}.loc{font-size:11px;padding-left:6px}.loc .ic{width:13px}.loc select{max-width:88px}.hbtn{width:26px}}
 .hdr-logo svg{flex:none}
+.gsel{display:flex;gap:10px;margin-top:6px}.gsel button{flex:1;padding:12px;border-radius:12px;border:2px solid #ddd;background:#fff;font:inherit;font-weight:600}.gsel button.on{border-color:var(--red,#d5151d);background:#fdecec;color:#d5151d}
 #lb{position:fixed;inset:0;z-index:99;background:#000d;align-items:center;justify-content:center;padding:12px;display:flex}#lb[hidden]{display:none}#lbImg{max-width:100%;max-height:100%;border-radius:10px}
 </style>
 </head>
@@ -215,6 +216,7 @@ nav button{text-align:center;min-width:0}
   <p class="mut">Kirish uchun telefon raqamingizni yozing.</p>
   <label for="lp">Telefon raqam</label><div class="phone"><b data-notr>+998</b><input id="lp" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="17" placeholder="90 123 45 67"></div>
   <label for="ln">Ismingiz (ixtiyoriy)</label><input id="ln" autocomplete="name">
+  <label>Jinsingiz</label><div class="gsel" id="lg"><button type="button" data-g="f">Ayol</button><button type="button" data-g="m">Erkak</button></div>
   <label for="la">Manzilingiz</label><input id="la" autocomplete="street-address" placeholder="Mahalla, ko'cha, uy">
   <div id="lrBox"><label for="lr">Sizni taklif qilgan do'st raqami (ixtiyoriy)</label><div class="phone"><b data-notr>+998</b><input id="lr" type="tel" inputmode="numeric" maxlength="17" placeholder="90 123 45 67"></div></div>
   <button class="big" id="enter">Kirish</button>
@@ -305,6 +307,7 @@ nav button{text-align:center;min-width:0}
       <label for="pn" style="margin-top:0">Ismingiz</label><input id="pn" autocomplete="name" placeholder="Ism">
       <label for="pa">Manzil</label><input id="pa" autocomplete="street-address" placeholder="Mahalla, ko'cha, uy">
       <label for="pp">Telefon raqam</label><input id="pp" type="tel" readonly placeholder="+998 90 123 45 67"><p class="mut" style="margin-top:6px">Nomerni almashtirish uchun «Chiqish»ni bosing.</p>
+      <div id="gBox"><label>Jinsingiz</label><div class="gsel" id="pg"><button type="button" data-g="f">Ayol</button><button type="button" data-g="m">Erkak</button></div><p class="mut" style="margin-top:6px" id="gHint">Bayram sovg'alarini to'g'ri yuborish uchun. Xato tanlasangiz, bir kun ichida tuzatish mumkin.</p></div>
       <div id="bdBox" hidden><label for="pb">Tug'ilgan kuningiz</label><input id="pb" type="date"><button class="big alt" id="pbs" type="button">Sanani saqlash</button><p class="mut" style="margin-top:6px">Tug'ilgan kuningizda sizga bonus sovg'a qilamiz. Sana bir marta yoziladi (xato yozsangiz, bir kun ichida tuzatish mumkin).</p></div>
     </div>
     <div class="card bonus"><div class="coin">TG</div><div class="bonusText" style="display:grid"></div></div>
@@ -610,13 +613,16 @@ async function loadImages(){
       $$(`[data-img="${+n.id}"]`).forEach(e=>{e.src=r.img;e.hidden=false})}catch(e){}}
   const keep=news.filter(n=>n.img&&imgs[n.id]).slice(0,3);
   save('imgs',Object.fromEntries(keep.map(n=>[n.id,imgs[n.id]])))}
+function syncGender(){document.querySelectorAll('.gsel').forEach(b=>b.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.g===(b.id==='lg'?lgSel:me.g))));$('#gBox').hidden=!me.in}
+let lgSel='';
+document.querySelectorAll('.gsel button').forEach(x=>x.addEventListener('click',()=>{if(x.parentNode.id==='lg')lgSel=x.dataset.g;else{me.g=x.dataset.g;save('me',me);hello().then(()=>toast('Saqlandi'))}syncGender()}));
 function syncBday(){const on=!!(CFG.bdayOn&&me.in);$('#bdBox').hidden=!on;if(on&&document.activeElement!==$('#pb'))$('#pb').value=me.bday?(me.bdayF&&me.bdayF.slice(5)===me.bday?me.bdayF:'2000-'+me.bday):''}
 async function hello(){
-  try{const r=await api('hello',me.in?{phone:me.phone,device:dev,name:me.name||'',area:curArea(),lang:load('lang','uz'),ref:me.ref||'',addr:me.addr||'',bday:me.bday||'',tok:me.tok||'',fcm:(window.App&&App.getFcm)?String(App.getFcm()||''):''}:{lang:load('lang','uz')});
+  try{const r=await api('hello',me.in?{phone:me.phone,device:dev,name:me.name||'',area:curArea(),lang:load('lang','uz'),ref:me.ref||'',addr:me.addr||'',bday:me.bday||'',gender:me.g||'',tok:me.tok||'',fcm:(window.App&&App.getFcm)?String(App.getFcm()||''):''}:{lang:load('lang','uz')});
     if(me.in&&r.auth===false){if(me.tok){me.tok='';save('me',me)}CFG=Object.assign({},DEF,r.config);save('cfg',CFG);showVerify();return}
     const got=r.bonus>0&&!load('gotBonus',0);
     CFG=Object.assign({},DEF,r.config);save('cfg',CFG);
-    if(me.in){bonus=r.bonus;save('bonus',bonus);if(r.ref)save('ref',r.ref);if(r.bday&&r.bday!==me.bday){me.bday=r.bday;save('me',me)}}
+    if(me.in){bonus=r.bonus;save('bonus',bonus);if(r.ref)save('ref',r.ref);if(r.bday&&r.bday!==me.bday){me.bday=r.bday;save('me',me)}if(r.gender&&r.gender!==me.g){me.g=r.gender;save('me',me)}syncGender();if(!me.g&&!window._gn){window._gn=1;setTimeout(()=>toast('Profilda jinsingizni tanlang',4000),1500)}}
     news=r.news||[];save('news',news);
     const last=news.reduce((a,n)=>Math.max(a,n.id),0);
     if(window.App&&App.setTok)App.setTok(me.tok||'');
@@ -634,14 +640,15 @@ $('#refShare').addEventListener('click',()=>{const s=shareText();if(window.App&&
 $('#refCopy').addEventListener('click',()=>copyText(shareText()));
 if(load('seen',0))$('#bell').hidden=true;
 const digits=v=>{let d=v.replace(/\D/g,'');if(d.length>9&&d.startsWith('998'))d=d.slice(3);return d};
-function showLogin(){$('#lp').value=digits(me.phone||'');$('#ln').value=me.name||'';$('#la').value=me.addr||'';$('#login').hidden=false}
+function showLogin(){lgSel=me.g||'';syncGender();$('#lp').value=digits(me.phone||'');$('#ln').value=me.name||'';$('#la').value=me.addr||'';$('#login').hidden=false}
 $('#enter').addEventListener('click',()=>{
   const d=digits($('#lp').value); if(d.length!==9){toast("Telefon raqamni to'liq yozing");return $('#lp').focus()}
   const phone='+998'+d, addr=$('#la').value.trim();
+  if(!lgSel){return toast('Jinsingizni tanlang')}
   if(!addr){toast('Manzilni yozing');return $('#la').focus()}
   if(load('last','')&&load('last','')!==phone){orders=[];cart={};dims={};save('dims',dims);save('orders',orders);save('cart',cart);badge()}
   const rd=digits($('#lr').value);
-  me={...me,name:$('#ln').value.trim(),phone,addr,in:true,ref:rd.length===9&&'+998'+rd!==phone?'998'+rd:''};save('me',me);save('last',phone);save('ref',{});
+  me={...me,name:$('#ln').value.trim(),phone,addr,g:lgSel,in:true,ref:rd.length===9&&'+998'+rd!==phone?'998'+rd:''};save('me',me);save('last',phone);save('ref',{});
   $('#pn').value=me.name;$('#pp').value=phone;$('#pa').value=addr;draft.addr=addr;$('#login').hidden=true;stack=['home'];go('home',true);hello()});
 $('#out').addEventListener('click',()=>{me={};save('ref',{});$('#lr').value='';save('me',me);bonus=0;save('bonus',0);save('gotBonus',0);if(window.App&&App.sync)App.sync('',dev,load('lang','uz'),0,'0');applyCfg();showLogin()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)hello()});

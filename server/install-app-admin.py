@@ -34,7 +34,7 @@ DEFAULT = {
     'geoOn': True, 'rateOn': True,
     'remOn': True, 'remDays': 180, 'remBonus': 0, 'remText': '',
     'bdayOn': True, 'bdayBonus': 20000,
-    'holidays': [{'d': '03-08', 'n': '8-mart', 'bonus': 0, 'on': False, 't': ''}, {'d': '03-21', 'n': "Navro'z", 'bonus': 0, 'on': False, 't': ''},
+    'holidays': [{'d': '03-08', 'n': '8-mart', 'bonus': 0, 'on': False, 't': '', 'g': 'f'}, {'d': '03-21', 'n': "Navro'z", 'bonus': 0, 'on': False, 't': ''},
                  {'d': '09-01', 'n': 'Mustaqillik kuni', 'bonus': 0, 'on': False, 't': ''}, {'d': '12-31', 'n': 'Yangi yil', 'bonus': 0, 'on': False, 't': ''},
                  {'d': '03-09', 'y': 2027, 'n': 'Ramazon hayiti', 'bonus': 0, 'on': False, 't': ''}, {'d': '05-16', 'y': 2027, 'n': 'Qurbon hayiti', 'bonus': 0, 'on': False, 't': ''}],
     'promos': [{'title': 'Yangi yil aksiyasi!', 'big': '10–30% chegirma', 'text': 'Barcha xizmatlarimizda!', 'pct': 0, 'on': True}],
@@ -129,6 +129,7 @@ def ensure(srv):
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_pst(key TEXT PRIMARY KEY, st TEXT)')
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_fcmw(tok TEXT PRIMARY KEY, who TEXT, ts INTEGER)')
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_bday(phone TEXT PRIMARY KEY, md TEXT, ts INTEGER)')
+    srv.DB.execute('CREATE TABLE IF NOT EXISTS app_gender(phone TEXT PRIMARY KEY, g TEXT, ts INTEGER)')
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_gift(phone TEXT, kind TEXT, yr INTEGER, ts INTEGER, PRIMARY KEY(phone, kind, yr))')
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_pic(key TEXT PRIMARY KEY, id INTEGER, ts INTEGER)')
 
@@ -146,6 +147,9 @@ def config(srv):
             c['holidays'] = list(c['holidays']) + [dict(x) for x in HAYIT if x['n'] not in have]
     except Exception:
         pass
+    for x in c.get('holidays') or []:  # jins filtri: eski 8-mart faqat ayollarga
+        if 'g' not in x:
+            x['g'] = 'f' if x.get('d') == '03-08' else ''
     return c
 
 
@@ -216,7 +220,7 @@ def check_config(d):
     for x in (d.get('holidays') or [])[:12]:
         md, hy = hdate(x.get('d')) if isinstance(x, dict) else ('', 0)
         if md:
-            c['holidays'].append({'d': md, 'y': hy, 'n': clean(x.get('n'), 40), 'bonus': money(x.get('bonus'), 10000000), 'on': bool(x.get('on')), 't': clean(x.get('t'), 160)})
+            c['holidays'].append({'d': md, 'y': hy, 'n': clean(x.get('n'), 40), 'bonus': money(x.get('bonus'), 10000000), 'on': bool(x.get('on')), 't': clean(x.get('t'), 160), 'g': x.get('g') if x.get('g') in ('f', 'm') else ''})
     for p in (d.get('promos') or [])[:10]:
         x = {'title': clean(p.get('title'), 60), 'big': clean(p.get('big'), 40), 'text': clean(p.get('text'), 200), 'pct': money(p.get('pct'), 90), 'on': bool(p.get('on'))}
         if x['title'] or x['big']:
@@ -617,7 +621,7 @@ def purge(srv, phone):
                    ('DELETE FROM app_ref WHERE phone=? OR inviter=?', (phone, phone)), ('DELETE FROM app_auth WHERE phone=?', (phone,)),
                    ('DELETE FROM app_otp WHERE phone=?', (phone,)), ('DELETE FROM app_rate WHERE phone=?', (phone,)),
                    ('DELETE FROM app_delreq WHERE phone=?', (phone,)),
-                   ('DELETE FROM app_bday WHERE phone=?', (phone,)), ('DELETE FROM app_gift WHERE phone=?', (phone,)), ("UPDATE app_fcm SET phone='' WHERE phone=?", (phone,)), ("UPDATE app_dev SET phone='' WHERE phone=?", (phone,))):
+                   ('DELETE FROM app_bday WHERE phone=?', (phone,)), ('DELETE FROM app_gender WHERE phone=?', (phone,)), ('DELETE FROM app_gift WHERE phone=?', (phone,)), ("UPDATE app_fcm SET phone='' WHERE phone=?", (phone,)), ("UPDATE app_dev SET phone='' WHERE phone=?", (phone,))):
         srv.DB.execute(sql, a)
 
 
@@ -762,7 +766,7 @@ def hello(srv, h, d):
     now = int(time.time() * 1000)
     bal = 0
     refout = {}
-    bout = ''
+    bout = gout = ''
     with srv.LOCK:
         ensure(srv)
         cfg = config(srv)
@@ -796,13 +800,22 @@ def hello(srv, h, d):
                     srv.DB.execute('UPDATE app_bday SET md=? WHERE phone=?', (bd, phone))
                 r0 = srv.DB.execute('SELECT md FROM app_bday WHERE phone=?', (phone,)).fetchone()
                 bout = r0[0] if r0 else ''
+                gn = str(d.get('gender') or '')[:1] if not bg else ''
+                g0 = srv.DB.execute('SELECT g, ts FROM app_gender WHERE phone=?', (phone,)).fetchone()
+                if gn in ('f', 'm'):
+                    if not g0:
+                        srv.DB.execute('INSERT OR IGNORE INTO app_gender(phone,g,ts) VALUES(?,?,?)', (phone, gn, int(time.time())))
+                    elif g0[0] != gn and time.time() - g0[1] < 86400:  # xato tanlagan bo'lsa, bir kun ichida tuzatish
+                        srv.DB.execute('UPDATE app_gender SET g=? WHERE phone=?', (gn, phone))
+                g0 = srv.DB.execute('SELECT g FROM app_gender WHERE phone=?', (phone,)).fetchone()
+                gout = g0[0] if g0 else ''
                 if srv.DB.execute('SELECT 1 FROM app_bonus WHERE phone=?', (phone,)).fetchone():
                     bal = balance(srv, phone, bonus_orders(srv, phone))
         if okauth and len(dev) >= 12:
             fcm_reg(srv, dev, phone, str(d.get('fcm') or '')[:400], clean(d.get('lang'), 4))
         latest = news(srv)
     pub = dict(cfg, defArea=def_area(cfg), smsOn=son, services=[s for s in cfg['services'] if s['on']], promos=[p for p in cfg['promos'] if p['on']])
-    return reply(h, 200, {'ok': True, 'auth': okauth, 'config': pub, 'bonus': bal, 'news': localize(latest, clean(d.get('lang'), 4)), 'ref': refout, 'bday': bout})
+    return reply(h, 200, {'ok': True, 'auth': okauth, 'config': pub, 'bonus': bal, 'news': localize(latest, clean(d.get('lang'), 4)), 'ref': refout, 'bday': bout, 'gender': gout})
 
 
 # ---------- FCM: zudlik bilan bildirishnoma (Firebase Cloud Messaging) ----------
@@ -1231,6 +1244,9 @@ def perks(srv, now=None):
             continue
         bon = hd.get('bonus') or 0
         phones = [p for (p,) in srv.DB.execute("SELECT DISTINCT phone FROM app_users WHERE phone<>''").fetchall()]
+        if hd.get('g') in ('f', 'm'):
+            gs = dict(srv.DB.execute('SELECT phone,g FROM app_gender').fetchall())
+            phones = [p for p in phones if gs.get(p) == hd['g']]
         for ph in phones:
             if bon:
                 add_bonus(srv, ph, bon)
@@ -1697,6 +1713,15 @@ def data(srv):
             u['name'] = u['name'] or name
             u['addr'] = u['addr'] or addr or ''
     lst = list(users.values())
+    gmap = dict(srv.DB.execute('SELECT phone,g FROM app_gender').fetchall())
+    gen = {'f': 0, 'm': 0, 'n': 0, 'by': {}}
+    for u in lst:
+        g = gmap.get(u['phone'], '')
+        u['g'] = g
+        k = g if g in ('f', 'm') else 'n'
+        gen[k] += 1
+        a = gen['by'].setdefault(u['area'] or '-', {'f': 0, 'm': 0, 'n': 0})
+        a[k] += 1
     invited = dict(srv.DB.execute('SELECT inviter, COUNT(*) FROM app_ref GROUP BY inviter').fetchall())
     cfg = config(srv)
     for u in lst[:500]:
@@ -1726,7 +1751,7 @@ def data(srv):
     except Exception:
         pn = {}
     gift = {'bday': srv.DB.execute('SELECT COUNT(*) FROM app_bday').fetchone()[0], 'last': srv.meta('app_perk', ''), 'n': pn}
-    return {'ok': True, 'ords': ords, 'gift': gift, 'cfg': config(srv), 'stats': stats, 'users': lst[:500], 'news': items, 'tg': tg,
+    return {'ok': True, 'ords': ords, 'gift': gift, 'gender': gen, 'cfg': config(srv), 'stats': stats, 'users': lst[:500], 'news': items, 'tg': tg,
             'sms': {'demo': ('+' + sm['demo']) if sm.get('demo') else '', 'demoCode': sm.get('demoCode', ''), 'on': bool(sm.get('on')), 'email': sm.get('email', ''), 'from': sm.get('from', ''), 'text': sm.get('text') or DEFAULT_SMS,
                     'hasPass': bool(sm.get('pass')), 'tested': bool(sm.get('tested')), 'sent': sm.get('sent', 0), 'fail': sm.get('fail', 0), 'err': sm.get('err', '')},
             'delreqs': [{'phone': p, 'ts': ts} for p, ts in srv.DB.execute('SELECT phone,ts FROM app_delreq ORDER BY ts DESC LIMIT 100').fetchall()],
@@ -1832,12 +1857,12 @@ async function enableWeb(){
 async function load(path,body){
   try{D=await api(path||'/api/appadmin/data',body);if(!dirty){C=D.cfg;C.holidays=(C.holidays||[]).map(x=>Object.assign({},x,{d:x.d.slice(3)+'.'+x.d.slice(0,2)+(x.y?'.'+x.y:'')}));C.brs=C.areas.map(n=>{const b=(C.branches||{})[n]||{};return {n,p:b.p||'',a:b.a||'',i:b.i||'',t:b.t||'',h:b.h||''}})}$('#login').hidden=true;$('#app').hidden=false;draw();return true}
   catch(e){if(e.code===401||e.code===403){$('#app').hidden=true;$('#login').hidden=false;if(e.code===403)msg('Bu panel faqat rahbar uchun')}else msg("Xato. Internetni tekshiring.");return false}}
-const TABS={users:'Mijozlar',bonus:'Bonus',promos:'Aksiyalar',services:'Narxlar',look:"Ko'rinish",order:'Buyurtma',set:'Sozlamalar',news:'Reklama',rev:'Sharhlar',ready:'Tayyor',gift:"Sovg'alar",safe:'Xavfsizlik'};
+const TABS={users:'Mijozlar',gender:'Ayol/erkak',bonus:'Bonus',promos:'Aksiyalar',services:'Narxlar',look:"Ko'rinish",order:'Buyurtma',set:'Sozlamalar',news:'Reklama',rev:'Sharhlar',ready:'Tayyor',gift:"Sovg'alar",safe:'Xavfsizlik'};
 const F=(label,path,v,type)=>`<label>${label}</label><input data-f="${path}" value="${esc(v)}" ${type==='n'?'type="number" inputmode="numeric"':''}>`;
 const T=(label,path,v,r)=>`<label>${label}</label><textarea rows="${r||3}" data-f="${path}">${esc(v)}</textarea>`;
 const CK=(label,path,v)=>`<label><input type="checkbox" data-f="${path}" ${v?'checked':''}>${label}</label>`;
 function userList(){const s=q.toLowerCase();return D.users.filter(u=>!s||(u.name+' '+u.phone+' '+u.area).toLowerCase().includes(s)).map(u=>
-  `<div class="card"><div class="row"><b>${esc(u.name||'Ismsiz')}</b><a href="tel:+${esc(u.phone)}">+${esc(u.phone)}</a></div><div class="mut">${esc(u.area)}${u.addr?', '+esc(u.addr):''} · ulangan ${day(u.first)} · oxirgi ${day(u.last)} · ${u.opens} marta kirgan${u.devices>1?' · '+u.devices+' ta telefon':''}</div><div class="row" style="margin-top:8px"><span>Buyurtma: <b>${u.orders}</b> · Bonus: <b>${som(u.bonus)}</b>${u.invited?' · Do\'st taklif qilgan: <b>'+u.invited+'</b>':''}</span><button class="btn alt" style="width:auto;margin:0;padding:7px 12px" data-bonus="${esc(u.phone)}" data-now="${u.bonus}">O'zgartirish</button></div><button class="btn alt" style="padding:6px;margin-top:6px;font-size:13px" data-udel="${esc(u.phone)}">Hisobni o'chirish</button></div>`).join('')||'<div class="card mut">Hali hech kim ulanmagan.</div>'}
+  `<div class="card"><div class="row"><b>${esc(u.name||'Ismsiz')}</b><a href="tel:+${esc(u.phone)}">+${esc(u.phone)}</a></div><div class="mut">${u.g==='f'?'👩 Ayol · ':u.g==='m'?'👨 Erkak · ':''}${esc(u.area)}${u.addr?', '+esc(u.addr):''} · ulangan ${day(u.first)} · oxirgi ${day(u.last)} · ${u.opens} marta kirgan${u.devices>1?' · '+u.devices+' ta telefon':''}</div><div class="row" style="margin-top:8px"><span>Buyurtma: <b>${u.orders}</b> · Bonus: <b>${som(u.bonus)}</b>${u.invited?' · Do\'st taklif qilgan: <b>'+u.invited+'</b>':''}</span><button class="btn alt" style="width:auto;margin:0;padding:7px 12px" data-bonus="${esc(u.phone)}" data-now="${u.bonus}">O'zgartirish</button></div><button class="btn alt" style="padding:6px;margin-top:6px;font-size:13px" data-udel="${esc(u.phone)}">Hisobni o'chirish</button></div>`).join('')||'<div class="card mut">Hali hech kim ulanmagan.</div>'}
 function draw(){
   $('#app nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}" class="${k===tab?'on':''}">${v}</button>`).join('');
   const s=D.stats; let h='';
@@ -1852,7 +1877,8 @@ function draw(){
   if(tab==='safe'){const m=D.sms;h=`<div class="card"><b>Raqamni SMS kod bilan tasdiqlash</b><p class="mut">Yoqilsa, mijoz birovning raqami bilan kira olmaydi. SMS xizmati: Eskiz (eskiz.uz). Eskiz'da ro'yxatdan o'tib, SMS matni shablonini tasdiqlating. Tartib: 1) email va parolni yozib «Saqlash» bosing; 2) pastda o'z raqamingizga «Sinov SMS»; 3) SMS kelsa, yuqoridagi katakchani yoqib «Saqlash» bosing.</p><label>Eskiz email</label><input id="se" value="${esc(m.email)}" autocapitalize="none"><label>Eskiz parol ${m.hasPass?'(saqlangan; o\'zgartirmasangiz bo\'sh qoldiring)':''}</label><input id="sp" type="password" autocomplete="new-password"><label>Jo'natuvchi nomi (odatda 4546)</label><input id="sf" value="${esc(m.from)}" placeholder="4546"><label>SMS matni ({kod} o'rniga kod yoziladi)</label><input id="st" value="${esc(m.text)}"><label>Google Play tekshiruvchisi uchun sinov raqami (ixtiyoriy; shu raqamga SMS ketmaydi)</label><input id="sdp" type="tel" value="${esc(m.demo)}" placeholder="+998 99 000 00 00"><label>Sinov raqami uchun qat'iy 5 xonali kod</label><input id="sdc" inputmode="numeric" maxlength="5" value="${esc(m.demoCode)}" placeholder="12345"><label><input type="checkbox" id="son" ${m.on?'checked':''} ${m.tested?'':'disabled'}>Tasdiqlashni yoqish ${m.tested?'':'(avval sinov SMS yuboring)'}</label><button class="btn" id="ssave">Saqlash</button><label>Sinov uchun o'z raqamingiz</label><input id="sph" type="tel" placeholder="+998 90 123 45 67"><button class="btn alt" id="stest">Sinov SMS yuborish</button><p class="mut">Holat: <b>${m.on?'YOQILGAN':"o'chiq"}</b> · sinov: ${m.tested?"o'tgan":"o'tmagan"} · yuborilgan: ${m.sent} · xato: ${m.fail}${m.err?'<br>Oxirgi xato: '+esc(m.err):''}</p></div><div class="card"><b>Zudlik bilan bildirishnoma (Firebase)</b><p class="mut">Reklama, bonus va zakaz holati telefonga bir necha soniyada boradi. Firebase konsolida: Project settings → Service accounts → «Generate new private key». Yuklangan faylning ichidagi matnni to'liq nusxalab shu yerga qo'ying (boshqa hech kimga yubormang). Keyin «Tekshirish», so'ng yoqing.</p>${(()=>{const f=D.fcm;return `<label>Xizmat hisobi kaliti (JSON) ${f.has?'(saqlangan: '+esc(f.project)+')':''}</label><textarea id="fj" rows="4" placeholder='{"type":"service_account", ...}' autocapitalize="none"></textarea><label>Yoki yuklangan .json faylni tanlang (nusxalashdan ishonchliroq)</label><input type="file" id="ff" accept=".json,application/json" onchange="var f=this.files[0];if(f){var r=new FileReader();r.onload=function(){document.getElementById('fj').value=r.result;document.getElementById('fmsg').textContent='Fayl o\\'qildi ('+r.result.length+' belgi). Endi Saqlash bosing.'};r.readAsText(f)}"><p class="mut" id="fmsg"></p><label><input type="checkbox" id="fon" ${f.on?'checked':''} ${f.tested?'':'disabled'}>Yoqish ${f.tested?'':'(avval tekshiring)'}</label><button class="btn" id="fsave">Saqlash</button><button class="btn alt" id="fchk">Tekshirish</button><label>Sinov uchun mijoz raqami (ixtiyoriy)</label><input id="fph" type="tel" placeholder="+998 90 123 45 67"><button class="btn alt" id="ftest">Sinov xabari yuborish</button><p class="mut">Holat: <b>${f.on?'YOQILGAN':"o'chiq"}</b> · kalit: ${f.tested?"tekshirilgan":(f.has?'tekshirilmagan':'yo\'q')} · ulangan telefonlar: ${f.devices} · yuborilgan: ${f.sent} · xato: ${f.fail}${f.test?'<br>Sinov: '+f.test.sent+' / '+f.test.n+' qurilmaga yetdi':''}${f.err?'<br>Xato: '+esc(f.err):''}</p>`})()}</div><div class="card"><b>Rahbar telefoniga bildirishnoma (yangi zakaz, sharh)</b><p class="mut">Firebase → Project settings → General → «Add app» → Web (&lt;/&gt;) → ilovaga nom bering → chiqqan firebaseConfig matnini shu yerga qo'ying. VAPID kalit shart emas (bo'sh qoldirsangiz bo'ladi).</p>${(()=>{const w=D.fcm.web||{};return `<label>firebaseConfig ${w.cfg?'(saqlangan: '+esc(w.cfg.projectId)+')':''}</label><textarea id="fwc" rows="4" placeholder='{apiKey:"...", projectId:"...", messagingSenderId:"...", appId:"..."}' autocapitalize="none"></textarea><label>VAPID ochiq kalit (shart emas)</label><input id="fwv" value="${esc(w.vapid||'')}" autocapitalize="none"><button class="btn" id="fwsave">Saqlash</button>${w.cfg&&D.fcm.on?'<button class="btn alt" id="fwon">🔔 Shu qurilmada yoqish</button>':'<p class="mut">Avval yuqoridagi Firebase bildirishnomani yoqing va shu yerni saqlang.</p>'}<p class="mut">Yoqilgan qurilmalar: ${w.n||0}</p>`})()}</div><div class="card"><b>Zaxira nusxa (baza)</b><p class="mut">Mijozlar, zakazlar, bonuslar va ilova sozlamalari CRM bilan bir bazada saqlanadi, shuning uchun CRM zaxirasi ilovani ham o'z ichiga oladi.</p>${(()=>{const k=D.backup||{};return `<p>Har dushanba 09:00 da to'liq nusxa Telegram botdagi rahbarga yuboriladi. Oxirgi yuborilgan: <b>${esc(k.tg||'hali yo\'q')}</b>${k.admins?'':' (botga ulangan rahbar yo\'q!)'}<br>Serverda har kuni avtomatik nusxa olinadi (oxirgi 7 kun). Oxirgi: <b>${esc(k.auto||'hali yo\'q')}</b> · fayllar: ${k.files}</p><button class="btn" id="bktg">Hozir Telegramga yuborish</button><button class="btn alt" id="bkloc">Hozir serverda nusxa olish</button>`})()}</div><div class="card"><b>Hisobni o'chirish so'rovlari</b>${(D.delreqs||[]).map(r=>`<div class="row" style="margin-top:8px"><span>+${esc(r.phone)} · ${day(r.ts*1000)}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-udel="${esc(r.phone)}">O'chirish</button></div>`).join('')||'<p class="mut">So\'rov yo\'q.</p>'}</div><div class="card"><b>Havolalar (Play Market uchun)</b><p class="mut"><a href="/ilova-privacy" target="_blank">Maxfiylik siyosati</a><br><a href="/ilova-delete" target="_blank">Hisobni o'chirish sahifasi</a></p></div>`}
   if(tab==='news')h=`<div class="card"><b>Reklama yuborish</b><label>Rasm (shart emas)</label><input id="pf" type="file" accept="image/*">${pic?`<img src="${pic}" style="width:100%;border-radius:12px;margin-top:8px"><button class="btn alt" id="nopic">Rasmni olib tashlash</button>`:''}<label>Sarlavha</label><input id="nt" maxlength="60" value="${esc(ad.t)}"><label>Matn</label><textarea id="nx" rows="4" maxlength="500">${esc(ad.x)}</textarea><p class="mut">Boshqa tillar (shart emas). Ilovada rus tilini tanlagan mijozga ruscha, ingliz tilini tanlaganga inglizcha boradi. Bo'sh qoldirsangiz, o'zbekcha ketadi. Kirill o'zbekcha avtomatik.</p><label>Sarlavha (ruscha)</label><input id="rt" maxlength="60" value="${esc(ad.rt)}"><label>Matn (ruscha)</label><textarea id="rx" rows="3" maxlength="500">${esc(ad.rx)}</textarea><label>Sarlavha (inglizcha)</label><input id="et" maxlength="60" value="${esc(ad.et)}"><label>Matn (inglizcha)</label><textarea id="ex" rows="3" maxlength="500">${esc(ad.ex)}</textarea><label><input type="checkbox" id="ntg" ${ad.tg?'checked':''}>Telegram botdagi mijozlarga ham (${D.tg||0} kishi)</label><button class="btn" id="send">Yuborish</button><p class="mut">Ilovada bosh sahifada ko'rinadi. Ilova yopiq bo'lsa, bildirishnoma 30 daqiqagacha (ba'zi telefonlarda kechroq) boradi.</p></div>`+(D.news||[]).map(n=>`<div class="card">${n.src?`<img src="${n.src}" style="width:100%;border-radius:10px">`:''}<b>${esc(n.title)}</b><div>${esc(n.text)}</div><div class="row"><span class="mut">${day(n.id)}${n.tr&&n.tr.ru?' · RU':''}${n.tr&&n.tr.en?' · EN':''}</span><button class="btn alt" style="width:auto;margin:0;padding:6px 12px" data-ndel="${n.id}">O'chirish</button></div></div>`).join('');
   if(tab==='ready')h=`<div class="card"><b>Tayyor gilam rasmi</b><p class="mut">Zakazga rasm tanlang. Zakaz «yuvildi» yoki «tayyor» bo'lganda mijozning telefoniga rasmli xabar boradi. Zakaz hozir shu holatda bo'lsa, rasm yuklanishi bilan darrov boradi.</p></div>`+((D.ords||[]).map(o=>`<div class="card"><div class="row"><b>№${esc(o.no)} · ${esc(o.name)}</b><span class="mut">${esc(ST[o.st]||o.st)}</span></div><div class="mut">+${esc(o.phone)} · ${day(o.ts)}</div><label class="btn alt" style="display:block;text-align:center"><input type="file" accept="image/*" data-pk="${esc(o.key)}" hidden>${o.pic?'📷 Rasm bor · almashtirish':'📷 Rasm tanlash'}</label>${o.pic?`<button class="btn alt" data-pdel="${esc(o.key)}">Rasmni olib tashlash</button>`:''}</div>`).join('')||'<div class="card mut">Ilovadan zakaz hali yo\'q.</div>');
-  if(tab==='gift'){const g=D.gift||{};h=`<div class="card"><b>Eslatma (uzoq kelmagan mijozga)</b>${CK('Avtomatik eslatma yoqilgan','remOn',C.remOn)}${F("Oxirgi yuvishdan necha kun o'tgach (30–720)",'remDays',C.remDays,'n')}${F("Eslatmada bonus (so'm, 0 = bonussiz)",'remBonus',C.remBonus,'n')}${T("Xabar matni (bo'sh qoldirsangiz: «Oxirgi yuvishdan N oy o'tdi...»)",'remText',C.remText,2)}<p class="mut">Xabar kuniga bir marta, 10:00–20:00 oralig'ida boradi. Har mijozga ko'pi bilan ${C.remDays} kunda bir marta, faqat bildirishnoma yoqilgan mijozlarga.</p></div><div class="card"><b>Tug'ilgan kun</b>${CK("Tug'ilgan kunda tabriklash va bonus berish",'bdayOn',C.bdayOn)}${F("Bonus summasi (so'm, 0 = faqat tabrik)",'bdayBonus',C.bdayBonus,'n')}<p class="mut">Mijoz sanani ilova profilida bir marta yozadi (xato yozsa, bir kun ichida tuzatishi mumkin). Yozganiga 30 kun bo'lmagan bo'lsa, bonus berilmaydi. Sanani yozganlar: <b>${g.bday||0}</b>.</p></div><div class="card"><b>Bayramlar</b><p class="mut">Belgilangan kuni ilovasi bor hamma mijozga tabrik boradi, bonus yozsangiz qo'shiladi. Sana: 21.03 yozsangiz har yili shu kuni takrorlanadi. Hayit kabi sanasi o'zgaradigan bayramga yil bilan yozing (masalan 09.03.2027): faqat o'sha yili ishlaydi. Hayit sanalari taxminiy, rasmiy e'londan keyin tekshiring. Har bir bayramga bonus summasini o'zingiz belgilaysiz (0 = faqat tabrik).</p>${(C.holidays||[]).map((x,i)=>`<div class="card" style="background:#faf7f7">${CK('Yoqilgan','holidays.'+i+'.on',x.on)}<div class="row2">${F('Sana (kun.oy yoki kun.oy.yil)','holidays.'+i+'.d',x.d)}${F("Bonus (so'm)",'holidays.'+i+'.bonus',x.bonus,'n')}</div>${F('Bayram nomi','holidays.'+i+'.n',x.n)}${F("Xabar matni (bo'sh = tayyor matn)",'holidays.'+i+'.t',x.t)}<button class="btn alt" data-del="holidays.${i}">O'chirish</button></div>`).join('')}<button class="btn alt" data-new="holidays">+ Bayram qo'shish</button></div><div class="card"><button class="btn alt" id="perk">Hozir tekshirib yuborish</button><p class="mut">Tizim buni har kuni o'zi qiladi (10:00–20:00 oralig'ida). Tugma sinash uchun: shartga mos mijozlarga xabar darrov ketadi, ikkinchi marta ketmaydi. Oxirgi ishga tushgan kun: ${esc(g.last||"hali yo'q")}${g.n&&g.last?' · tabrik: '+(g.n.bday||0)+', bayram: '+(g.n.hol||0)+', eslatma: '+(g.n.rem||0):''}</p></div>`}
+  if(tab==='gender'){const g=D.gender||{f:0,m:0,n:0,by:{}},tot=(g.f+g.m+g.n)||1,pc=v=>Math.round(v*100/tot)+'%';h=`<div class="stats"><div><b>${g.f}</b><span>ayol (${pc(g.f)})</span></div><div><b>${g.m}</b><span>erkak (${pc(g.m)})</span></div><div><b>${g.n}</b><span>tanlamagan</span></div><div><b>${g.f+g.m+g.n}</b><span>jami mijoz</span></div></div><div class="card"><b>Qayerdan (hudud bo'yicha)</b>${Object.keys(g.by||{}).map(k=>`<p style="margin-top:8px"><b>${esc(k)}</b>: ayol <b>${g.by[k].f}</b> · erkak <b>${g.by[k].m}</b> · tanlamagan ${g.by[k].n}</p>`).join('')||'<p class="mut">Hali mijoz yoq.</p>'}</div><div class="card"><p class="mut">Mijoz ilovaga kirganda jinsini tanlaydi (xato tanlasa, bir kun ichida tuzatadi). 8-mart kabi bayramni faqat ayollarga yoki erkaklarga yuborish: «Sovg'alar» bo'limida bayram ichida «Kimga» ni tanlang. Eski mijozlar ilovani yangilab jinsini tanlaguncha «tanlamagan» bo'lib turadi.</p></div>`}
+  if(tab==='gift'){const g=D.gift||{};h=`<div class="card"><b>Eslatma (uzoq kelmagan mijozga)</b>${CK('Avtomatik eslatma yoqilgan','remOn',C.remOn)}${F("Oxirgi yuvishdan necha kun o'tgach (30–720)",'remDays',C.remDays,'n')}${F("Eslatmada bonus (so'm, 0 = bonussiz)",'remBonus',C.remBonus,'n')}${T("Xabar matni (bo'sh qoldirsangiz: «Oxirgi yuvishdan N oy o'tdi...»)",'remText',C.remText,2)}<p class="mut">Xabar kuniga bir marta, 10:00–20:00 oralig'ida boradi. Har mijozga ko'pi bilan ${C.remDays} kunda bir marta, faqat bildirishnoma yoqilgan mijozlarga.</p></div><div class="card"><b>Tug'ilgan kun</b>${CK("Tug'ilgan kunda tabriklash va bonus berish",'bdayOn',C.bdayOn)}${F("Bonus summasi (so'm, 0 = faqat tabrik)",'bdayBonus',C.bdayBonus,'n')}<p class="mut">Mijoz sanani ilova profilida bir marta yozadi (xato yozsa, bir kun ichida tuzatishi mumkin). Yozganiga 30 kun bo'lmagan bo'lsa, bonus berilmaydi. Sanani yozganlar: <b>${g.bday||0}</b>.</p></div><div class="card"><b>Bayramlar</b><p class="mut">Belgilangan kuni ilovasi bor hamma mijozga tabrik boradi, bonus yozsangiz qo'shiladi. Sana: 21.03 yozsangiz har yili shu kuni takrorlanadi. Hayit kabi sanasi o'zgaradigan bayramga yil bilan yozing (masalan 09.03.2027): faqat o'sha yili ishlaydi. Hayit sanalari taxminiy, rasmiy e'londan keyin tekshiring. Har bir bayramga bonus summasini o'zingiz belgilaysiz (0 = faqat tabrik).</p>${(C.holidays||[]).map((x,i)=>`<div class="card" style="background:#faf7f7">${CK('Yoqilgan','holidays.'+i+'.on',x.on)}<div class="row2">${F('Sana (kun.oy yoki kun.oy.yil)','holidays.'+i+'.d',x.d)}${F("Bonus (so'm)",'holidays.'+i+'.bonus',x.bonus,'n')}</div>${F('Bayram nomi','holidays.'+i+'.n',x.n)}${F("Xabar matni (bo'sh = tayyor matn)",'holidays.'+i+'.t',x.t)}<label>Kimga</label><select data-f="holidays.${i}.g"><option value="" ${!x.g?'selected':''}>Hammaga</option><option value="f" ${x.g==='f'?'selected':''}>Faqat ayollarga</option><option value="m" ${x.g==='m'?'selected':''}>Faqat erkaklarga</option></select><button class="btn alt" data-del="holidays.${i}">O'chirish</button></div>`).join('')}<button class="btn alt" data-new="holidays">+ Bayram qo'shish</button></div><div class="card"><button class="btn alt" id="perk">Hozir tekshirib yuborish</button><p class="mut">Tizim buni har kuni o'zi qiladi (10:00–20:00 oralig'ida). Tugma sinash uchun: shartga mos mijozlarga xabar darrov ketadi, ikkinchi marta ketmaydi. Oxirgi ishga tushgan kun: ${esc(g.last||"hali yo'q")}${g.n&&g.last?' · tabrik: '+(g.n.bday||0)+', bayram: '+(g.n.hol||0)+', eslatma: '+(g.n.rem||0):''}</p></div>`}
   if(tab==='promos'||tab==='services')h=`<label style="margin:0 0 8px"><input type="checkbox" id="notify" ${notify?'checked':''}>Saqlaganda mijozlarga bildirishnoma yuborilsin</label>`+h;
   $('#app main').innerHTML=h; $('#save').hidden=['users','news','rev','safe','ready'].includes(tab)}
 function set(path,v){const k=path.split('.'),last=k.pop();k.reduce((o,x)=>o[x],C)[last]=v;dirty=true}
@@ -1869,7 +1895,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   if(b.dataset.tab){tab=b.dataset.tab;draw();if(tab==='users')load()}
   else if(b.id==='go'){try{await api('/api/login',{login:$('#l').value,pass:$('#p').value});load()}catch(x){msg(x.message)}}
   else if(b.dataset.del){const [k,i]=b.dataset.del.split('.');if(confirm("O'chirilsinmi?")){C[k].splice(+i,1);dirty=true;draw();msg("«Saqlash»ni bosing")}}
-  else if(b.dataset.new){C[b.dataset.new].push(b.dataset.new==='promos'?{title:'',big:'',text:'',pct:0,on:true}:b.dataset.new==='holidays'?{d:'',n:'',bonus:0,on:true,t:''}:b.dataset.new==='slides'?{tag:'',title:''}:{id:'',n:'',d:'1 dona',p:0,u:'ta',img:'',sizes:[],on:true});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
+  else if(b.dataset.new){C[b.dataset.new].push(b.dataset.new==='promos'?{title:'',big:'',text:'',pct:0,on:true}:b.dataset.new==='holidays'?{d:'',n:'',bonus:0,on:true,t:'',g:''}:b.dataset.new==='slides'?{tag:'',title:''}:{id:'',n:'',d:'1 dona',p:0,u:'ta',img:'',sizes:[],on:true});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
   else if(b.dataset.delbr){if(C.brs.length>1&&confirm("O'chirilsinmi?")){C.brs.splice(+b.dataset.delbr,1);dirty=true;draw();msg("«Saqlash»ni bosing")}}
   else if(b.dataset.newbr){C.brs.push({n:'',p:'',a:'',i:'',t:'',h:''});dirty=true;draw();scrollTo(0,document.body.scrollHeight)}
   else if(b.id==='save'){C.areas=C.brs.map(x=>x.n.trim()).filter(Boolean);C.branches={};C.brs.forEach(x=>{const n=x.n.trim();if(n&&(x.p.trim()||x.a.trim()||x.i.trim()||x.t.trim()||x.h.trim()))C.branches[n]={p:x.p,a:x.a,i:x.i,t:x.t,h:x.h}});dirty=false;if(await load('/api/appadmin/save',{cfg:C,notify}))msg('Saqlandi. Mijozlar ilovani ochganda ko\'radi.');else dirty=true}
