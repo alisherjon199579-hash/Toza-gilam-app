@@ -4,6 +4,14 @@
 (function(){
 'use strict';
 const D={ // o'zbekcha: [ruscha, inglizcha]
+"Qayta buyurtma":["Повторить заказ","Reorder"],
+"Oldingi buyurtma savatga qo'yildi":["Прошлый заказ добавлен в корзину","Previous order added to the cart"],
+"Xizmatlar o'zgargan. Qaytadan tanlang.":["Услуги изменились. Выберите заново.","Services have changed. Please choose again."],
+"Tug'ilgan kuningiz":["Ваш день рождения","Your birthday"],
+"Sanani saqlash":["Сохранить дату","Save date"],
+"Tug'ilgan kuningizda sizga bonus sovg'a qilamiz. Sana bir marta yoziladi (xato yozsangiz, bir kun ichida tuzatish mumkin).":["В день рождения мы подарим вам бонус. Дата вводится один раз (если ошиблись, можно исправить в течение суток).","We will give you a bonus on your birthday. The date is entered once (if you made a mistake, you can fix it within a day)."],
+"Tug'ilgan kunni tanlang":["Выберите день рождения","Choose your birthday"],
+"Saqlandi. Tug'ilgan kuningizda bonus beramiz":["Сохранено. В день рождения вы получите бонус","Saved. You will get a bonus on your birthday"],
 "Gilam yuvish xizmati":["Служба стирки ковров","Carpet washing service"],
 "oza Gilam":["oza Gilam","oza Gilam"],
 "★ Professional gilam yuvish":["★ Профессиональная стирка ковров","★ Professional carpet washing"],
