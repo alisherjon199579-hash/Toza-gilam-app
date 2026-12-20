@@ -222,6 +222,11 @@ public class NewsJob extends JobService {
 
     @SuppressWarnings("deprecation")
     static void notify(Context c, int id, String title, String text, Bitmap pic) {
+        notify(c, id, title, text, pic, "");
+    }
+
+    @SuppressWarnings("deprecation")
+    static void notify(Context c, int id, String title, String text, Bitmap pic, String open) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
@@ -231,8 +236,9 @@ public class NewsJob extends JobService {
             b = new Notification.Builder(c).setDefaults(Notification.DEFAULT_ALL).setPriority(Notification.PRIORITY_HIGH);
         }
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
-        PendingIntent open = PendingIntent.getActivity(c, 0,
-                new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), flags);
+        PendingIntent openPi = PendingIntent.getActivity(c, id,
+                new Intent(c, MainActivity.class).putExtra("open", open == null ? "" : open)
+                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), flags);
         if (title == null || title.isEmpty()) title = "Toza Gilam";
         if (text == null) text = "";
         Notification.Style style = pic == null ? new Notification.BigTextStyle().bigText(text)
@@ -243,7 +249,7 @@ public class NewsJob extends JobService {
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(style)
-                .setContentIntent(open)
+                .setContentIntent(openPi)
                 .setAutoCancel(true)
                 .build());
     }

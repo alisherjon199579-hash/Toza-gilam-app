@@ -146,6 +146,7 @@ nav .cart i .ic{width:30px;height:30px;stroke-width:2.4}
 nav button{text-align:center;min-width:0}
 @media(max-width:380px){header{gap:6px;padding:10px}.hdr-logo svg{width:30px}.hdr-logo b{font-size:16px}.hdr-logo small{font-size:8.5px}.loc{font-size:11px;padding-left:6px}.loc .ic{width:13px}.loc select{max-width:88px}.hbtn{width:26px}}
 .hdr-logo svg{flex:none}
+#lb{position:fixed;inset:0;z-index:99;background:#000d;align-items:center;justify-content:center;padding:12px;display:flex}#lb[hidden]{display:none}#lbImg{max-width:100%;max-height:100%;border-radius:10px}
 </style>
 </head>
 <body>
@@ -322,6 +323,7 @@ nav button{text-align:center;min-width:0}
   </section>
 </main>
 
+<div id="lb" hidden><img id="lbImg" alt=""></div>
 <nav>
   <button class="on" data-go="home"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></svg>Asosiy</button>
   <button data-go="services"><svg class="ic" viewBox="0 0 24 24"><path d="M14 3l-3 9M6 12h10l2 9H4zM9 21v-4M13 21v-4"/></svg>Xizmatlar</button>
@@ -411,16 +413,23 @@ function drawCart(){
 function smsText(o){return `Buyurtma (ilova)\n${o.name}, ${o.phone}\nManzil: ${o.area}, ${o.addr}\n${o.items}\nTaxminan: ${o.total?money(o.total):'keyin hisoblanadi'}${o.note?'\nIzoh: '+o.note:''}`}
 function smsLink(o){return 'sms:'+PHONE+'?body='+encodeURIComponent(smsText(o))}
 function orderCard(o,i){
-  return `<div class="card"><div class="row"><b>${o.no?'№'+esc(o.no)+' · ':''}${esc(o.date)}</b><b class="price">${o.sum?money(o.sum):o.total?'≈ '+money(o.total):'Narxi keyin'}</b></div>${o.st?`<div class="row"><span>Holati</span><b class="price">${HOLAT[o.st]||esc(o.st)}</b></div>`:''}<p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br><span data-notr>${esc(o.addr)}</span></p>${o.key?'':`<a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a>`}${o.rc&&o.st!=='wait'?`<button class="big alt" data-re="${i}">Qayta buyurtma</button>`:''}${rateHtml(o)}</div>`}
+  return `<div class="card"><div class="row"><b>${o.no?'№'+esc(o.no)+' · ':''}${esc(o.date)}</b><b class="price">${o.sum?money(o.sum):o.total?'≈ '+money(o.total):'Narxi keyin'}</b></div>${o.st?`<div class="row"><span>Holati</span><b class="price">${HOLAT[o.st]||esc(o.st)}</b></div>`:''}${o.pic?`<div class="opic" data-pic="${o.pic}"><p class="mut">Gilamingiz rasmi yuklanmoqda...</p></div>`:''}<p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br><span data-notr>${esc(o.addr)}</span></p>${o.key?'':`<a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a>`}${o.rc&&o.st!=='wait'?`<button class="big alt" data-re="${i}">Qayta buyurtma</button>`:''}${rateHtml(o)}</div>`}
+const PICS={};
+function loadPics(){$$('.opic').forEach(async d=>{const id=d.dataset.pic;if(!id||d.dataset.done)return;d.dataset.done='1';
+  try{if(!PICS[id])PICS[id]=(await api('img',{id:+id})).img;d.innerHTML=`<img src="${PICS[id]}" alt="" data-lb="1" style="width:100%;border-radius:12px;margin:8px 0;display:block"><p class="mut" style="margin:0 0 6px">Tayyor gilamingiz rasmi. Kattalashtirish uchun bosing.</p>`}
+  catch(e){d.remove()}})}
+function openFromPush(){let o='';try{o=(window.App&&App.getOpen)?String(App.getOpen()||''):''}catch(e){}
+  if((o==='orders'||o==='services')&&me.in){stack=['home'];go(o)}}
+window.openFromPush=openFromPush;
 function renderOrders(){
   if(!orders.length){$('#orderBody').innerHTML=`<div class="empty"><svg class="art" viewBox="0 0 80 80" style="width:110px"><use href="#box"/></svg><b>Hali buyurtma yo'q</b><p class="mut">Buyurtmalaringiz shu yerda turadi.</p><button class="big" data-go="services">Buyurtma berish</button></div>`;return}
-  $('#orderBody').innerHTML=orders.map(orderCard).join('')
+  $('#orderBody').innerHTML=orders.map(orderCard).join('');loadPics()
   +`<p class="mut" style="text-align:center">Holatini bilish uchun ${fmtPhone()} raqamiga qo'ng'iroq qiling.</p>`}
 async function drawOrders(){
   renderOrders();
   const keys=orders.map(o=>o.key).filter(Boolean); if(!keys.length)return;
   try{const r=await api('status',{keys});
-    orders.forEach(o=>{const s=r.orders[o.key];if(s){o.st=s.st;o.no=s.no;o.sum=s.total}});
+    orders.forEach(o=>{const s=r.orders[o.key];if(s){o.st=s.st;o.no=s.no;o.sum=s.total;o.pic=s.pic||0}});
     save('orders',orders);renderOrders()}catch(e){}}
 function readOrder(){
   const o={name:$('#on').value.trim(),phone:$('#op').value.trim(),addr:$('#oa').value.trim(),area:$('#area').value,note:$('#oc').value.trim()};
@@ -452,6 +461,8 @@ async function sendOrder(btn){
     const s=$('#sms'); if(s)s.hidden=false}
   finally{sending=false;btn.disabled=false;btn.textContent='Buyurtmani yuborish'}}
 document.addEventListener('click',e=>{
+  const im=e.target.closest('img[data-lb]');if(im){$('#lbImg').src=im.src;$('#lb').hidden=false;return}
+  if(e.target.closest('#lb')){$('#lb').hidden=true;return}
   const b=e.target.closest('button'); if(!b)return;
   if(b.dataset.go)go(b.dataset.go);
   else if(b.dataset.size){size[b.dataset.id]=+b.dataset.size;drawServices()}
@@ -639,7 +650,7 @@ if(!me.in)showLogin();
 window.showUpdate=()=>$('#upd').classList.add('on');
 $('#updBtn').addEventListener('click',()=>{if(window.App)App.update()});
 if(window.App&&App.hasUpdate())showUpdate();
-applyCfg();hello();
+applyCfg();hello();openFromPush();
 </script>
 <script src="i18n.js"></script>
 </body>

@@ -1018,7 +1018,7 @@ def push_status(srv, phone, st, no, pid=None):
     def make(lg):
         title = T[2] if lg == 'ru' else T[4] if lg == 'en' else (cyr(T[0]) if lg == 'uzc' else T[0])
         text = T[3] if lg == 'ru' else T[5] if lg == 'en' else (cyr(T[1]) if lg == 'uzc' else T[1])
-        r = {'title': title + (' #%s' % no if no else ''), 'text': text}
+        r = {'title': title + (' #%s' % no if no else ''), 'text': text, 'open': 'orders'}
         if pid:
             r['pid'] = pid  # tayyor gilam rasmi (ilova /api/public/img orqali oladi)
         return r
@@ -1273,7 +1273,7 @@ def remind(srv, cfg, now):
         push_t(srv, ph, ('Gilamingizni yuvish vaqti keldi', uz + ((" Sizga %s so'm bonus qo'shildi." % s) if bon else ''),
                          'Пора постирать ковёр', 'С последней стирки прошло %d мес. Toza Gilam к вашим услугам!' % mo + ((' Вам начислен бонус %s сум.' % s) if bon else ''),
                          'Time to wash your carpet', 'It has been %d months since your last wash. Toza Gilam is at your service!' % mo + ((' A bonus of %s UZS was added.' % s) if bon else '')),
-               {'bonus': nb} if nb else None)
+               dict({'open': 'services'}, **({'bonus': nb} if nb else {})))
         sent += 1
     return sent
 
@@ -1508,6 +1508,7 @@ def status(srv, h, d):
     out = {}
     if keys:
         with srv.LOCK:  # holatlar xaritasi baza o'zgarmaguncha keshda (har so'rovda hamma zakaz o'qilmaydi)
+            ensure(srv)
             key = (srv.meta('epoch'), srv.meta('ver', 0))
             if SCACHE['key'] != key:
                 m = {}
@@ -1518,9 +1519,10 @@ def status(srv, h, d):
                         m[o['appKey']] = {'st': 'wait' if o.get('pickup') is True and st == 'new' else st, 'no': o.get('no'), 'total': o.get('total') or 0}
                 SCACHE['key'], SCACHE['map'] = key, m
             smap = SCACHE['map']
+            pics = dict(srv.DB.execute('SELECT key,id FROM app_pic WHERE key IN (%s)' % ','.join('?' * len(keys)), list(keys)).fetchall())
         for k in keys:
             if k in smap:
-                out[k] = dict(smap[k])
+                out[k] = dict(smap[k], pic=pics.get(k, 0))
         for k in keys - set(out):  # CRM'dan o'chirilgan zakaz ilovada "Kutilmoqda" bo'lib qolmasin
             out[k] = {'st': 'cancelled', 'no': None, 'total': 0}
     return reply(h, 200, {'ok': True, 'orders': out})

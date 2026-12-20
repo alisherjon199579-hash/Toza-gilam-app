@@ -4,6 +4,8 @@
 (function(){
 'use strict';
 const D={ // o'zbekcha: [ruscha, inglizcha]
+"Gilamingiz rasmi yuklanmoqda...":["Фото вашего ковра загружается...","Loading your carpet photo..."],
+"Tayyor gilamingiz rasmi. Kattalashtirish uchun bosing.":["Фото вашего готового ковра. Нажмите, чтобы увеличить.","Photo of your finished carpet. Tap to enlarge."],
 "Qayta buyurtma":["Повторить заказ","Reorder"],
 "Oldingi buyurtma savatga qo'yildi":["Прошлый заказ добавлен в корзину","Previous order added to the cart"],
 "Xizmatlar o'zgargan. Qaytadan tanlang.":["Услуги изменились. Выберите заново.","Services have changed. Please choose again."],

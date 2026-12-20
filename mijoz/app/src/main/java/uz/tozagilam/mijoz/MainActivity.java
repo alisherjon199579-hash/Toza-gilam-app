@@ -22,6 +22,7 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
     private WebView web;
     private long dlId = -1;
+    private String pendingOpen = null;
     private BroadcastReceiver dlReceiver;
 
     /** Sahifadagi "Yangilash" tugmasi uchun. Faqat APK ichidagi sahifa ochiladi. */
@@ -57,6 +58,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getFcm() {
             return NewsJob.fcm(MainActivity.this);
+        }
+
+        /** Bildirishnomani bosib kirilganda qaysi bo'limni ochish (bir marta o'qiladi). */
+        @JavascriptInterface
+        public String getOpen() {
+            String o = pendingOpen == null ? "" : pendingOpen;
+            pendingOpen = null;
+            return o;
         }
 
         @JavascriptInterface
@@ -121,7 +130,16 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             android.util.Log.w("TozaGilam", "Fon tekshiruvi yoqilmadi", e); // ilova baribir ochilsin
         }
+        pendingOpen = getIntent() == null ? null : getIntent().getStringExtra("open");
         web.loadUrl("file:///android_asset/index.html");
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        pendingOpen = intent == null ? null : intent.getStringExtra("open");
+        if (pendingOpen != null && web != null) web.evaluateJavascript("window.openFromPush&&window.openFromPush()", null);
     }
 
     @Override

@@ -36,6 +36,7 @@ public class PushService extends FirebaseMessagingService {
         else if (nid > 0 && "1".equals(d.get("img"))) pic = NewsJob.pic(nid);
         int id = nid > 0 ? 100 + (int) (nid % 100000) : 3000 + (int) (System.currentTimeMillis() % 1000);
         NewsJob.pushed(this, nid, bonus);
-        NewsJob.notify(this, id, title, text, pic);
+        String open = d.get("open");  // bildirishnomani bosganda qaysi bo'lim ochilsin (orders, services)
+        NewsJob.notify(this, id, title, text, pic, open == null ? "" : open);
     }
 }
