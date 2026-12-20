@@ -10,7 +10,7 @@ D = os.environ.get('GILAM_DIR', '/opt/gilam-crm')
 PORT = os.environ.get('GILAM_PORT', '8087')
 TEST = bool(os.environ.get('GILAM_TEST'))
 SRC = os.environ.get('GILAM_SRC')  # sinov uchun: fayllar mahalliy papkada
-BASE = 'https://raw.githubusercontent.com/alisherjon199579-hash/Toza-gilam-app/d7dd1d162e8a75276e2600e085b9aabf1d3e4ddb/mijoz/app/src/main/'
+BASE = 'https://raw.githubusercontent.com/alisherjon199579-hash/Toza-gilam-app/28ca2045fa9af0b7180fff0c0cce7f2b9edd09bb/mijoz/app/src/main/'
 IMGS = ['adyol', 'bruschatka', 'fasad', 'gift', 'gilam', 'hero', 'korpacha', 'mebel', 'parda', 'yostiq']
 MANIFEST = ('{"name":"Toza Gilam","short_name":"Toza Gilam","start_url":"/ilova/","scope":"/ilova/","display":"standalone",'
             '"background_color":"#ffffff","theme_color":"#b8121a","icons":[{"src":"icon.png","sizes":"432x432","type":"image/png","purpose":"any"}]}')
