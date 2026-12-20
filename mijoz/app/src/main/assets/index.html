@@ -460,7 +460,7 @@ document.addEventListener('click',e=>{
   else if(b.dataset.re!==undefined){const o=orders[+b.dataset.re];
     if(o&&o.rc){cart=Object.assign({},o.rc.c);dims=JSON.parse(JSON.stringify(o.rc.d||{}));prune();save('dims',dims);badge();
       if(Object.keys(cart).length){go('cart');toast("Oldingi buyurtma savatga qo'yildi")}else{go('services');toast("Xizmatlar o'zgargan. Qaytadan tanlang.")}}}
-  else if(b.id==='pbs'){const v=$('#pb').value;if(!v)return toast("Tug'ilgan kunni tanlang");me.bday=v.slice(5);save('me',me);hello().then(()=>toast("Saqlandi. Tug'ilgan kuningizda bonus beramiz",4000))}
+  else if(b.id==='pbs'){const v=$('#pb').value;if(!v)return toast("Tug'ilgan kunni tanlang");me.bday=v.slice(5);me.bdayF=v;save('me',me);hello().then(()=>toast("Saqlandi. Tug'ilgan kuningizda bonus beramiz",4000))}
   else if(b.id==='send')sendOrder(b);
   else if(b.id==='sms'){const o=readOrder();if(o){keep(o);location.href=smsLink(o);toast("SMS oynasida «Yuborish»ni bosing")}}
 });
@@ -599,7 +599,7 @@ async function loadImages(){
       $$(`[data-img="${+n.id}"]`).forEach(e=>{e.src=r.img;e.hidden=false})}catch(e){}}
   const keep=news.filter(n=>n.img&&imgs[n.id]).slice(0,3);
   save('imgs',Object.fromEntries(keep.map(n=>[n.id,imgs[n.id]])))}
-function syncBday(){const on=!!(CFG.bdayOn&&me.in);$('#bdBox').hidden=!on;if(on&&document.activeElement!==$('#pb'))$('#pb').value=me.bday?'2000-'+me.bday:''}
+function syncBday(){const on=!!(CFG.bdayOn&&me.in);$('#bdBox').hidden=!on;if(on&&document.activeElement!==$('#pb'))$('#pb').value=me.bday?(me.bdayF&&me.bdayF.slice(5)===me.bday?me.bdayF:'2000-'+me.bday):''}
 async function hello(){
   try{const r=await api('hello',me.in?{phone:me.phone,device:dev,name:me.name||'',area:curArea(),lang:load('lang','uz'),ref:me.ref||'',addr:me.addr||'',bday:me.bday||'',tok:me.tok||'',fcm:(window.App&&App.getFcm)?String(App.getFcm()||''):''}:{lang:load('lang','uz')});
     if(me.in&&r.auth===false){if(me.tok){me.tok='';save('me',me)}CFG=Object.assign({},DEF,r.config);save('cfg',CFG);showVerify();return}
