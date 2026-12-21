@@ -754,7 +754,7 @@ def errlog(srv, h, d):
             srv.DB.execute('INSERT INTO app_err(h,kind,msg,stack,dev,ver,n,first,last,tg) VALUES(?,?,?,?,?,?,1,?,?,0)', (key, kind, msg, stack, dev, ver, now, now))
         if not r or now - (r[0] or 0) > 86400:  # yangi xato yoki bir kundan beri aytilmagan
             srv.DB.execute('UPDATE app_err SET tg=? WHERE h=?', (now, key))
-            notify = True
+            notify = limit('ertg', 20, 3600)  # Telegramni to'ldirib yubormaslik: soatiga 20 tagacha
         srv.DB.execute('DELETE FROM app_err WHERE last<?', (now - 60 * 86400,))
         srv.DB.execute('DELETE FROM app_err WHERE h NOT IN (SELECT h FROM app_err ORDER BY last DESC LIMIT 300)')
     if notify:
@@ -1513,12 +1513,18 @@ def backup_now(srv, mode):
     return True
 
 
+ST_UZ = {'new': 'Yangi', 'washing': 'Yuvilmoqda', 'washed': 'Yuvildi', 'packed': 'Tayyor', 'delivered': 'Yetkazildi', 'cancelled': 'Bekor'}
+
+
 def gs_sheets(srv):
     """Google Sheets'ga (CRM'ning mavjud yuborishi bilan birga) ilova varaqlari."""
     ensure(srv)
     tz = lambda ts: time.strftime('%Y-%m-%d %H:%M', time.gmtime((int(ts) / 1000 if int(ts) > 10 ** 11 else int(ts)) + 5 * 3600)) if ts else ''
     us, bal = [], {}
     inv = dict((a, b) for a, b in srv.DB.execute('SELECT phone, inviter FROM app_ref').fetchall())
+    gm = dict(srv.DB.execute('SELECT phone,g FROM app_gender').fetchall())
+    cfg = config(srv)
+    dc = delivered_counts(srv)
     for ph, nm, ar, lg, ver, fi, la, op in srv.DB.execute(
             "SELECT phone, MAX(name), MAX(area), MAX(lang), MAX(ver), MIN(first), MAX(last), SUM(opens) FROM app_users WHERE phone<>'' GROUP BY phone ORDER BY MAX(last) DESC LIMIT 5000").fetchall():
         try:
@@ -1526,11 +1532,18 @@ def gs_sheets(srv):
         except Exception:
             b = 0
         n = srv.DB.execute('SELECT COUNT(*) FROM app_fcm WHERE phone=?', (ph,)).fetchone()[0]
-        us.append(['+' + ph, nm or '', ar or '', lg or '', ver or '', tz(fi), tz(la), op or 0, b, ('+' + inv[ph]) if inv.get(ph) else '', 'ha' if n else ''])
+        us.append(['+' + ph, nm or '', ar or '', lg or '', ver or '', tz(fi), tz(la), op or 0, b, ('+' + inv[ph]) if inv.get(ph) else '', 'ha' if n else '', {'f': 'Ayol', 'm': 'Erkak'}.get(gm.get(ph), ''), (cfg['levels'][lv_idx(cfg, dc.get(ph, 0))]['n'] if cfg.get('lvOn') else '')])
     rt = [[tz(ts), no or '', nm or '', '+' + ph if ph else '', st, tx or ''] for ph, no, nm, st, tx, ts in srv.DB.execute('SELECT phone,no,name,stars,text,ts FROM app_rate ORDER BY ts DESC LIMIT 5000').fetchall()]
     rf = [['+' + ph, '+' + iv, tz(ts), 'ha' if paid else "yo'q"] for ph, iv, ts, paid in srv.DB.execute('SELECT phone,inviter,ts,paid FROM app_ref ORDER BY ts DESC LIMIT 5000').fetchall()]
+    bx = []
+    for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll='borders'").fetchall():
+        o = json.loads(x)
+        bx.append([tz(o.get('createdAt')), o.get('no') or '', o.get('area') or '', o.get('name') or '', '+' + okey(o), o.get('address') or '', ST_UZ.get(o.get('status'), o.get('status') or ''),
+                   sum((i.get('sum') or 0) for i in o.get('items') or []), 'ha' if o.get('paid') else "yo'q", (o.get('deliv') or {}).get('t', ''), (o.get('note') or '')[:200]])
+    bx.sort(reverse=True)
     return {
-        'Ilova mijozlar': {'head': ['Telefon', 'Ism', 'Shahar', 'Til', 'Versiya', 'Birinchi kirgan', 'Oxirgi kirgan', 'Kirishlar', "Bonus qoldig'i", 'Taklif qilgan', 'Push'], 'rows': us, 'text': [0, 5, 6, 9], 'money': [8]},
+        'Filial zakazlari': {'head': ['Sana', '№', 'Filial', 'Mijoz', 'Telefon', 'Manzil', 'Holat', 'Narx', "To'langan", 'Yetkazish', 'Izoh'], 'rows': bx, 'text': [0, 4], 'money': [7]},
+        'Ilova mijozlar': {'head': ['Telefon', 'Ism', 'Shahar', 'Til', 'Versiya', 'Birinchi kirgan', 'Oxirgi kirgan', 'Kirishlar', "Bonus qoldig'i", 'Taklif qilgan', 'Push', 'Jins', 'Daraja'], 'rows': us, 'text': [0, 5, 6, 9], 'money': [8]},
         'Ilova baholar': {'head': ['Sana', 'Zakaz №', 'Mijoz', 'Telefon', 'Yulduz', 'Izoh'], 'rows': rt, 'text': [0, 3]},
         'Ilova takliflar': {'head': ['Taklif qilingan', 'Taklif qilgan', 'Sana', "Bonus berildi"], 'rows': rf, 'text': [0, 1, 2]},
     }
