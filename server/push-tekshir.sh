@@ -17,7 +17,13 @@ print('Chrome (rahbar) tokenlari:',c.execute("select count(*) from app_fcmw").fe
 r=c.execute("select max(ts) from app_fcm").fetchone()[0]
 print('oxirgi token yozilgan:',time.strftime('%Y-%m-%d %H:%M',time.gmtime((r or 0)+5*3600)) if r else '-')
 try:
-    print('web-push (CRM xodimlari) obunalari:',c.execute("select count(*) from docs where coll='push'").fetchone()[0])
+    try:
+        print('CRM web-push obunalari (qurilma):',c.execute("select count(*) from push_sub").fetchone()[0],'| xodim:',c.execute("select count(distinct sid) from push_sub").fetchone()[0])
+        for r in c.execute("select sid,count(*),max(ts) from push_sub group by sid"):
+            import time as _t
+            print('  xodim',str(r[0])[:12],'qurilma',r[1],'oxirgi',_t.strftime('%m-%d %H:%M',_t.localtime(r[2])) if r[2] else '-')
+        print('push navbat (oxirgi 24 soat):',c.execute("select count(*) from push_q").fetchone()[0])
+    except Exception as e: print('push_sub xato',e)
 except Exception as e: print(e)
 PY
 echo; echo "=== OXIRGI XATOLAR (push, fcm, google) ==="
