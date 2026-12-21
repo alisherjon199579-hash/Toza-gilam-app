@@ -2031,6 +2031,9 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8
 .row{display:flex;justify-content:space-between;gap:8px;align-items:center}.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.mut{color:#777;font-size:12px}
 #save{position:fixed;left:16px;right:16px;bottom:14px;width:auto;max-width:608px;margin:auto;box-shadow:0 6px 20px #0003}[hidden]{display:none!important}
 #msg{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#1d1a1a;color:#fff;border-radius:20px;padding:10px 18px;width:max-content;max-width:90vw}
+@media(min-width:900px){body{font-size:16px}header{padding:14px max(24px,calc((100vw - 1180px)/2))}nav{justify-content:center;flex-wrap:wrap}nav button{flex:none;padding:14px 18px;font-size:14px}
+main{max-width:1180px;padding:20px 24px 100px;display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:12px;align-items:start}main>.card{margin:0}main>:not(.card){grid-column:1/-1}main>.stats{grid-column:1/-1;grid-template-columns:repeat(4,1fr)}
+#save{left:50%;right:auto;width:420px;transform:translateX(-50%)}#login main{display:block;max-width:420px}}
 </style></head><body>
 <header><b>Mijoz ilovasi</b><a href="/">← CRM</a></header>
 <div id="login" hidden><main><div class="card"><b>Rahbar sifatida kiring</b><label>Login</label><input id="l" autocapitalize="none"><label>Parol</label><input id="p" type="password"><button class="btn" id="go">Kirish</button></div></main></div>
