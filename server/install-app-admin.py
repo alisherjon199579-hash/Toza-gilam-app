@@ -1747,6 +1747,7 @@ def order(srv, h, d):
             if -90 <= la <= 90 and -180 <= lo <= 180 and cfg['geoOn']:
                 note += ". Joylashuv: https://maps.google.com/?q=%s,%s" % (la, lo)
                 extra['geo'] = [la, lo]
+                extra['locs'] = [{'t': now, 'by': 'Mijoz (ilova)', 'v': '%s, %s' % (la, lo)}]  # CRM kartasi, marshrut va xarita shuni ishlatadi
         except Exception:
             pass
         if bon:

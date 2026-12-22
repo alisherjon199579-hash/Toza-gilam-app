@@ -101,6 +101,8 @@ def order(srv, h, d):
                 o['geo'] = [round(float(g[0]), 5), round(float(g[1]), 5)]
         except Exception:
             pass
+        if o.get('geo'):
+            o['locs'] = [{'t': now, 'by': 'Mijoz (ilova)', 'v': '%s, %s' % (o['geo'][0], o['geo'][1])}]
         srv.put_doc('orders/app' + secrets.token_hex(8), o)
         if srv.get_doc('clients/' + digits) is None:
             srv.put_doc('clients/' + digits, {'name': name, 'phone': '+' + digits, 'address': addr, 'updatedAt': now})

@@ -4,6 +4,15 @@
 (function(){
 'use strict';
 const D={ // o'zbekcha: [ruscha, inglizcha]
+"📍 Xaritadan joyni belgilash":["📍 Отметить место на карте","📍 Pick location on map"],
+"✓ Joylashuv belgilandi":["✓ Место отмечено","✓ Location set"],
+"Joylashuv belgilandi":["Место отмечено","Location set"],
+"Joylashuvni tanlang":["Выберите место","Choose location"],
+"Xaritani suring: pin uyingizga to'g'ri kelsin. Kattalashtirsangiz aniqroq bo'ladi.":["Двигайте карту: булавка должна указывать на ваш дом. Приблизьте для точности.","Move the map so the pin is on your home. Zoom in for accuracy."],
+"Shu joyni tasdiqlash":["Подтвердить это место","Confirm this location"],
+"Xarita yuklanmadi. Internetni tekshiring yoki manzilni yozing.":["Карта не загрузилась. Проверьте интернет или напишите адрес.","Map failed to load. Check internet or type the address."],
+"Joylashuv aniqlanmadi. Xaritani o'zingiz suring.":["Местоположение не определено. Сдвиньте карту сами.","Location not found. Move the map yourself."],
+"Orqaga":["Назад","Back"],
 "Gilamingiz rasmi yuklanmoqda...":["Фото вашего ковра загружается...","Loading your carpet photo..."],
 "Tayyor gilamingiz rasmi. Kattalashtirish uchun bosing.":["Фото вашего готового ковра. Нажмите, чтобы увеличить.","Photo of your finished carpet. Tap to enlarge."],
 "Qayta buyurtma":["Повторить заказ","Reorder"],

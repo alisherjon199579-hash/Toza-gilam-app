@@ -19,14 +19,14 @@ import os, re
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'app-web')
 TYPES = {'html': 'text/html; charset=utf-8', 'js': 'application/javascript; charset=utf-8', 'jpg': 'image/jpeg', 'png': 'image/png',
-         'webmanifest': 'application/manifest+json'}
+         'webmanifest': 'application/manifest+json', 'css': 'text/css; charset=utf-8'}
 
 
 def serve(h, path):
     if path == '/ilova':
         return h.send(301, b'', 'text/plain', [('Location', '/ilova/')])
     name = path[len('/ilova/'):] or 'index.html'
-    if not re.match(r'^(index\.html|i18n\.js|manifest\.webmanifest|icon\.png|img/[a-z0-9_-]+\.(jpg|png))$', name):
+    if not re.match(r'^(index\.html|i18n\.js|leaflet\.js|leaflet\.css|manifest\.webmanifest|icon\.png|img/[a-z0-9_-]+\.(jpg|png))$', name):
         return h.send(404, b'{"error":"notfound"}')
     try:
         with open(os.path.join(WEB, name), 'rb') as f:
@@ -58,7 +58,7 @@ def build(dst):
     html = html.replace("'https://162-250-122-181.sslip.io'", 'location.origin')  # qaysi manzildan ochilsa, o'sha serverga ulanadi
     html = html.replace('</head>', '<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.png"><meta name="theme-color" content="#b8121a"></head>', 1)
     open(os.path.join(dst, 'index.html'), 'w', encoding='utf-8').write(html)
-    for n, src in (('i18n.js', 'assets/i18n.js'), ('icon.png', 'res/drawable-nodpi/ic_icon.png')):
+    for n, src in (('i18n.js', 'assets/i18n.js'), ('leaflet.js', 'assets/leaflet.js'), ('leaflet.css', 'assets/leaflet.css'), ('icon.png', 'res/drawable-nodpi/ic_icon.png')):
         open(os.path.join(dst, n), 'wb').write(fetch(src))
     for n in IMGS:
         open(os.path.join(dst, 'img', n + '.jpg'), 'wb').write(fetch('assets/img/%s.jpg' % n))

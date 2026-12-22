@@ -151,6 +151,13 @@ nav button{text-align:center;min-width:0}
 .lvbar{height:8px;border-radius:6px;background:#eee;overflow:hidden}.lvbar i{display:block;height:100%;background:linear-gradient(90deg,#d5151d,#ff6b6b);border-radius:6px}
 .gsel{display:flex;gap:10px;margin-top:6px}.gsel button{flex:1;padding:12px;border-radius:12px;border:2px solid #ddd;background:#fff;font:inherit;font-weight:600}.gsel button.on{border-color:var(--red,#d5151d);background:#fdecec;color:#d5151d}
 #lb{position:fixed;inset:0;z-index:99;background:#000d;align-items:center;justify-content:center;padding:12px;display:flex}#lb[hidden]{display:none}#lbImg{max-width:100%;max-height:100%;border-radius:10px}
+#mapM{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column}#mapM[hidden]{display:none}
+#mapM .mhd{display:flex;align-items:center;gap:12px;padding:12px 14px;padding-top:calc(env(safe-area-inset-top,0px) + 12px);font-size:20px}
+#mapM .mhd button{width:44px;height:44px;border-radius:50%;border:0;background:#fde4e4;color:var(--pd);font-size:22px;font-weight:700}
+#mapM .mw{position:relative;flex:1;min-height:0;margin:0 12px;border-radius:20px;overflow:hidden}#mapBox{position:absolute;inset:0}
+#mapM .mpin{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);z-index:500;pointer-events:none;filter:drop-shadow(0 3px 4px rgba(0,0,0,.35))}
+#mapMe{position:absolute;right:12px;top:12px;z-index:500;width:48px;height:48px;border:0;border-radius:14px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center}
+#mapM .mft{padding:10px 14px;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 14px)}#mapM .mft p{margin:0 0 4px;font-size:14px}
 </style>
 </head>
 <body>
@@ -472,7 +479,7 @@ async function sendOrder(btn){
     const r=await api('order',{device:dev,tok:me.tok||'',slot:o.slot||'',geo:o.geo||null,name:o.name,phone:'998'+digits(o.phone),area:o.area,address:o.area+', '+o.addr,note:o.note,
       items:o.items.replace(/\n/g,', ')+(o.gross?' (taxminan '+money(o.gross)+(o.part?', o\'lchanmaganlarsiz':'')+')':'')});
     if(r.dup){toast("Oldingi buyurtmangiz hali kutilmoqda. Qo'shimcha bo'lsa, qo'ng'iroq qiling.",5000)}
-    else{o.key=r.key;o.no=r.no;o.st='wait';keep(o);hello();toast("Buyurtmangiz qabul qilindi. Tez orada qo'ng'iroq qilamiz.",5000);return}
+    else{o.key=r.key;o.no=r.no;o.st='wait';geo=null;keep(o);hello();toast("Buyurtmangiz qabul qilindi. Tez orada qo'ng'iroq qilamiz.",5000);return}
   }catch(e){
     if(e.message==='auth'){me.tok='';save('me',me);showVerify();toast('Avval raqamingizni tasdiqlang',4000)}
     else if(e.message==='closed'){toast(CFG.closedMsg||'Hozircha buyurtma qabul qilinmayapti',5000)}
@@ -582,13 +589,46 @@ let geo=null;
 function slotHtml(){
   let s='';
   if(CFG.slotsOn&&CFG.slots&&CFG.slots.length)s+=`<label for="osd">Olib ketish vaqti</label><div class="slotrow"><select id="osd"><option>Bugun</option><option>Ertaga</option><option>Indinga</option></select><select id="ost">${CFG.slots.map(t=>`<option>${esc(t)}</option>`).join('')}</select></div>`;
-  if(CFG.geoOn)s+=`<button class="big alt" id="geoBtn" style="margin-top:12px">${geo?'✓ Joylashuv qo\'shildi':'📍 Joylashuvimni yuborish'}</button>`;
+  if(CFG.geoOn)s+=`<button class="big alt" id="geoBtn" style="margin-top:12px">${GEO_L()}</button>`;
   return s}
-document.addEventListener('click',e=>{const b=e.target.closest('#geoBtn');if(!b)return;
-  if(!navigator.geolocation){toast("Joylashuv aniqlanmadi");return}
-  b.textContent='Aniqlanmoqda...';
-  navigator.geolocation.getCurrentPosition(p=>{geo=[+p.coords.latitude.toFixed(5),+p.coords.longitude.toFixed(5)];b.textContent="✓ Joylashuv qo'shildi"},
-    ()=>{b.textContent='📍 Joylashuvimni yuborish';toast("Joylashuv aniqlanmadi. Manzilni yozing.",4000)},{enableHighAccuracy:true,timeout:12000,maximumAge:60000})});
+/* xaritadan joy belgilash (Leaflet + OpenStreetMap) */
+const GEO_L=()=>geo?"✓ Joylashuv belgilandi":'📍 Xaritadan joyni belgilash';
+let MAPL=null,MAPO=null;
+function mapLoad(){return new Promise((ok,no)=>{if(window.L)return ok();
+  if(!MAPL){const c=document.createElement('link');c.rel='stylesheet';c.href='leaflet.css';document.head.appendChild(c);
+    MAPL=new Promise((a,b)=>{const j=document.createElement('script');j.src='leaflet.js';j.onload=a;j.onerror=()=>b(new Error('map'));document.head.appendChild(j)})}
+  MAPL.then(ok,e=>{MAPL=null;no(e)})})}
+function mapStart(){
+  const area=String(curArea()||'').toLowerCase();
+  return geo?geo.slice():(area.includes('buxoro')?[39.7747,64.4286]:[40.1,64.6833])}
+function mapBuild(){
+  let m=$('#mapM');if(m)return m;
+  m=document.createElement('div');m.id='mapM';m.hidden=true;
+  m.innerHTML=`<div class="mhd"><button type="button" id="mapBack" aria-label="Orqaga">←</button><b>Joylashuvni tanlang</b></div>
+  <div class="mw"><div id="mapBox"></div><div class="mpin"><svg viewBox="0 0 24 36" width="44" height="66"><path d="M12 0C5.4 0 0 5.300 0 12c0 9 12 24 12 24s12-15 12-24C24 5.300 18.600 0 12 0z" fill="#d5151d"/><circle cx="12" cy="12" r="4.500" fill="#fff"/></svg></div>
+  <button type="button" id="mapMe" aria-label="Mening joylashuvim"><svg viewBox="0 0 24 24" width="26" height="26"><circle cx="12" cy="12" r="4" fill="none" stroke="#d5151d" stroke-width="2"/><circle cx="12" cy="12" r="1.500" fill="#d5151d"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="#d5151d" stroke-width="2"/></svg></button></div>
+  <div class="mft"><p class="mut">Xaritani suring: pin uyingizga to'g'ri kelsin. Kattalashtirsangiz aniqroq bo'ladi.</p><button type="button" class="big" id="mapOk">Shu joyni tasdiqlash</button></div>`;
+  document.body.appendChild(m);return m}
+function mapClose(){const m=$('#mapM');if(m)m.hidden=true}
+async function mapOpen(){
+  const m=mapBuild();m.hidden=false;
+  try{await mapLoad()}catch(e){m.hidden=true;toast("Xarita yuklanmadi. Internetni tekshiring yoki manzilni yozing.",4500);return}
+  const c=mapStart();
+  if(!MAPO){
+    MAPO=L.map('mapBox',{zoomControl:false,attributionControl:true}).setView(c,geo?17:15);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(MAPO)}
+  else MAPO.setView(c,geo?17:15);
+  setTimeout(()=>MAPO.invalidateSize(),60);
+  if(!geo&&navigator.geolocation){let moved=false;const mv=()=>{moved=true};MAPO.once('movestart',mv);
+    navigator.geolocation.getCurrentPosition(p=>{MAPO.off('movestart',mv);if(!moved&&!$('#mapM').hidden)MAPO.setView([p.coords.latitude,p.coords.longitude],17)},()=>{},{enableHighAccuracy:true,timeout:8000,maximumAge:60000})}}
+document.addEventListener('click',e=>{
+  if(e.target.closest('#geoBtn')){mapOpen();return}
+  if(e.target.closest('#mapBack')){mapClose();return}
+  if(e.target.closest('#mapMe')){
+    if(!navigator.geolocation||!MAPO){toast("Joylashuv aniqlanmadi");return}
+    navigator.geolocation.getCurrentPosition(p=>MAPO.setView([p.coords.latitude,p.coords.longitude],17),()=>toast("Joylashuv aniqlanmadi. Xaritani o'zingiz suring.",4000),{enableHighAccuracy:true,timeout:12000,maximumAge:30000});return}
+  if(e.target.closest('#mapOk')&&MAPO){const c=MAPO.getCenter();geo=[+c.lat.toFixed(5),+c.lng.toFixed(5)];mapClose();
+    const b=$('#geoBtn');if(b)b.textContent=GEO_L();toast("Joylashuv belgilandi",2500)}});
 // baho berish
 let rated=obj(load('rated',{}),{});
 function rateHtml(o){
