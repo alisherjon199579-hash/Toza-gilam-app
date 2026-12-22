@@ -1318,6 +1318,89 @@ def watch(srv):
             sys.stderr.write('fcm watch: %r\n' % (e,))
 
 
+def fwd_cfg(srv):
+    """Buxoro kabi alohida filial zakazlarini boshqa CRM (Fayz) ga yuborish sozlamasi: meta app_fwd = {"u": manzil, "k": kalit}."""
+    try:
+        c = json.loads(srv.meta('app_fwd') or '{}')
+    except Exception:
+        c = {}
+    return c if isinstance(c, dict) and c.get('u') and c.get('k') else {}
+
+
+def fwd_call(c, path, body):
+    req = urllib.request.Request(c['u'].rstrip('/') + path, json.dumps(body, ensure_ascii=False).encode('utf-8'),
+                                 {'X-Ext-Key': c['k'], 'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.loads(r.read() or b'{}')
+
+
+def fwd_try(srv, path):
+    """Bitta zakazni Fayz CRM ga yuboradi (kalit bo'yicha takrorlanmaydi). Muvaffaqiyatsiz bo'lsa, fwd_loop qayta uradi."""
+    with srv.LOCK:
+        c = fwd_cfg(srv)
+        r = srv.DB.execute('SELECT data FROM docs WHERE path=?', (path,)).fetchone()
+        o = json.loads(r[0]) if r else None
+    if not c or not o or o.get('fok') or not o.get('fwd'):
+        return
+    body = {k: o.get(k) for k in ('appKey', 'name', 'phone', 'address', 'note', 'createdAt', 'area', 'slot', 'geo', 'disc')}
+    try:
+        res = fwd_call(c, '/api/ext/order', body)
+    except Exception as e:
+        sys.stderr.write('fwd: %r\n' % (e,))
+        return
+    if not res.get('ok'):
+        return
+    with srv.LOCK:
+        r = srv.DB.execute('SELECT data FROM docs WHERE path=?', (path,)).fetchone()
+        if r:
+            o = json.loads(r[0])
+            o['fok'], o['no'] = 1, res.get('no') or o.get('no')
+            srv.put_doc(path, o)
+
+
+FWD_KEYS = ('status', 'pickup', 'items', 'total', 'paid', 'no', 'pays', 'col')
+
+
+def fwd_loop(srv):
+    """Fayz CRM dagi holatni ilovadagi nusxaga ko'chiradi (status, summa, to'lov): shunda bildirishnoma, daraja va bonuslar ishlayveradi."""
+    while True:
+        time.sleep(6)
+        try:
+            with srv.LOCK:
+                c = fwd_cfg(srv)
+                docs = [(p, json.loads(x)) for p, x in srv.DB.execute("SELECT path,data FROM docs WHERE coll='borders' AND data LIKE '%\"fwd\"%'").fetchall()] if c else []
+            if not docs:
+                continue
+            for p, o in docs:
+                if not o.get('fok') and o.get('status') == 'new':
+                    fwd_try(srv, p)
+            live = [(p, o) for p, o in docs if o.get('fok') and o.get('appKey') and o.get('status') not in ('delivered', 'cancelled')]
+            for i in range(0, len(live), 40):
+                part = live[i:i + 40]
+                res = fwd_call(c, '/api/ext/status', {'keys': [o['appKey'] for p, o in part]})
+                if not res.get('ok'):
+                    continue
+                m = res.get('orders') or {}
+                with srv.LOCK:
+                    for p, o in part:
+                        r = srv.DB.execute('SELECT data FROM docs WHERE path=?', (p,)).fetchone()
+                        if not r:
+                            continue
+                        cur = json.loads(r[0])
+                        n = m.get(cur.get('appKey'))
+                        new = dict(cur)
+                        if n is None:
+                            new['status'] = 'cancelled'
+                        else:
+                            for k in FWD_KEYS:
+                                if k in n:
+                                    new[k] = n[k]
+                        if new != cur:
+                            srv.put_doc(p, new)
+        except Exception as e:
+            sys.stderr.write('fwd loop: %r\n' % (e,))
+
+
 def pic_id(srv, key):
     r = srv.DB.execute('SELECT id FROM app_pic WHERE key=?', (key,)).fetchone() if key else None
     return r[0] if r else None
@@ -1555,6 +1638,7 @@ def watch_start(srv):
         threading.Thread(target=watch, args=(srv,), daemon=True).start()
         threading.Thread(target=bk_loop, args=(srv,), daemon=True).start()
         threading.Thread(target=perk_loop, args=(srv,), daemon=True).start()
+        threading.Thread(target=fwd_loop, args=(srv,), daemon=True).start()
 
 
 def fcm_check(srv, phone):
@@ -1628,6 +1712,7 @@ def order(srv, h, d):
                 return reply(h, 200, {'ok': True, 'dup': True})
         area = clean(d.get('area'), 30)
         sep = bool(area) and area in (cfg.get('sepAreas') or [])
+        fwd = sep and bool(fwd_cfg(srv))  # filial boshqa CRM ga yo'naltiriladi (Fayz)
         coll = 'borders' if sep else 'orders'
         rows = [o for o in allr if (o.get('sep') is True) == sep] if sep else [o for o in allr if o.get('sep') is not True]
         if not limit('tel:' + digits, 4, 86400) or not limit('ip:' + h.ip(), 60, 3600) or not limit('all', 500, 86400):
@@ -1645,7 +1730,7 @@ def order(srv, h, d):
             if x.get('status') == 'cancelled' and x.get('bonusSum') and okey(x) == digits:
                 x['bonusSum'] = 0
                 srv.put_doc(path, x)
-        bon = balance(srv, digits, rows)
+        bon = 0 if fwd else balance(srv, digits, rows)
         pct = max([p['pct'] for p in cfg['promos'] if p['on']] + [lv_info(cfg, delivered_counts(srv).get(digits, 0)).get('pct', 0)] or [0])
         note = 'Mobil ilova orqali'
         for part in (clean(d.get('items'), 900), clean(d.get('note'), 200)):
@@ -1677,7 +1762,13 @@ def order(srv, h, d):
         if sep:
             o['sep'] = True
             o['area'] = area
-        srv.put_doc(coll + '/app' + secrets.token_hex(8), o)
+        if fwd:
+            o['fwd'] = 1
+            for k in ('slot', 'geo'):
+                if extra.get(k):
+                    o[k] = extra[k]
+        opath = coll + '/app' + secrets.token_hex(8)
+        srv.put_doc(opath, o)
         if not sep and srv.get_doc('clients/' + digits) is None:
             srv.put_doc('clients/' + digits, {'name': name, 'phone': '+' + digits, 'address': addr, 'updatedAt': now})
     if sep:  # alohida filial: CRM'ga tushmaydi, faqat rahbarga xabar (admin panelda ko'rinadi)
@@ -1688,6 +1779,8 @@ def order(srv, h, d):
                     srv.BOT.say(a, '%s: yangi zakaz #%s\n%s\n+%s\n%s\nAdmin panel > Filial zakazlari' % (area, o.get('no') or '', o.get('name'), digits, o.get('address')))
         except Exception as e:
             sys.stderr.write('app_order sep: %r\n' % (e,))
+        if fwd:
+            threading.Thread(target=fwd_try, args=(srv, opath), daemon=True).start()
         return reply(h, 200, {'ok': True, 'no': no, 'key': key})
     try:
         srv.BOT.staff_event(None, o)
