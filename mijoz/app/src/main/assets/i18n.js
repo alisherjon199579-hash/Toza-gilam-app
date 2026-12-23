@@ -4,6 +4,12 @@
 (function(){
 'use strict';
 const D={ // o'zbekcha: [ruscha, inglizcha]
+"Dostavchi sizga kelmoqda":["Курьер едет к вам","The courier is on the way to you"],
+"Dostavchi yo'lda":["Курьер в пути","The courier is on the way"],
+"📍 Dostavchi qayerda":["📍 Где курьер","📍 Where is the courier"],
+"Dostavchi qayerda":["Где курьер","Where is the courier"],
+"Dostavchi hozir xaritada ko'rinmayapti. Birozdan keyin qayta oching.":["Курьер сейчас не виден на карте. Откройте позже.","The courier is not visible on the map right now. Try again soon."],
+"Xarita yuklanmadi. Internetni tekshiring.":["Карта не загрузилась. Проверьте интернет.","Map failed to load. Check your internet."],
 "📍 Xaritadan joyni belgilash":["📍 Отметить место на карте","📍 Pick location on map"],
 "✓ Joylashuv belgilandi":["✓ Место отмечено","✓ Location set"],
 "Joylashuv belgilandi":["Место отмечено","Location set"],

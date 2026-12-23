@@ -12,7 +12,7 @@ PORT = os.environ.get('GILAM_PORT', '8087')
 TEST = bool(os.environ.get('GILAM_TEST'))
 
 MODULE = r'''"""Mijoz ilovasi: ochiq so'rovlar (/api/public/) va rahbar paneli (/ilova-admin, /api/appadmin/)."""
-import base64, hashlib, hmac, json, os, re, secrets, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, hashlib, hmac, json, math, os, re, secrets, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 HITS = {}
 CORS = [('Access-Control-Allow-Origin', '*')]
@@ -1796,6 +1796,44 @@ def order(srv, h, d):
     return reply(h, 200, {'ok': True, 'no': no, 'key': key})
 
 
+def fresh_couriers(srv):
+    """Oxirgi 3 daqiqada joylashuv yuborgan dostavchilar (CRM kuryer ilovasi app_track jadvaliga yozadi)."""
+    try:
+        now = int(time.time())
+        out = {}
+        for uid, name, t, la, lo in srv.DB.execute('SELECT uid,name,t,lat,lng FROM app_track WHERE t>=? ORDER BY t', (now - 180,)).fetchall():
+            out[uid] = (name, t, la, lo)
+        return out
+    except Exception:
+        return {}
+
+
+def courier_for(ent, fresh):
+    """Mijozga faqat shu zakazga biriktirilgan (yoki yetkazishga tayyor zakazda yagona faol) dostavchining joyi ko'rsatiladi."""
+    st, who = ent.get('st'), ent.get('_as') or ''
+    if st not in ('wait', 'packed'):
+        return None
+    if who:
+        c = fresh.get(who)
+    elif st == 'packed' and len(fresh) == 1:
+        c = list(fresh.values())[0]
+    else:
+        c = None
+    if not c:
+        return None
+    r = {'la': round(c[2], 5), 'ln': round(c[3], 5), 't': c[1], 'n': (str(c[0] or '').split() or [''])[0][:20]}
+    g = ent.get('_g')
+    try:
+        la, lo = float(g[0]), float(g[1])
+        dy, dx = math.radians(la - c[2]), math.radians(lo - c[3])
+        a = math.sin(dy / 2) ** 2 + math.cos(math.radians(c[2])) * math.cos(math.radians(la)) * math.sin(dx / 2) ** 2
+        km = 6371 * 2 * math.asin(math.sqrt(a)) * 1.3  # yo'l egri-bugri: to'g'ri chiziqdan ~30% uzun
+        r.update(g=[round(la, 5), round(lo, 5)], km=round(km, 1), eta=max(1, round(km / 25 * 60)))
+    except Exception:
+        pass
+    return r
+
+
 def status(srv, h, d):
     if not limit('st:' + h.ip(), 1500, 600):
         return reply(h, 429, {'error': 'limit'})
@@ -1812,13 +1850,18 @@ def status(srv, h, d):
                     o = json.loads(x)
                     if o.get('appKey'):
                         st = o.get('status')
-                        m[o['appKey']] = {'st': 'wait' if o.get('pickup') is True and st == 'new' else st, 'no': o.get('no'), 'total': o.get('total') or 0, 'dv': (o.get('deliv') or {}).get('t', '')}
+                        m[o['appKey']] = {'st': 'wait' if o.get('pickup') is True and st == 'new' else st, 'no': o.get('no'), 'total': o.get('total') or 0, 'dv': (o.get('deliv') or {}).get('t', ''), '_as': o.get('assignedTo') or '', '_g': o.get('geo')}
                 SCACHE['key'], SCACHE['map'] = key, m
             smap = SCACHE['map']
             pics = dict(srv.DB.execute('SELECT key,id FROM app_pic WHERE key IN (%s)' % ','.join('?' * len(keys)), list(keys)).fetchall())
+        fresh = fresh_couriers(srv)
         for k in keys:
             if k in smap:
-                out[k] = dict(smap[k], pic=pics.get(k, 0))
+                ent = smap[k]
+                out[k] = dict({a: b for a, b in ent.items() if not a.startswith('_')}, pic=pics.get(k, 0))
+                cr = courier_for(ent, fresh)
+                if cr:
+                    out[k]['cr'] = cr
         for k in keys - set(out):  # CRM'dan o'chirilgan zakaz ilovada "Kutilmoqda" bo'lib qolmasin
             out[k] = {'st': 'cancelled', 'no': None, 'total': 0, 'dv': ''}
     return reply(h, 200, {'ok': True, 'orders': out})

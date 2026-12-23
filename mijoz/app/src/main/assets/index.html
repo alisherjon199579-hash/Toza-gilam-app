@@ -158,6 +158,12 @@ nav button{text-align:center;min-width:0}
 #mapM .mpin{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);z-index:500;pointer-events:none;filter:drop-shadow(0 3px 4px rgba(0,0,0,.35))}
 #mapMe{position:absolute;right:12px;top:12px;z-index:500;width:48px;height:48px;border:0;border-radius:14px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center}
 #mapM .mft{padding:10px 14px;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 14px)}#mapM .mft p{margin:0 0 4px;font-size:14px}
+#crM{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column}#crM[hidden]{display:none}
+#crM .mhd{display:flex;align-items:center;gap:12px;padding:12px 14px;padding-top:calc(env(safe-area-inset-top,0px) + 12px);font-size:20px}
+#crM .mhd button{width:44px;height:44px;border-radius:50%;border:0;background:#fde4e4;color:var(--pd);font-size:22px;font-weight:700}
+#crM .mw{position:relative;flex:1;min-height:0;margin:0 12px;border-radius:20px;overflow:hidden}#crBox{position:absolute;inset:0}
+#crM .mft{padding:10px 14px;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 14px)}#crM .mft p{margin:0;font-size:15px}
+.crcar,.crhome{width:44px;height:44px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:24px}.crhome{width:40px;height:40px}
 </style>
 </head>
 <body>
@@ -433,7 +439,38 @@ function drawCart(){
 function smsText(o){return `Buyurtma (ilova)\n${o.name}, ${o.phone}\nManzil: ${o.area}, ${o.addr}\n${o.items}\nTaxminan: ${o.total?money(o.total):'keyin hisoblanadi'}${o.note?'\nIzoh: '+o.note:''}`}
 function smsLink(o){return 'sms:'+PHONE+'?body='+encodeURIComponent(smsText(o))}
 function orderCard(o,i){
-  return `<div class="card"><div class="row"><b>${o.no?'№'+esc(o.no)+' · ':''}${esc(o.date)}</b><b class="price">${o.sum?money(o.sum):o.total?'≈ '+money(o.total):'Narxi keyin'}</b></div>${o.st?`<div class="row"><span>Holati</span><b class="price">${HOLAT[o.st]||esc(o.st)}</b></div>`:''}${o.pic?`<div class="opic" data-pic="${o.pic}"><p class="mut">Gilamingiz rasmi yuklanmoqda...</p></div>`:''}<p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br><span data-notr>${esc(o.addr)}</span></p>${o.key?'':`<a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a>`}${o.rc&&o.st!=='wait'?`<button class="big alt" data-re="${i}">Qayta buyurtma</button>`:''}${dvHtml(o,i)}${rateHtml(o)}</div>`}
+  return `<div class="card"><div class="row"><b>${o.no?'№'+esc(o.no)+' · ':''}${esc(o.date)}</b><b class="price">${o.sum?money(o.sum):o.total?'≈ '+money(o.total):'Narxi keyin'}</b></div>${o.st?`<div class="row"><span>Holati</span><b class="price">${HOLAT[o.st]||esc(o.st)}</b></div>`:''}${o.pic?`<div class="opic" data-pic="${o.pic}"><p class="mut">Gilamingiz rasmi yuklanmoqda...</p></div>`:''}<p class="mut">${esc(o.items).replace(/\n/g,'<br>')}<br><span data-notr>${esc(o.addr)}</span></p>${o.key?'':`<a class="big alt" href="${smsLink(o)}">SMS'ni qayta ochish</a>`}${o.rc&&o.st!=='wait'?`<button class="big alt" data-re="${i}">Qayta buyurtma</button>`:''}${dvHtml(o,i)}${crHtml(o,i)}${rateHtml(o)}</div>`}
+/* dostavchi qayerda (jonli xarita) */
+function crHtml(o,i){const c=o.cr;if(!c||!o.key)return '';
+  return `<div class="dv"><p style="margin:8px 0 2px"><b>${o.st==='wait'?'Dostavchi sizga kelmoqda':'Dostavchi yo\'lda'}</b>${c.km!=null?` · taxminan ${c.km} km, ~${c.eta} daqiqa`:''}</p><button class="big" data-cr="${i}">📍 Dostavchi qayerda</button></div>`}
+let CRT=null,CRM_=null,CRK=null,CRL=null;
+function crBuild(){let m=$('#crM');if(m)return m;
+  m=document.createElement('div');m.id='crM';m.hidden=true;
+  m.innerHTML=`<div class="mhd"><button type="button" id="crBack" aria-label="Orqaga">←</button><b>Dostavchi qayerda</b></div><div class="mw"><div id="crBox"></div></div><div class="mft"><p class="mut" id="crTx"></p></div>`;
+  document.body.appendChild(m);return m}
+function crClose(){const m=$('#crM');if(m)m.hidden=true;clearInterval(CRT);CRT=null}
+function crDraw(c){
+  if(!c){$('#crTx').textContent="Dostavchi hozir xaritada ko'rinmayapti. Birozdan keyin qayta oching.";return}
+  const pt=[c.la,c.ln];
+  if(!CRM_){CRM_=L.map('crBox',{zoomControl:false}).setView(pt,15);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(CRM_)}
+  if(CRL)CRM_.removeLayer(CRL);CRL=L.layerGroup().addTo(CRM_);
+  L.marker(pt,{icon:L.divIcon({className:'',html:'<div class="crcar">🚗</div>',iconSize:[44,44],iconAnchor:[22,22]})}).addTo(CRL);
+  const pts=[pt];
+  if(c.g){L.marker(c.g,{icon:L.divIcon({className:'',html:'<div class="crhome">🏠</div>',iconSize:[40,40],iconAnchor:[20,20]})}).addTo(CRL);pts.push(c.g)}
+  if(pts.length>1)CRM_.fitBounds(pts,{padding:[50,50],maxZoom:17});else CRM_.setView(pt,16);
+  const ago=Math.max(0,Math.round(Date.now()/1000-c.t));
+  $('#crTx').textContent=(c.n?c.n+' · ':'')+(c.km!=null?`taxminan ${c.km} km, ~${c.eta} daqiqa · `:'')+(ago<60?'hozir':Math.round(ago/60)+' daqiqa oldin yangilangan')}
+async function crOpen(i){
+  const o=orders[i];if(!o||!o.key)return;CRK=o.key;
+  const m=crBuild();m.hidden=false;
+  try{await mapLoad()}catch(e){m.hidden=true;toast("Xarita yuklanmadi. Internetni tekshiring.",4000);return}
+  setTimeout(()=>CRM_&&CRM_.invalidateSize(),80);
+  const tick=async()=>{try{const r=await api('status',{keys:[CRK]});const s=r.orders[CRK];const c=s&&s.cr||null;const oo=orders.find(x=>x.key===CRK);if(oo)oo.cr=c;crDraw(c)}catch(e){}};
+  await tick();clearInterval(CRT);CRT=setInterval(()=>{if($('#crM').hidden){clearInterval(CRT);return}tick()},12000)}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-cr]');if(b){crOpen(+b.dataset.cr);return}
+  if(e.target.closest('#crBack'))crClose()});
+setInterval(()=>{if(stack[stack.length-1]==='orders'&&me.in&&(!$('#crM')||$('#crM').hidden))drawOrders()},20000);
 const DVW=['09:00–12:00','12:00–16:00','16:00–20:00'];
 function dvHtml(o,i){if(o.st!=='packed'||!o.key)return '';
   const f=o._dvf||!o.dv;
@@ -455,7 +492,7 @@ async function drawOrders(){
   renderOrders();
   const keys=orders.map(o=>o.key).filter(Boolean); if(!keys.length)return;
   try{const r=await api('status',{keys});
-    orders.forEach(o=>{const s=r.orders[o.key];if(s){o.st=s.st;o.no=s.no;o.sum=s.total;o.pic=s.pic||0;o.dv=s.dv||''}});
+    orders.forEach(o=>{const s=r.orders[o.key];if(s){o.st=s.st;o.no=s.no;o.sum=s.total;o.pic=s.pic||0;o.dv=s.dv||'';o.cr=s.cr||null}});
     save('orders',orders);renderOrders()}catch(e){}}
 function readOrder(){
   const o={name:$('#on').value.trim(),phone:$('#op').value.trim(),addr:$('#oa').value.trim(),area:$('#area').value,note:$('#oc').value.trim()};
