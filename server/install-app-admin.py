@@ -112,6 +112,9 @@ def phone998(v):
     return d if re.match(r'^998\d{9}$', d) else ''
 
 
+IDX = {'ok': False, 'err': ''}
+
+
 def ensure(srv):
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_users(dev TEXT PRIMARY KEY, phone TEXT, name TEXT, area TEXT, lang TEXT, ver TEXT, first INTEGER, last INTEGER, opens INTEGER)')
     if 'addr' not in [r[1] for r in srv.DB.execute('PRAGMA table_info(app_users)').fetchall()]:
@@ -123,6 +126,14 @@ def ensure(srv):
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_img(id INTEGER PRIMARY KEY, data BLOB)')
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_ref(phone TEXT PRIMARY KEY, inviter TEXT, ts INTEGER, paid INTEGER DEFAULT 0)')
     srv.DB.execute('CREATE INDEX IF NOT EXISTS app_ref_i ON app_ref(inviter)')
+    if not IDX['ok']:  # zakazlarni tez topish uchun indekslar (baza katta bo'lsa ham zakaz berish tez qolsin)
+        try:
+            for nm, fld in (('st', 'status'), ('ak', 'appKey'), ('ca', 'createdAt'), ('no', 'no'), ('bs', 'bonusSum')):
+                srv.DB.execute("CREATE INDEX IF NOT EXISTS docs_j%s ON docs(json_extract(data,'$.%s'))" % (nm, fld))
+            IDX['ok'] = True
+        except Exception as e:
+            IDX['ok'] = False
+            IDX['err'] = repr(e)
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_otp(phone TEXT PRIMARY KEY, dev TEXT, h TEXT, ts INTEGER, tries INTEGER)')
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_auth(dev TEXT PRIMARY KEY, phone TEXT, th TEXT, ts INTEGER)')
     srv.DB.execute('CREATE TABLE IF NOT EXISTS app_rate(key TEXT PRIMARY KEY, phone TEXT, no INTEGER, name TEXT, stars INTEGER, text TEXT, ts INTEGER)')
@@ -408,13 +419,23 @@ DCACHE = {'key': None, 'map': {}}
 
 def delivered_counts(srv):
     """Telefon -> yetkazilgan zakazlar soni (baza o'zgarmaguncha keshda)."""
-    key = (srv.meta('epoch'), srv.meta('ver', 0))
+    try:  # kalit: yetkazilgan zakazlar soni va oxirgi o'zgarishi (boshqa yozuvlar keshni buzmaydi)
+        key = (srv.meta('epoch'),) + tuple(srv.DB.execute("SELECT COUNT(*), COALESCE(MAX(ver),0) FROM docs WHERE json_extract(data,'$.status')='delivered' AND coll IN ('orders','borders')").fetchone())
+    except Exception:
+        key = (srv.meta('epoch'), srv.meta('ver', 0))
     if DCACHE['key'] != key:
         m = {}
-        for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll IN ('orders','borders') AND data LIKE '%\"delivered\"%'"):
-            o = json.loads(x)
-            if o.get('status') == 'delivered' and okey(o):
-                m[okey(o)] = m.get(okey(o), 0) + 1
+        try:  # tez yo'l: SQLite o'zi JSON'dan kerakli maydonni oladi (har zakaz Pythonda o'qilmaydi)
+            for pk, ph in srv.DB.execute("SELECT json_extract(data,'$.phoneKey'), json_extract(data,'$.phone') FROM docs WHERE coll IN ('orders','borders') AND json_extract(data,'$.status')='delivered'").fetchall():
+                k = phone998(pk or ph)
+                if k:
+                    m[k] = m.get(k, 0) + 1
+        except Exception:
+            m = {}
+            for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll IN ('orders','borders') AND data LIKE '%\"delivered\"%'"):
+                o = json.loads(x)
+                if o.get('status') == 'delivered' and okey(o):
+                    m[okey(o)] = m.get(okey(o), 0) + 1
         DCACHE['key'], DCACHE['map'] = key, m
     return DCACHE['map']
 
@@ -1259,6 +1280,35 @@ self.addEventListener('notificationclick',function(e){e.notification.close();e.w
 WATCH = {'on': False, 'key': None}
 
 
+def app_changed(srv, known):
+    """Ilova zakazlari: (appKey, holat, zakaz). Holati o'zgarmaganlarni to'liq o'qimaydi (baza katta bo'lganda tez)."""
+    ep, cur = srv.meta('epoch'), int(srv.meta('ver', 0) or 0)
+    since = WATCH.get('v', 0) if WATCH.get('e') == ep and known else 0  # faqat oxirgi marta ko'rilgandan keyin o'zgargan yozuvlar
+    try:
+        rows = srv.DB.execute("SELECT json_extract(data,'$.appKey'), json_extract(data,'$.status'), json_extract(data,'$.pickup'), path FROM docs WHERE ver>? AND coll IN ('orders','borders') AND json_extract(data,'$.appKey') IS NOT NULL", (since,)).fetchall()
+        WATCH['e'], WATCH['v'] = ep, cur
+    except Exception:
+        rows = None
+    out = []
+    if rows is None:
+        for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll IN ('orders','borders') AND data LIKE '%\"appKey\"%'").fetchall():
+            o = json.loads(x)
+            if o.get('appKey'):
+                st = o.get('status') or ''
+                out.append((o['appKey'], 'wait' if o.get('pickup') is True and st == 'new' else st, o))
+        return out
+    for k, s0, pk, path in rows:
+        st = s0 or ''
+        if pk == 1 and st == 'new':
+            st = 'wait'
+        if known.get(k) == st:
+            continue
+        r = srv.DB.execute('SELECT data FROM docs WHERE path=?', (path,)).fetchone()
+        if r:
+            out.append((k, st, json.loads(r[0])))
+    return out
+
+
 def watch(srv):
     """CRM'da zakaz holati o'zgarsa (yuvilmoqda, tayyor, yetkazildi...), ilovasi bor mijozga zudlik bilan xabar."""
     while True:
@@ -1277,14 +1327,7 @@ def watch(srv):
                 first = not known
                 cfg = config(srv)
                 todo = []
-                for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll IN ('orders','borders') AND data LIKE '%\"appKey\"%'").fetchall():
-                    o = json.loads(x)
-                    k = o.get('appKey')
-                    if not k:
-                        continue
-                    st = o.get('status') or ''
-                    if o.get('pickup') is True and st == 'new':
-                        st = 'wait'
+                for k, st, o in app_changed(srv, known):
                     if known.get(k) == st:
                         continue
                     srv.DB.execute('INSERT OR REPLACE INTO app_pst(key,st) VALUES(?,?)', (k, st))
@@ -1692,6 +1735,47 @@ def fcm_set(srv, d):
     return True
 
 
+def order_scan(srv, digits, sep):
+    """Yangi zakaz uchun kerak: (kutayotgan zakaz bormi, oxirgi raqam, raqam band-yo'qligini tekshiruvchi, bonusli zakazlar).
+    Butun baza o'qilmaydi (indekslar orqali): baza kattalashganda zakaz berish sekinlashmasligi uchun."""
+    try:
+        dup = False
+        for pk, ph in srv.DB.execute("SELECT json_extract(data,'$.phoneKey'), json_extract(data,'$.phone') FROM docs WHERE json_extract(data,'$.status')='new' AND json_extract(data,'$.pickup')=1 AND coll IN ('orders','borders')").fetchall():
+            if phone998(pk or ph) == digits:
+                dup = True
+                break
+        sq = "COALESCE(json_extract(data,'$.sep'),0)" + ('=1' if sep else '<>1')
+        r = srv.DB.execute("SELECT json_extract(data,'$.no') FROM docs WHERE coll IN ('orders','borders') AND " + sq + " ORDER BY json_extract(data,'$.createdAt') DESC LIMIT 1").fetchone()
+        last = int(r[0]) if r and str(r[0]).isdigit() else 0
+
+        class Used(object):
+            def __contains__(self, n):
+                return srv.DB.execute("SELECT 1 FROM docs WHERE json_extract(data,'$.no') IN (?,?) AND coll IN ('orders','borders') AND " + sq + " LIMIT 1", (n, str(n))).fetchone() is not None
+        brows = [json.loads(x) for (x,) in srv.DB.execute("SELECT data FROM docs WHERE json_extract(data,'$.bonusSum')>0 AND coll IN ('orders','borders')").fetchall()]
+        return dup, last, Used(), brows
+    except Exception as e:
+        sys.stderr.write('order_scan sekin yo\'l: %r\n' % (e,))
+    num = lambda o: int(o['no']) if str(o.get('no', '')).isdigit() else 0
+    allr = all_orders(srv)
+    dup = any(o.get('pickup') is True and o.get('status') == 'new' and okey(o) == digits for o in allr)
+    nrows = [o for o in allr if (o.get('sep') is True) == sep] if sep else [o for o in allr if o.get('sep') is not True]
+    last = num(max(nrows, key=lambda o: o.get('createdAt') or 0)) if nrows else 0
+    return dup, last, {num(o) for o in nrows}, allr
+
+
+def cancelled_bonus_fix(srv, digits):
+    """Bekor qilingan zakazdagi bonus yangisiga o'tadi: eskisi tiklansa ikki marta ayrilmaydi."""
+    try:
+        rows = srv.DB.execute("SELECT path,data FROM docs WHERE coll IN ('orders','borders') AND json_extract(data,'$.status')='cancelled' AND json_extract(data,'$.bonusSum')>0").fetchall()
+    except Exception:
+        rows = srv.DB.execute("SELECT path,data FROM docs WHERE coll IN ('orders','borders')").fetchall()
+    for path, raw in rows:
+        x = json.loads(raw)
+        if x.get('status') == 'cancelled' and x.get('bonusSum') and okey(x) == digits:
+            x['bonusSum'] = 0
+            srv.put_doc(path, x)
+
+
 def order(srv, h, d):
     digits = phone998(d.get('phone'))
     name, addr = clean(d.get('name'), 60), clean(d.get('address'), 200)
@@ -1706,30 +1790,20 @@ def order(srv, h, d):
             return reply(h, 403, {'error': 'closed', 'msg': cfg['closedMsg']})
         if not authed(srv, digits, clean_dev(d.get('device')), d.get('tok')):
             return reply(h, 401, {'error': 'auth'})
-        allr = all_orders(srv)
-        for o in allr:
-            if o.get('pickup') is True and o.get('status') == 'new' and okey(o) == digits:
-                return reply(h, 200, {'ok': True, 'dup': True})
         area = clean(d.get('area'), 30)
         sep = bool(area) and area in (cfg.get('sepAreas') or [])
+        dup, last_no, used, rows = order_scan(srv, digits, sep)
+        if dup:
+            return reply(h, 200, {'ok': True, 'dup': True})
         fwd = sep and bool(fwd_cfg(srv))  # filial boshqa CRM ga yo'naltiriladi (Fayz)
         coll = 'borders' if sep else 'orders'
-        rows = [o for o in allr if (o.get('sep') is True) == sep] if sep else [o for o in allr if o.get('sep') is not True]
-        if not limit('tel:' + digits, 4, 86400) or not limit('ip:' + h.ip(), 60, 3600) or not limit('all', 500, 86400):
+        if not limit('tel:' + digits, 4, 86400) or not limit('ip:' + h.ip(), 60, 3600) or not limit('all', 3000, 86400):
             return reply(h, 429, {'error': 'limit'})
-        nrows = rows
-        rows = allr
-        no = (num(max(nrows, key=lambda o: o.get('createdAt') or 0)) if nrows else 0) + 1
-        used = {num(o) for o in nrows}
+        no = last_no + 1
         while no in used:
             no += 1
         grant(srv, digits, cfg, clean_dev(d.get('device')))
-        # bekor qilingan zakazdagi bonus yangisiga o'tadi: eskisi tiklansa ikki marta ayrilmaydi
-        for path, raw in srv.DB.execute("SELECT path,data FROM docs WHERE coll IN ('orders','borders')").fetchall():
-            x = json.loads(raw)
-            if x.get('status') == 'cancelled' and x.get('bonusSum') and okey(x) == digits:
-                x['bonusSum'] = 0
-                srv.put_doc(path, x)
+        cancelled_bonus_fix(srv, digits)
         bon = 0 if fwd else balance(srv, digits, rows)
         pct = max([p['pct'] for p in cfg['promos'] if p['on']] + [lv_info(cfg, delivered_counts(srv).get(digits, 0)).get('pct', 0)] or [0])
         note = 'Mobil ilova orqali'
@@ -1844,15 +1918,25 @@ def status(srv, h, d):
         with srv.LOCK:  # holatlar xaritasi baza o'zgarmaguncha keshda (har so'rovda hamma zakaz o'qilmaydi)
             ensure(srv)
             key = (srv.meta('epoch'), srv.meta('ver', 0))
-            if SCACHE['key'] != key:
-                m = {}
-                for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll IN ('orders','borders') AND data LIKE '%\"appKey\"%'"):
-                    o = json.loads(x)
-                    if o.get('appKey'):
-                        st = o.get('status')
-                        m[o['appKey']] = {'st': 'wait' if o.get('pickup') is True and st == 'new' else st, 'no': o.get('no'), 'total': o.get('total') or 0, 'dv': (o.get('deliv') or {}).get('t', ''), '_as': o.get('assignedTo') or '', '_g': o.get('geo')}
-                SCACHE['key'], SCACHE['map'] = key, m
-            smap = SCACHE['map']
+            smap = {}
+            try:  # so'ralgan zakazlargina indeks orqali olinadi
+                ks_ = list(keys)
+                for ak, st, pk, no, tot, dv, asg, geo in srv.DB.execute("SELECT json_extract(data,'$.appKey'), json_extract(data,'$.status'), json_extract(data,'$.pickup'), json_extract(data,'$.no'), json_extract(data,'$.total'), json_extract(data,'$.deliv.t'), json_extract(data,'$.assignedTo'), json_extract(data,'$.geo') FROM docs WHERE json_extract(data,'$.appKey') IN (%s) AND coll IN ('orders','borders')" % ','.join('?' * len(ks_)), ks_).fetchall():
+                    try:
+                        g = json.loads(geo) if isinstance(geo, str) else None
+                    except Exception:
+                        g = None
+                    smap[ak] = {'st': 'wait' if pk == 1 and st == 'new' else st, 'no': no, 'total': tot or 0, 'dv': dv or '', '_as': asg or '', '_g': g}
+            except Exception:
+                if SCACHE['key'] != key:
+                    m = {}
+                    for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll IN ('orders','borders') AND data LIKE '%\"appKey\"%'"):
+                        o = json.loads(x)
+                        if o.get('appKey'):
+                            st = o.get('status')
+                            m[o['appKey']] = {'st': 'wait' if o.get('pickup') is True and st == 'new' else st, 'no': o.get('no'), 'total': o.get('total') or 0, 'dv': (o.get('deliv') or {}).get('t', ''), '_as': o.get('assignedTo') or '', '_g': o.get('geo')}
+                    SCACHE['key'], SCACHE['map'] = key, m
+                smap = SCACHE['map']
             pics = dict(srv.DB.execute('SELECT key,id FROM app_pic WHERE key IN (%s)' % ','.join('?' * len(keys)), list(keys)).fetchall())
         fresh = fresh_couriers(srv)
         for k in keys:
@@ -2028,21 +2112,30 @@ def admin(srv, h, path):
 def ords_list(srv):
     """Ilovadan kelgan oxirgi zakazlar (tayyor gilam rasmi uchun)."""
     ords = []
-    for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll IN ('orders','borders') AND data LIKE '%\"appKey\"%'").fetchall():
-        o = json.loads(x)
-        if o.get('appKey'):
-            ords.append(o)
+    try:  # faqat oxirgi 60 tasi o'qiladi
+        for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll IN ('orders','borders') AND json_extract(data,'$.appKey') IS NOT NULL ORDER BY json_extract(data,'$.createdAt') DESC LIMIT 60").fetchall():
+            ords.append(json.loads(x))
+    except Exception:
+        for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll IN ('orders','borders') AND data LIKE '%\"appKey\"%'").fetchall():
+            o = json.loads(x)
+            if o.get('appKey'):
+                ords.append(o)
     ords.sort(key=lambda o: o.get('createdAt') or 0, reverse=True)
     pics = set(k for (k,) in srv.DB.execute('SELECT key FROM app_pic').fetchall())
     return [{'key': o['appKey'], 'no': o.get('no'), 'name': o.get('name') or '', 'phone': okey(o), 'st': o.get('status') or '', 'pic': o['appKey'] in pics, 'ts': o.get('createdAt') or 0} for o in ords[:60]]
 
 
 def data(srv):
-    rows = all_orders(srv)
     cnt = {}
-    for o in rows:
-        if o.get('by') == 'app':
-            cnt[okey(o)] = cnt.get(okey(o), 0) + 1
+    try:
+        for pk, ph in srv.DB.execute("SELECT json_extract(data,'$.phoneKey'), json_extract(data,'$.phone') FROM docs WHERE coll IN ('orders','borders') AND json_extract(data,'$.by')='app'").fetchall():
+            k = phone998(pk or ph)
+            cnt[k] = cnt.get(k, 0) + 1
+    except Exception:
+        cnt = {}
+        for o in all_orders(srv):
+            if o.get('by') == 'app':
+                cnt[okey(o)] = cnt.get(okey(o), 0) + 1
     now = int(time.time())
     today = ((now + TZ) // 86400 * 86400 - TZ) * 1000
     users = {}
