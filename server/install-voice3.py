@@ -121,7 +121,8 @@ except OSError:
 lines.append('GEMINI_API_KEY=' + k)
 open(p, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
 try:
-    st = os.stat(D)
+    db = '/var/lib/gilam-crm/crm.db'
+    st = os.stat(db if os.path.exists(db) else D)
     os.chmod(p, 0o600)
     os.chown(p, st.st_uid, st.st_gid)
 except Exception:

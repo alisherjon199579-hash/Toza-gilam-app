@@ -34,7 +34,8 @@ order = ['ANTHROPIC_API_KEY', 'AI_MODEL', 'GEMINI_API_KEY', 'GEMINI_MODEL']
 lines = ['%s=%s' % (k, d[k]) for k in order if d.get(k)] + ['%s=%s' % (k, v) for k, v in d.items() if k not in order and v]
 open(P, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
 try:
-    st = os.stat(D); os.chmod(P, 0o600); os.chown(P, st.st_uid, st.st_gid)
+    db = '/var/lib/gilam-crm/crm.db'
+    st = os.stat(db if os.path.exists(db) else D); os.chmod(P, 0o600); os.chown(P, st.st_uid, st.st_gid)  # xizmat bazani yozadigan foydalanuvchi o'qiydi
 except Exception: pass
 print("Tayyor. Hozirgi nomlar:", ', '.join(k for k in order if d.get(k)))
 print("CRM'da AI yordamchini qayta sinang (xizmatni qayta ishga tushirish shart emas).")
