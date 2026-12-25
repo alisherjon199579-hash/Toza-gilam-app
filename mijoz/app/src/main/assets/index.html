@@ -697,7 +697,7 @@ $('#vcancel').addEventListener('click',()=>{$('#verify').hidden=true;$('#out').c
 $('#delAcc').addEventListener('click',async()=>{
   if(!confirm("Hisobingiz va bonuslaringiz butunlay o'chiriladi. Davom etasizmi?"))return;
   try{await api('delete',{phone:'998'+digits(me.phone),device:dev,tok:me.tok||''});
-    orders=[];cart={};dims={};rated={};['orders','cart','dims','rated','ref','gotBonus','last'].forEach(k=>save(k,k==='orders'?[]:k==='cart'||k==='dims'||k==='rated'||k==='ref'?{}:0));
+    orders=[];cart={};dims={};rated={};['orders','cart','dims','rated','lastMe','ref','gotBonus','last'].forEach(k=>save(k,k==='orders'?[]:k==='cart'||k==='dims'||k==='rated'||k==='ref'?{}:0));
     $('#out').click();toast("Hisobingiz o'chirildi",4000)}
   catch(err){if(err.message==='auth'){me.tok='';save('me',me);showVerify()}else toast("O'chirib bo'lmadi. Internetni tekshiring",4000)}});
 
@@ -745,17 +745,22 @@ $('#refShare').addEventListener('click',()=>{const s=shareText();if(window.App&&
 $('#refCopy').addEventListener('click',()=>copyText(shareText()));
 if(load('seen',0))$('#bell').hidden=true;
 const digits=v=>{let d=v.replace(/\D/g,'');if(d.length>9&&d.startsWith('998'))d=d.slice(3);return d};
-function showLogin(){lgSel=me.g||'';syncGender();$('#lp').value=digits(me.phone||'');$('#ln').value=me.name||'';$('#la').value=me.addr||'';$('#login').hidden=false}
+function showLogin(){const lm=load('lastMe',{});lgSel=me.g||lm.g||'';syncGender();$('#lp').value=digits(me.phone||lm.phone||'');$('#ln').value=me.name||lm.name||'';$('#la').value=me.addr||lm.addr||'';$('#login').hidden=false}
+/* eslab qolish: shu telefonda oldin kirgan raqam yozilsa, jins/ism/manzil qayta so'ralmaydi */
+$('#lp').addEventListener('input',()=>{const lm=load('lastMe',{});if(lm.phone&&'+998'+digits($('#lp').value)===lm.phone){if(!lgSel&&lm.g){lgSel=lm.g;syncGender()}if(!$('#ln').value)$('#ln').value=lm.name||'';if(!$('#la').value)$('#la').value=lm.addr||''}});
 $('#enter').addEventListener('click',()=>{
   const d=digits($('#lp').value); if(d.length!==9){toast("Telefon raqamni to'liq yozing");return $('#lp').focus()}
-  const phone='+998'+d, addr=$('#la').value.trim();
-  if(!lgSel){return toast('Jinsingizni tanlang')}
-  if(!addr){toast('Manzilni yozing');return $('#la').focus()}
+  const phone='+998'+d;let addr=$('#la').value.trim();
+  const lm=load('lastMe',{}),known=!!lm.phone&&lm.phone===phone;
+  if(known){if(!lgSel)lgSel=lm.g||''}
+  if(!lgSel&&!known){return toast('Jinsingizni tanlang')}
+  if(!addr&&known&&lm.addr){$('#la').value=lm.addr}
+  addr=$('#la').value.trim();if(!addr){toast('Manzilni yozing');return $('#la').focus()}
   if(load('last','')&&load('last','')!==phone){orders=[];cart={};dims={};save('dims',dims);save('orders',orders);save('cart',cart);badge()}
   const rd=digits($('#lr').value);
-  me={...me,name:$('#ln').value.trim(),phone,addr,g:lgSel,in:true,ref:rd.length===9&&'+998'+rd!==phone?'998'+rd:''};save('me',me);save('last',phone);save('ref',{});
+  me={...me,name:$('#ln').value.trim(),phone,addr,g:lgSel,in:true,ref:rd.length===9&&'+998'+rd!==phone?'998'+rd:''};save('me',me);save('last',phone);save('ref',{});save('lastMe',{phone,name:me.name||'',addr,g:lgSel||''});
   $('#pn').value=me.name;$('#pp').value=phone;$('#pa').value=addr;draft.addr=addr;$('#login').hidden=true;stack=['home'];go('home',true);hello()});
-$('#out').addEventListener('click',()=>{me={};save('ref',{});$('#lr').value='';save('me',me);bonus=0;save('bonus',0);save('gotBonus',0);if(window.App&&App.sync)App.sync('',dev,load('lang','uz'),0,'0');applyCfg();showLogin()});
+$('#out').addEventListener('click',()=>{if(me&&me.phone)save('lastMe',{phone:me.phone,name:me.name||'',addr:me.addr||'',g:me.g||''});me={};save('ref',{});$('#lr').value='';save('me',me);bonus=0;save('bonus',0);save('gotBonus',0);if(window.App&&App.sync)App.sync('',dev,load('lang','uz'),0,'0');applyCfg();showLogin()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)hello()});
 document.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>{setLang(b.dataset.lang);setTimeout(()=>hello(),80)}));
 if(!me.in)showLogin();
