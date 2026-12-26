@@ -9,18 +9,17 @@ import glob, os, re, shutil, subprocess, sys, time
 
 TEST = bool(os.environ.get('GILAM_TEST'))
 CF = os.environ.get('CADDYFILE', '/etc/caddy/Caddyfile')
-SNIP = '''(himoya_sarlavha) {
-\theader {
-\t\tStrict-Transport-Security "max-age=31536000"
-\t\tX-Frame-Options "SAMEORIGIN"
-\t\tX-Content-Type-Options "nosniff"
-\t\tReferrer-Policy "strict-origin-when-cross-origin"
-\t\tPermissions-Policy "camera=(), microphone=(self), geolocation=(self)"
-\t\tContent-Security-Policy "frame-ancestors 'self'"
-\t\t-Server
-\t}
-}
-'''
+HDR = (
+    '\theader {\n'
+    '\t\tStrict-Transport-Security "max-age=31536000"\n'
+    '\t\tX-Frame-Options "SAMEORIGIN"\n'
+    '\t\tX-Content-Type-Options "nosniff"\n'
+    '\t\tReferrer-Policy "strict-origin-when-cross-origin"\n'
+    '\t\tPermissions-Policy "camera=(), microphone=(self), geolocation=(self)"\n'
+    '\t\tContent-Security-Policy "frame-ancestors \'self\'"\n'
+    '\t\t-Server\n'
+    '\t}'
+)
 
 def sh(*a, **k):
     return subprocess.run(a, capture_output=True, text=True, **k)
@@ -37,16 +36,16 @@ def perms():
     print("1) Ruxsatlar qattiqlashtirildi (%d joy). Xizmatlar bazani o'qiy oladi (egasi o'zgarmadi)." % n)
 
 def patch_caddy(text):
-    if 'himoya_sarlavha' in text:
+    if 'X-Frame-Options' in text:
         return None
     out, depth, added = [], 0, 0
     for ln in text.split('\n'):
         out.append(ln)
         s = ln.strip()
         if depth == 0 and s.endswith('{') and not s.startswith(('(', '{', '#')) and s != '{':
-            out.append('\timport himoya_sarlavha'); added += 1
+            out.append(HDR); added += 1
         depth += s.count('{') - s.count('}') if not s.startswith('#') else 0
-    return '\n'.join(out).rstrip('\n') + '\n\n' + SNIP, added  # snippet oxirida: global blok birinchi turishi shart
+    return '\n'.join(out), added
 
 def caddy():
     if not os.path.exists(CF):
