@@ -416,7 +416,7 @@ function ppHtml(s,b){const m2=s.u==='m²',u=m2?' / m²':'';
   return h}
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('[data-pp]');if(a){const p=$('#pp-'+a.dataset.pp);if(p)p.hidden=!p.hidden}});
 document.addEventListener('change',e=>{const t=e.target;if(t&&(t.id==='opt-fast'||t.id==='opt-pk')){opt[t.id==='opt-fast'?'fast':'pk']=t.checked?1:0;save('opt',opt);{const n=$('#on'),p=$('#op');if(n)me.name=n.value;if(p)me.phone=p.value}drawCart()}});
-function optBox(){return `<div class="card"><label class="chk"><input type="checkbox" id="opt-fast" ${opt.fast?'checked':''}> ⚡ Srochni (2 kunda tayyor)</label><label class="chk"><input type="checkbox" id="opt-pk" ${opt.pk?'checked':''}> 🚚 Kuryer uyimdan olib ketsin (+${money(PKM())} / m²)</label></div>`}
+function optBox(){return `<div class="card"><label class="chk"><input type="checkbox" id="opt-fast" ${opt.fast?'checked':''}> ⚡ Srochni (2 kunda tayyor)</label><label class="chk"><input type="checkbox" id="opt-pk" ${opt.pk?'checked':''}> 🚚 Kuryer uyimdan yig'ishtirib olib, yuvib qaytib tashlab bersin (+${money(PKM())} / m²)</label></div>`}
 // m² bilan o'lchanadigan narsalar (gilam) savatda dona bilan turadi; o'lcham yozilsa narx chiqadi
 let dims=obj(load('dims',{}),{});
 const isArea=x=>x.s.u==='m²';
