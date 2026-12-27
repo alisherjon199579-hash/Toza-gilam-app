@@ -1830,6 +1830,10 @@ def order(srv, h, d):
             note += ". BONUS: %s so'm (%s so'mdan yuqori zakazga)" % (format(bon, ',').replace(',', ' '), format(low, ',').replace(',', ' '))
         if pct:
             extra.update(disc=pct, discM=1)
+        if d.get('fast'):
+            extra['fast'] = True
+            note += '. SROCHNI (2 kunda tayyor)'
+        extra['pk'] = bool(d.get('pk', 1))
         key = secrets.token_urlsafe(18)
         o = dict({'no': no, 'name': name, 'phone': '+' + digits, 'phoneKey': digits, 'address': addr, 'note': note, 'items': [], 'total': 0,
                   'status': 'new', 'paid': False, 'pickup': True, 'createdAt': now, 'by': 'app', 'byName': 'Mobil ilova',

@@ -164,6 +164,9 @@ nav button{text-align:center;min-width:0}
 #crM .mw{position:relative;flex:1;min-height:0;margin:0 12px;border-radius:20px;overflow:hidden}#crBox{position:absolute;inset:0}
 #crM .mft{padding:10px 14px;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 14px)}#crM .mft p{margin:0;font-size:15px}
 .crcar,.crhome{width:44px;height:44px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:24px}.crhome{width:40px;height:40px}
+.pp-t{color:var(--red,#d5151d);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.pp{margin-top:6px;font-size:13px}.pp .row{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
+.chk{display:flex;align-items:center;gap:10px;margin:6px 0;font-weight:600}.chk input{width:22px;height:22px;flex:none}
 </style>
 </head>
 <body>
@@ -387,8 +390,12 @@ let cart=obj(load('cart',{}),{}), orders=obj(load('orders',[]),[]), me=obj(load(
 CFG=Object.assign({},DEF,obj(load('cfg',{}),{}));SV=CFG.services;bonus=load('bonus',0);
 const money=n=>String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+" so'm";
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let opt=obj(load('opt',{}),{});if(opt.pk===undefined)opt.pk=1;
+const FM=()=>+CFG.fastM2>=0&&CFG.fastM2!==undefined?+CFG.fastM2:2000, FA=()=>CFG.fastAdd!==undefined?+CFG.fastAdd:10000, PKM=()=>CFG.pkM2!==undefined?+CFG.pkM2:2000;
+function eff(base,m2,fast,pk){if(!base)return 0;return base+(m2?(fast?FM():0)+(pk?PKM():0):(fast?FA():0))}
 function info(key){const [id,i]=key.split(':'), s=SV.find(x=>x.id===id);
-  return s.sizes.length?{s,name:s.n+' '+s.sizes[+i][0],price:s.sizes[+i][1]}:{s,name:s.n,price:s.p}}
+  const b=s.sizes.length?{s,name:s.n+' '+s.sizes[+i][0],price:s.sizes[+i][1]}:{s,name:s.n,price:s.p};
+  b.base=b.price;b.price=eff(b.base,s.u==='m²',opt.fast,opt.pk);return b}
 const pic=s=>`img/${s.img||'gilam'}.jpg`;
 function prune(){for(const k of Object.keys(cart)){const [id,i]=k.split(':'),s=SV.find(x=>x.id===id);
   if(!s||(s.sizes.length?!s.sizes[+i]:i!==undefined))delete cart[k]}save('cart',cart)}
@@ -401,8 +408,15 @@ function go(id,back){
 window.goBack=()=>{if(!$("#verify").hidden)return true;if(!$("#login").hidden)return false;if(stack.length<2)return false;stack.pop();go(stack[stack.length-1],true);return true};
 function drawServices(){
   $('#svc').innerHTML=SV.map(s=>{if(!s.sizes[size[s.id]])size[s.id]=0;const price=s.sizes.length?s.sizes[size[s.id]][1]:s.p;
-    return `<div class="card item"><div class="pic"><img src="${pic(s)}" alt=""></div><div class="t"><b>${s.n}</b><span class="price">${price?money(price):"Narxi kelishiladi"}</span> <span class="mut">/ ${s.d}</span>${
+    return `<div class="card item"><div class="pic"><img src="${pic(s)}" alt=""></div><div class="t"><b>${s.n}</b><span class="price">${price?money(price):"Narxi kelishiladi"}</span> <span class="mut">/ ${s.d}</span> ${price?`<a class="pp-t" data-pp="${s.id}">Narxlar ▾</a><div class="pp" id="pp-${s.id}" hidden>${ppHtml(s,price)}</div>`:''}${
       s.sizes.length?`<div class="sizes">${s.sizes.map((z,i)=>`<button class="${i===size[s.id]?'on':''}" data-size="${i}" data-id="${s.id}">${z[0]}</button>`).join('')}</div>`:''}</div><button class="add" data-add="${s.id}" aria-label="${s.n} qo'shish">+</button></div>`}).join('')}
+function ppHtml(s,b){const m2=s.u==='m²',u=m2?' / m²':'';
+  let h=`<div class="row"><span>Oddiy</span><b class="price">${money(b)}${u}</b></div><div class="row"><span>⚡ Srochni (2 kunda)</span><b class="price">${money(eff(b,m2,1,0))}${u}</b></div>`;
+  if(m2)h+=`<div class="row"><span>Biz olib ketsak</span><b class="price">+${money(PKM())}${u}</b></div><div class="row"><span>⚡ Srochni + olib ketsak</span><b class="price">${money(eff(b,m2,1,1))}${u}</b></div>`;
+  return h}
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('[data-pp]');if(a){const p=$('#pp-'+a.dataset.pp);if(p)p.hidden=!p.hidden}});
+document.addEventListener('change',e=>{const t=e.target;if(t&&(t.id==='opt-fast'||t.id==='opt-pk')){opt[t.id==='opt-fast'?'fast':'pk']=t.checked?1:0;save('opt',opt);{const n=$('#on'),p=$('#op');if(n)me.name=n.value;if(p)me.phone=p.value}drawCart()}});
+function optBox(){return `<div class="card"><label class="chk"><input type="checkbox" id="opt-fast" ${opt.fast?'checked':''}> ⚡ Srochni (2 kunda tayyor)</label><label class="chk"><input type="checkbox" id="opt-pk" ${opt.pk?'checked':''}> 🚚 Kuryer uyimdan olib ketsin (+${money(PKM())} / m²)</label></div>`}
 // m² bilan o'lchanadigan narsalar (gilam) savatda dona bilan turadi; o'lcham yozilsa narx chiqadi
 let dims=obj(load('dims',{}),{});
 const isArea=x=>x.s.u==='m²';
@@ -433,8 +447,8 @@ function sumRows(){const e=estimate();
 function drawCart(){
   const keys=Object.keys(cart);
   if(!keys.length){$('#cartBody').innerHTML=`<div class="empty"><svg class="art" viewBox="0 0 160 110"><use href="#roll"/></svg><b>Hali hech narsa tanlanmagan</b><p class="mut">Xizmatlardan keraklisini tanlang.</p><button class="big" data-go="services">Xizmatlarni ko'rish</button></div>`;return}
-  $('#cartBody').innerHTML=keys.map(k=>{const x=info(k),m2=isArea(x);return `<div class="card"><div class="item" style="margin:0"><div class="pic"><img src="${pic(x.s)}" alt=""></div><div class="t"><b>${x.name}</b><span class="price">${x.price?(m2?money(x.price)+' / m²':money(x.price*cart[k])):"kelishiladi"}</span></div><div class="qty"><button data-q="-1" data-k="${k}" aria-label="Kamaytirish">−</button><b>${cart[k]}</b><button data-q="1" data-k="${k}" aria-label="Ko'paytirish">+</button></div></div>${m2&&x.price?sizeRows(k):''}</div>`}).join('')
-  +`<div class="card"><div class="row"><span>Olib ketish va keltirish</span><b class="price">Bepul</b></div><div id="sum">${sumRows()}</div><p class="mut">O'lchamni yozish shart emas. Aniq narx gilam o'lchangandan keyin aytiladi. Aksiya chegirmasi ham shunda hisoblanadi.</p></div>
+  $('#cartBody').innerHTML=optBox()+keys.map(k=>{const x=info(k),m2=isArea(x);return `<div class="card"><div class="item" style="margin:0"><div class="pic"><img src="${pic(x.s)}" alt=""></div><div class="t"><b>${x.name}</b><span class="price">${x.price?(m2?money(x.price)+' / m²':money(x.price*cart[k])):"kelishiladi"}</span></div><div class="qty"><button data-q="-1" data-k="${k}" aria-label="Kamaytirish">−</button><b>${cart[k]}</b><button data-q="1" data-k="${k}" aria-label="Ko'paytirish">+</button></div></div>${m2&&x.price?sizeRows(k):''}</div>`}).join('')
+  +`<div class="card"><div class="row"><span>Olib ketish va keltirish</span><b class="price">${opt.pk?"Kuryer olib ketadi":"O'zim olib kelaman"}</b></div><div id="sum">${sumRows()}</div><p class="mut">O'lchamni yozish shart emas. Aniq narx gilam o'lchangandan keyin aytiladi. Aksiya chegirmasi ham shunda hisoblanadi.</p></div>
   <div class="card"><label style="margin-top:0" for="on">Ismingiz</label><input id="on" value="${esc(me.name)}" autocomplete="name"><label for="op">Telefon raqam</label><input id="op" type="tel" value="${esc(me.phone)}" placeholder="+998 90 123 45 67"><label for="oa">Manzil</label><input id="oa" value="${esc(draft.addr)}" placeholder="Mahalla, ko'cha, uy">${slotHtml()}<label for="oc">Izoh</label><textarea id="oc" rows="2" placeholder="Qulay vaqt va boshqalar">${esc(draft.note)}</textarea><button class="big" id="send">Buyurtmani yuborish</button><button class="big alt" id="sms" hidden>SMS orqali buyurtma yuborish</button><a class="big alt" href="tel:${PHONE}">Qo'ng'iroq qilib buyurtma berish</a></div>`}
 function smsText(o){return `Buyurtma (ilova)\n${o.name}, ${o.phone}\nManzil: ${o.area}, ${o.addr}\n${o.items}\nTaxminan: ${o.total?money(o.total):'keyin hisoblanadi'}${o.note?'\nIzoh: '+o.note:''}`}
 function smsLink(o){return 'sms:'+PHONE+'?body='+encodeURIComponent(smsText(o))}
@@ -513,7 +527,7 @@ async function sendOrder(btn){
   const o=readOrder(); if(!o||sending)return;
   sending=true;btn.disabled=true;btn.textContent='Yuborilmoqda...';
   try{
-    const r=await api('order',{device:dev,tok:me.tok||'',slot:o.slot||'',geo:o.geo||null,name:o.name,phone:'998'+digits(o.phone),area:o.area,address:o.area+', '+o.addr,note:o.note,
+    const r=await api('order',{device:dev,tok:me.tok||'',slot:o.slot||'',geo:o.geo||null,fast:opt.fast?1:0,pk:opt.pk?1:0,name:o.name,phone:'998'+digits(o.phone),area:o.area,address:o.area+', '+o.addr,note:o.note,
       items:o.items.replace(/\n/g,', ')+(o.gross?' (taxminan '+money(o.gross)+(o.part?', o\'lchanmaganlarsiz':'')+')':'')});
     if(r.dup){toast("Oldingi buyurtmangiz hali kutilmoqda. Qo'shimcha bo'lsa, qo'ng'iroq qiling.",5000)}
     else{o.key=r.key;o.no=r.no;o.st='wait';geo=null;keep(o);hello();toast("Buyurtmangiz qabul qilindi. Tez orada qo'ng'iroq qilamiz.",5000);return}
