@@ -23,7 +23,7 @@ function smeta(s){const p=ePr(s),tag=(F&&F.fast?'srochni':'')+(F&&F.fast&&F.pk?'
   return (isM2(s)?money(p)+" / m² · sonini yozing, o'lchami sexda kiritiladi":money(p))+(tag?` <b style="color:var(--accent,#0a7)">(${tag})</b>`:'')}
 function optBoxes(o){const st='display:flex;gap:10px;align-items:center;font-weight:600';
   return `<label style="${st}"><input type="checkbox" id="of-fast" ${F.fast?'checked':''} style="width:24px;height:24px;min-height:0;flex:none;padding:0"> ⚡ Srochni (2 kunda tayyor)</label>`
-   +`<label style="${st}"><input type="checkbox" id="of-pk" ${F.pk?'checked':''} style="width:24px;height:24px;min-height:0;flex:none;padding:0"> 🚚 Biz olib ketamiz (gilamga qo'shimcha)</label>`}
+   +`<label style="${st}"><input type="checkbox" id="of-pk" ${F.pk?'checked':''} style="width:24px;height:24px;min-height:0;flex:none;padding:0"> 🚚 Kuryer uydan yig'ishtirib olib, yuvib qaytib tashlab bersin (gilamga qo'shimcha)</label>`}
 function srRefresh(){try{for(const s of svcSorted()){const e=document.getElementById('sm-'+s.id);if(e)e.innerHTML=smeta(s)}updTotal()}catch(e){}}
 document.addEventListener('change',e=>{const t=e.target;if(!t||!t.id||typeof F==='undefined'||!F)return;
   if(t.id==='of-fast'){F.fast=t.checked;srRefresh()}
