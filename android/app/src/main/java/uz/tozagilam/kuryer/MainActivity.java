@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
 import android.content.DialogInterface;
 import android.content.IntentFilter;
 import android.content.Context;
@@ -19,6 +20,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.View;
 import android.webkit.CookieManager;
@@ -43,6 +45,8 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
     private static final int REQ_PERMS = 1;
     private static final int REQ_FILE = 2;
+    private static final int REQ_CAM = 7;
+    private Uri camUri;
     private static final int REQ_MIC = 3;
 
     private PermissionRequest micRequest; // chatda ovozli xabar yozish uchun
@@ -192,6 +196,28 @@ public class MainActivity extends Activity {
                     fileCallback.onReceiveValue(null);
                 }
                 fileCallback = callback;
+                if (params.isCaptureEnabled()) {
+                    // <input capture>: bitta bosishda to'g'ridan-to'g'ri kamera ochiladi
+                    try {
+                        java.io.File dir = new java.io.File(getCacheDir(), "photos");
+                        dir.mkdirs();
+                        String[] old = dir.list();
+                        if (old != null && old.length > 20) {
+                            for (String n : old) {
+                                new java.io.File(dir, n).delete();
+                            }
+                        }
+                        camUri = Uri.parse("content://" + PhotoProvider.AUTH + "/p" + System.currentTimeMillis() + ".jpg");
+                        Intent ci = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                        ci.putExtra(MediaStore.EXTRA_OUTPUT, camUri);
+                        ci.setClipData(ClipData.newRawUri("", camUri));
+                        ci.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivityForResult(ci, REQ_CAM);
+                        return true;
+                    } catch (Exception e) {
+                        camUri = null;
+                    }
+                }
                 try {
                     startActivityForResult(params.createIntent(), REQ_FILE);
                 } catch (Exception e) {
@@ -411,6 +437,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_CAM && fileCallback != null) {
+            fileCallback.onReceiveValue(resultCode == Activity.RESULT_OK && camUri != null ? new Uri[]{camUri} : null);
+            fileCallback = null;
+            camUri = null;
+        }
         if (requestCode == REQ_FILE && fileCallback != null) {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
             fileCallback = null;

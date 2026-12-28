@@ -36,6 +36,12 @@
             </intent-filter>
         </activity>
 
+        <provider
+            android:name=".PhotoProvider"
+            android:authorities="uz.tozagilam.kuryer.photo"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <service
             android:name=".TrackService"
             android:exported="false"
