@@ -79,6 +79,8 @@ def build(o, no_label=None):
     lines = [L(SHOP, 3, 'center', 1), L('Gilam yuvish xizmati', 2, 'center'), L('-' * W)]
     lines.append(L('Zakaz #%s' % o.get('no', '?')))
     lines.append(L(dt))
+    if o.get('fast'):
+        lines.append(L('SROCHNI (2 kunda tayyor)', 2, 'center', 1))
     if o.get('name'):
         for x in wrap('Mijoz: %s' % o['name']):
             lines.append(L(x))
