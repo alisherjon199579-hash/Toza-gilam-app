@@ -12,7 +12,7 @@ a{color:#7db0ff}.up{color:#35c28a}.dn{color:#ef6a67}.no,small{color:#8b95a1}#sta
 <div id="status">Yuklanmoqda…</div>
 <div class="card" id="signal"></div><div class="card" id="nfp" hidden></div><div class="card" id="test"></div><div class="card" id="cal"></div><div class="card" id="news"></div>
 <div class="card"><small>Kuzatuv vositasi, savdo maslahati emas. Sarlavhalar mashina tarjimasi; izoh va baho sarlavhadagi kalit so‘zlar bo‘yicha beriladi, maqola o‘qib chiqilmaydi — xato bo‘lishi mumkin. Tarixdagi sinov natijasi kelajakni kafolatlamaydi. Ilova savdo ochmaydi.</small></div>
-<script src="lib.js"></script>
+<script src="lib.js?v=4"></script>
 <script>
 const $=s=>document.querySelector(s),TZ=5*3600;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -64,7 +64,11 @@ async function poll(){ // oqim uzilsa, zaxira yo'l
  setTimeout(poll,1000)}
 setInterval(()=>{if(!document.hidden&&Date.now()-heard>8000)connect()},8000);
 document.addEventListener('visibilitychange',()=>{connect();if(!document.hidden)load()});
-async function load(){try{D=await(await fetch('api/data')).json();$('#status').textContent=D.errors.join(' | ')||'Yangilandi: '+when(D.now);if(ver&&D.version!==ver){location.reload();return}ver=D.version;if(!D.candles){return}merge();panels();signal();draw();alarm()}
+function remember(){try{localStorage.setItem('oltin',JSON.stringify({...D,candles:D.candles.slice(-1500),news:D.news.slice(0,15)}))}catch(e){}}
+function restore(){ // oxirgi ko'rilgan grafik darhol chiqadi; signal faqat yangi ma'lumotdan
+ try{const c=JSON.parse(localStorage.getItem('oltin'));if(!c||!c.candles)return;D=c;panels();draw();
+  $('#signal').textContent='Yangilanmoqda…';$('#status').textContent='Oxirgi saqlangan ('+when(D.now)+'), yangilanmoqda…';$('#price').style.opacity=.45;first=true}catch(e){D=null}}
+async function load(){try{D=await(await fetch('api/data')).json();$('#status').textContent=D.errors.join(' | ')||'Yangilandi: '+when(D.now);if(ver&&D.version!==ver){location.reload();return}ver=D.version;if(!D.candles){return}merge();remember();panels();signal();draw();alarm()}
  catch(e){$('#status').textContent='Server bilan aloqa yo‘q';$('#signal').textContent='Signal yo‘q: aloqa uzilgan'}}
 function view(tv){$('#auto').hidden=tv;$('#tvbox').hidden=!tv;$('#vTv').classList.toggle('on',tv);$('#vAuto').classList.toggle('on',!tv);
  if(tv&&!tvLoaded){tvLoaded=true;const f=document.createElement('iframe');f.title='TradingView';f.allow='fullscreen';
@@ -83,5 +87,5 @@ $('#ntf').onclick=async()=>{const b=$('#ntf');
   b.textContent='✅ Bildirishnoma yoqilgan'}
  catch(e){b.textContent='🔔 Bildirishnomani yoqish';alert('Yoqilmadi: '+e.message)}};
 if(navigator.userAgent.includes('OltinApp')){$('#ntf').style.display='none';$('#ins').style.display='none'}
-load();setInterval(load,30000);connect();poll();
+restore();load();setInterval(load,30000);connect();poll();
 </script></body></html>
