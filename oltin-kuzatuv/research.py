@@ -1,6 +1,6 @@
 """Strategiyalarni haqiqiy tarixda solishtirish. Faqat o'qiydi, savdo ochmaydi.
 Halollik qoidasi: strategiya tarixning birinchi 65% qismida tanlanadi, qolgan 35% qismida tekshiriladi."""
-import bisect, itertools
+import bisect, itertools, json, os
 import engine
 
 SPREAD = 0.3
@@ -90,13 +90,15 @@ def simulate(c5, t5, m15, atr, sig, sl_k, rr, session):
                 pnl = d * (x['close'] - entry)
             else:
                 continue
-            trades.append((end, (pnl - SPREAD) / (risk + SPREAD)))
             free = t5[k] + 300
+            trades.append((end, (pnl - SPREAD) / (risk + SPREAD), free))
             break
+        else:
+            break  # savdo hali ochiq: u yopilmaguncha yangisi ochilmaydi
     return trades
 
 def stats(trades, seconds):
-    r = [v for _, v in trades]
+    r = [x[1] for x in trades]
     peak = run = dd = 0
     for v in r:
         run += v
@@ -128,3 +130,33 @@ def run(c5):
             'busy_test_plus': sum(x['test']['r'] > 0 for x in busy),
             'both_plus': sum(x['train']['r'] > 0 and x['test']['r'] > 0 for x in busy),
             'best_train': best, 'best_both': both}
+
+# Pulsiz sinov nomzodlari: tarixda ikkala qismda ham plyus chiqqan, lekin hali ISBOTLANMAGAN.
+CANDIDATES = (('A: kuchli sham', 'Kuchli sham 1.5', 1.5, 0.7, False),
+              ('B: kuchli sham + trend', 'Kuchli sham 1.0 + H1 trend', 1.0, 1.5, True),
+              ('C: kuchli shamga qarshi', 'Kuchli shamga qarshi 1.0', 2.5, 1, True))
+START = 1798731900  # 2026-12-31 20:45 Toshkent: shundan keyingi signallargina hisoblanadi
+
+def forward(c5, path):
+    """Yangi narxlarda natijani yozib boradi. Yozilgan savdo keyin o'zgarmaydi."""
+    try:
+        with open(path) as f:
+            book = json.load(f)
+    except (OSError, ValueError):
+        book = {}
+    m15, h1 = engine.agg(c5, 15), engine.agg(c5, 60)
+    if len(m15) > 300:
+        I = indicators(m15, h1)
+        all_signals, t5, changed = signals(m15, I), [x['time'] for x in c5], False
+        for label, name, sl_k, rr, session in CANDIDATES:
+            done = book.setdefault(label, [])
+            after = max(START, done[-1][2] if done else 0)
+            sig = [(i, d) for i, d in all_signals[name] if m15[i]['time'] + 900 >= after]
+            new = simulate(c5, t5, m15, I['atr'], sig, sl_k, rr, session)
+            done.extend(new)
+            changed = changed or bool(new)
+        if changed:
+            with open(path + '.tmp', 'w') as f:
+                json.dump(book, f)
+            os.replace(path + '.tmp', path)
+    return {'start': START, 'rows': [dict(stats(book.get(c[0], []), 0), name=c[0]) for c in CANDIDATES]}

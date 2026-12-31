@@ -259,13 +259,18 @@ def refresh():
     release = nfp(events)
     fresh = {'news': now - n['ok'] < 1800, 'calendar': now - k['ok'] < 6 * 3600}
     sig = engine.signal(data, items, events, release, fresh, now) if data else {'ok': False, 'checks': [["Narx yo'q", False]], 'time': 0}
+    try:
+        forward = research.forward(data, os.path.join(STATE_DIR, 'forward.json')) if data else None
+    except Exception as e:
+        print('sinov:', type(e).__name__, str(e)[:150], flush=True)
+        forward = None
     errors = [f"{name}: {x['error']}" for name, x in (('Narx', c), ('Yangilik', n), ('Taqvim', k)) if x['error']]
     try:
         notify(sig)
     except Exception as e:
         errors.append(str(e)[:200])
     STATE['snap'] = {'now': now, 'candles': data, 'lines': engine.lines(data) if data else {}, 'signal': sig,
-                     'news': items, 'calendar': events, 'nfp': release, 'errors': errors}
+                     'news': items, 'forward': forward, 'calendar': events, 'nfp': release, 'errors': errors}
 
 def loop():
     while True:
