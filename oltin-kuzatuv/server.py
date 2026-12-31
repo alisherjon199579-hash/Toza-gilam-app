@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Oltin Kuzatuv serveri: narx, yangiliklar, iqtisodiy taqvim. Faqat standart kutubxona."""
 import json, os, re, threading, time, urllib.parse, urllib.request
+import engine
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -8,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 KEY = os.environ.get('TWELVE_KEY', '')
 HERE = os.path.dirname(os.path.abspath(__file__))
-CACHE, LOCK = {}, threading.Lock()
+CACHE = {}
 
 def get(url):
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 OltinKuzatuv'})
@@ -28,11 +29,13 @@ def cached(name, ttl, fn):
     CACHE[name] = c
     return c
 
-def candles():
+def candles(end=None):
     if not KEY:
         raise RuntimeError("API kalit o'rnatilmagan")
-    q = urllib.parse.urlencode({'symbol': 'XAU/USD', 'interval': '5min', 'outputsize': 5000, 'timezone': 'UTC', 'apikey': KEY})
-    j = json.loads(get('https://api.twelvedata.com/time_series?' + q))
+    p = {'symbol': 'XAU/USD', 'interval': '5min', 'outputsize': 5000, 'timezone': 'UTC', 'apikey': KEY}
+    if end:
+        p['end_date'] = datetime.fromtimestamp(end, timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+    j = json.loads(get('https://api.twelvedata.com/time_series?' + urllib.parse.urlencode(p)))
     if 'values' not in j:
         raise RuntimeError(j.get('message', "narx kelmadi"))
     out = []
@@ -40,6 +43,17 @@ def candles():
         t = datetime.strptime(v['datetime'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc).timestamp()
         out.append({'time': int(t), **{k: float(v[k]) for k in ('open', 'high', 'low', 'close')}})
     return out
+
+def history():
+    """Tarixda sinov uchun: joriy 5000 shamdan oldingi 3 sahifa (kuniga bir marta)."""
+    out = cached('candles', 120, candles)['data'] or []
+    for _ in range(3):
+        if not out:
+            raise RuntimeError("narx yo'q")
+        time.sleep(10)
+        older = candles(out[0]['time'] - 1)
+        out = [x for x in older if x['time'] < out[0]['time']] + out
+    return engine.backtest(out)
 
 # (andoza, oltinga ta'siri, izoh)
 RULES = [
@@ -57,6 +71,8 @@ RULES = [
 def score(title):
     hits = [(s, why) for rx, s, why in RULES if re.search(rx, title, re.I)]
     total = sum(s for s, _ in hits)
+    if re.search(r"fade|unlikely|rules? out|less likely|no (more )?rate|pushes? back|dims?\b|doubts?", title, re.I):
+        return 0, "Sarlavhada inkor yoki shubha bor"
     return (total > 0) - (total < 0), '; '.join(w for _, w in hits)
 
 def news():
@@ -102,15 +118,68 @@ def nfp(events):
             return {'waiting': False, 'actual': actual, 'forecast': forecast, 'score': 0 if abs(diff) < 30 else (-1 if diff > 0 else 1)}
     return None
 
+STATE = {'snap': None}
+TG_TOKEN, TG_CHAT = os.environ.get('TG_TOKEN', ''), os.environ.get('TG_CHAT', '')
+SENT = os.path.join(os.environ.get('STATE_DIRECTORY', '/tmp'), 'oltin-last-signal')
+
+def telegram(text):
+    data = urllib.parse.urlencode({'chat_id': TG_CHAT, 'text': text}).encode()
+    try:
+        urllib.request.urlopen(f'https://api.telegram.org/bot{TG_TOKEN}/sendMessage', data, timeout=20).read()
+    except Exception as e:
+        raise RuntimeError('Telegram: ' + str(e).replace(TG_TOKEN, '***'))
+
+def notify(s):
+    """Har bir M15 signal bir marta yuboriladi; bir yo'nalishda 1 soat ichida takrorlanmaydi."""
+    if not (s['ok'] and TG_TOKEN and TG_CHAT):
+        return False
+    try:
+        t, d = open(SENT).read().split()
+        if int(d) == s['dir'] and s['time'] - int(t) < 3600:
+            return False
+    except (OSError, ValueError):
+        pass
+    telegram(f"{'🟢 BUY' if s['dir'] > 0 else '🔴 SELL'} signali — XAUUSD\n"
+             f"Kirish: {s['price']}\nSL: {s['sl']}\nTP: {s['tp']}\n\n" + '\n'.join('✓ ' + n for n, _ in s['checks'])
+             + '\n\nKafolat emas. Savdoni o‘zingiz hal qilasiz.')
+    with open(SENT, 'w') as f:
+        f.write(f"{s['time']} {s['dir']}")
+    return True
+
+def refresh():
+    c = cached('candles', 115, candles)              # kuniga ko'pi bilan ~750 so'rov
+    n = cached('news', 300, news)
+    k = cached('cal', 3600, calendar)
+    now = int(time.time())
+    data, events, items = c['data'] or [], k['data'] or [], n['data'] or []
+    release = nfp(events)
+    fresh = {'news': now - n['ok'] < 1800, 'calendar': now - k['ok'] < 6 * 3600}
+    sig = engine.signal(data, items, events, release, fresh, now) if data else {'ok': False, 'checks': [["Narx yo'q", False]], 'time': 0}
+    errors = [f"{name}: {x['error']}" for name, x in (('Narx', c), ('Yangilik', n), ('Taqvim', k)) if x['error']]
+    try:
+        notify(sig)
+    except Exception as e:
+        errors.append(str(e)[:200])
+    STATE['snap'] = {'now': now, 'candles': data, 'lines': engine.lines(data) if data else {}, 'signal': sig,
+                     'news': items, 'calendar': events, 'nfp': release, 'telegram': bool(TG_TOKEN and TG_CHAT), 'errors': errors}
+
+def loop():
+    while True:
+        try:
+            refresh()
+        except Exception as e:
+            print('xato:', type(e).__name__, e, flush=True)
+        time.sleep(30)
+
+def test_loop():
+    time.sleep(70)
+    while True:
+        c = cached('history', 86400, history)
+        time.sleep(3600 if c['error'] else 86400)
+
 def snapshot():
-    with LOCK:
-        c = cached('candles', 120, candles)          # kuniga ko'pi bilan 720 so'rov
-        n = cached('news', 300, news)
-        k = cached('cal', 3600, calendar)
-        return {'now': int(time.time()), 'candles': c['data'] or [], 'news': n['data'] or [], 'calendar': k['data'] or [],
-                'nfp': nfp(k['data']),
-                'fresh': {'news': time.time() - n['ok'] < 1800, 'calendar': time.time() - k['ok'] < 6 * 3600},
-                'errors': [f"{name}: {x['error']}" for name, x in (('Narx', c), ('Yangilik', n), ('Taqvim', k)) if x['error']]}
+    h = CACHE.get('history') or {}
+    return dict(STATE['snap'] or {'errors': ["Server ma'lumot yig'yapti, 1 daqiqa kuting"]}, backtest=h.get('data'))
 
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -134,4 +203,6 @@ class H(BaseHTTPRequestHandler):
         pass
 
 if __name__ == '__main__':
+    threading.Thread(target=loop, daemon=True).start()
+    threading.Thread(target=test_loop, daemon=True).start()
     ThreadingHTTPServer(('0.0.0.0', int(os.environ.get('PORT', 8088))), H).serve_forever()
