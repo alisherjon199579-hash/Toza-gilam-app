@@ -11,7 +11,7 @@ a{color:#7db0ff}.up{color:#35c28a}.dn{color:#ef6a67}.no,small{color:#8b95a1}#sta
 <div id="tvbox" hidden><div id="tv"></div></div>
 <div id="status">Yuklanmoqda…</div>
 <div class="card" id="signal"></div><div class="card" id="nfp" hidden></div><div class="card" id="test"></div><div class="card" id="cal"></div><div class="card" id="news"></div>
-<div class="card"><small>Kuzatuv vositasi, savdo maslahati emas. Yangiliklar kalit so‘zlar bo‘yicha baholanadi va xato bo‘lishi mumkin. Tarixdagi sinov natijasi kelajakni kafolatlamaydi. Ilova savdo ochmaydi.</small></div>
+<div class="card"><small>Kuzatuv vositasi, savdo maslahati emas. Sarlavhalar mashina tarjimasi; izoh va baho sarlavhadagi kalit so‘zlar bo‘yicha beriladi, maqola o‘qib chiqilmaydi — xato bo‘lishi mumkin. Tarixdagi sinov natijasi kelajakni kafolatlamaydi. Ilova savdo ochmaydi.</small></div>
 <script src="lib.js"></script>
 <script>
 const $=s=>document.querySelector(s),TZ=5*3600;
@@ -25,45 +25,52 @@ function draw(){
  const data=tf===5?D.candles:agg(D.candles,tf);if(!data.length)return;
  series.setData(data.map(c=>({...c,time:c.time+TZ})));lines.forEach(l=>series.removePriceLine(l));lines=[];trends.forEach(s=>chart.removeSeries(s));trends=[];
  const L=D.lines[tf]||{res:[],sup:[]},line=(v,color,title,style=0,width=1)=>lines.push(series.createPriceLine({price:v,color,title,lineWidth:width,lineStyle:style}));
- L.res.forEach((x,i)=>line(x.v,'#ef5350','R'+(i+1)+' ×'+x.n));L.sup.forEach((x,i)=>line(x.v,'#26a69a','POL'+(i+1)+' ×'+x.n));
- for(const[t,color]of[[L.down,'#b07cff'],[L.up,'#4aa3ff']]){if(!t)continue;const s=chart.addLineSeries({color,lineWidth:2,lineStyle:t.broken?2:0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>null});
+ L.res.slice(0,1).forEach(x=>line(x.v,'#ef5350','Qarshilik'));L.sup.slice(0,1).forEach(x=>line(x.v,'#26a69a','Tayanch'));
+ for(const[t,color]of[[L.down,'#b07cff'],[L.up,'#4aa3ff']]){if(!t||t.broken)continue;const s=chart.addLineSeries({color,lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>null});
   s.setData(t.points.map(p=>({time:p.time+TZ,value:p.value})));trends.push(s)}
  const g=D.signal;if(g.ok){line(g.price,'#ffffff','KIRISH',2,2);line(g.sl,'#ff3b30','SL',2,2);line(g.tp,'#00e676','TP',2,2)}
  if(first){chart.timeScale().setVisibleLogicalRange({from:data.length-100,to:data.length+8});first=false}
- $('#price').textContent=data[data.length-1].close.toFixed(2)}
+ show(data[data.length-1].close)}
 function signal(){const g=D.signal;
  $('#signal').innerHTML='<b style="font-size:17px">'+(g.ok?(g.dir>0?'🟢 BUY signali':'🔴 SELL signali'):'⏳ Signal yo‘q — kutamiz')+'</b><br>'+g.checks.map(x=>'<span class="'+(x[1]?'up':'no')+'">'+(x[1]?'✓ ':'✗ ')+esc(x[0])+'</span>').join('<br>')+(g.ok?'<br><b>Kirish '+g.price+' · SL '+g.sl+' · TP '+g.tp+'</b>':'');
  const b=D.backtest;$('#test').innerHTML='<b>Tarixda sinov</b> <small>(faqat texnik shartlar, yangiliklarsiz)</small><br>'+(!b?'<small>Hisoblanmoqda, 2–3 daqiqadan keyin ko‘rinadi.</small>':!b.trades?b.days+' kunda signal bo‘lmagan.':b.days+' kun · '+b.trades+' savdo · '+b.wins+' foydali, '+b.losses+' zararli · natija '+(b.r>0?'+':'')+b.r+'R<br><small>1R = bitta savdodagi xavf. O‘tgan natija kelajakni kafolatlamaydi.</small>')}
 function panels(){
  const n=D.nfp;$('#nfp').hidden=!n;if(n)$('#nfp').innerHTML=n.waiting?'<b>Non-Farm chiqdi, rasmiy raqam kutilmoqda…</b>':'<b>Non-Farm:</b> '+n.actual+'K (prognoz '+n.forecast+'K). '+(n.score>0?'<span class="up">Oltin uchun ijobiy</span>':n.score<0?'<span class="dn">Oltin uchun salbiy</span>':'Kutilganga yaqin');
- $('#cal').innerHTML='<b>AQSh iqtisodiy taqvimi (Toshkent vaqti)</b>'+(D.calendar.filter(e=>e.time>D.now-6*3600).map(e=>'<div class="n">'+(e.impact==='High'?'🔴':'🟠')+' '+when(e.time)+' — '+esc(e.title)+'<br><small>prognoz: '+esc(e.forecast||'—')+' · oldingi: '+esc(e.previous||'—')+'</small></div>').join('')||'<br><small>Bu haftada qolgan muhim voqea yo‘q yoki taqvim yuklanmadi.</small>');
- $('#news').innerHTML='<b>Dunyo yangiliklari</b>'+(D.news.map(n=>'<div class="n"><a href="'+esc(n.link)+'" target="_blank" rel="noopener">'+esc(n.title)+'</a><br><small>'+when(n.time)+' · </small><span class="'+(n.score>0?'up':n.score<0?'dn':'no')+'">'+(n.score>0?'▲ Oltinni ko‘tarishi mumkin':n.score<0?'▼ Oltinni tushirishi mumkin':'Ta’siri noaniq')+'</span>'+(n.why?'<br><small>'+esc(n.why)+'</small>':'')+'<br><a href="https://translate.google.com/?sl=en&tl=uz&text='+encodeURIComponent(n.title)+'" target="_blank" rel="noopener">O‘zbekcha tarjima</a></div>').join('')||'<br><small>Yangilik yuklanmadi.</small>')}
+ $('#cal').innerHTML='<b>AQSh iqtisodiy taqvimi (Toshkent vaqti)</b>'+(D.calendar.filter(e=>e.time>D.now-6*3600).map(e=>'<div class="n">'+(e.impact==='High'?'🔴':'🟠')+' '+when(e.time)+' — '+esc(e.title)+'<br>'+esc(e.explain||'')+'<br><small>prognoz: '+esc(e.forecast||'—')+' · oldingi: '+esc(e.previous||'—')+'</small></div>').join('')||'<br><small>Bu haftada qolgan muhim voqea yo‘q yoki taqvim yuklanmadi.</small>');
+ $('#news').innerHTML='<b>Dunyo yangiliklari</b>'+(D.news.slice(0,15).map(n=>'<div class="n"><b>'+esc(n.uz||n.title)+'</b><br><span class="'+(n.score>0?'up':n.score<0?'dn':'no')+'">'+(n.score>0?'▲ Oltinni ko‘tarishi mumkin':n.score<0?'▼ Oltinni tushirishi mumkin':'Ta’siri noaniq')+'</span>'+(n.explain?'<br>'+esc(n.explain):'')+'<br><small>'+when(n.time)+' · </small><a href="'+esc(n.link)+'" target="_blank" rel="noopener">asl maqola (inglizcha)</a></div>').join('')||'<br><small>Yangilik yuklanmadi.</small>')}
 let ac=null,beeped=0,ver=null,ask=null;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('#ins').hidden=false});
 $('#ins').onclick=()=>{ask&&ask.prompt();ask=null;$('#ins').hidden=true};
 function beep(){if(!ac)return;for(let i=0;i<3;i++){const o=ac.createOscillator();o.frequency.value=880;o.connect(ac.destination);o.start(ac.currentTime+i*.4);o.stop(ac.currentTime+i*.4+.25)}}
 $('#snd').onclick=()=>{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();$('#snd').textContent='🔔 Ovoz yoqildi';beep()};
 function alarm(){const g=D.signal;if(g&&g.ok&&g.time!==beeped){beeped=g.time;beep();document.title='🔔 '+(g.dir>0?'BUY':'SELL')+' signali'}else if(g&&!g.ok)document.title='Oltin Kuzatuv — XAUUSD'}
-let tick=null;
+let tick=null,shown=null,es=null,heard=0;
+function show(p){const e=$('#price');if(shown!==null&&p!==shown)e.style.color=p>shown?'#35c28a':'#ef6a67';shown=p;e.textContent=p.toFixed(2)}
 function merge(){ // jonli narxni oxirgi M5 shamga qo'shadi
  if(!tick||!D||!D.candles||!D.candles.length)return false;
  const t=Math.floor(tick.time/300)*300,l=D.candles[D.candles.length-1],p=tick.price;
  if(t<l.time)return false;
  if(t===l.time){l.high=Math.max(l.high,p);l.low=Math.min(l.low,p);l.close=p}else D.candles.push({time:t,open:p,high:p,low:p,close:p});
  return true}
-async function live(){
- try{const q=await(await fetch('api/price',{cache:'no-store'})).json();const fresh=q.price&&q.now-q.time<60;
-  $('#price').style.opacity=fresh?1:.45;
-  if(fresh){tick=q;if(merge()){const data=tf===5?D.candles:agg(D.candles,tf),c=data[data.length-1];series.update({...c,time:c.time+TZ});$('#price').textContent=q.price.toFixed(2)}}
- }catch(e){$('#price').style.opacity=.45}
- setTimeout(live,document.hidden?15000:2000)}
+function quote(q){heard=Date.now();const fresh=q.price&&q.now-q.time<60;
+ $('#price').style.opacity=fresh?1:.45;
+ if(!fresh)return;
+ tick=q;show(q.price);
+ if(merge()){const data=tf===5?D.candles:agg(D.candles,tf),c=data[data.length-1];series.update({...c,time:c.time+TZ})}}
+function connect(){if(es)es.close();es=null;if(!window.EventSource||document.hidden)return;
+ es=new EventSource('api/stream');es.onmessage=e=>quote(JSON.parse(e.data))}
+async function poll(){ // oqim uzilsa, zaxira yo'l
+ if(!document.hidden&&Date.now()-heard>3000){try{quote(await(await fetch('api/price',{cache:'no-store'})).json())}catch(e){$('#price').style.opacity=.45}}
+ setTimeout(poll,1000)}
+setInterval(()=>{if(!document.hidden&&Date.now()-heard>8000)connect()},8000);
+document.addEventListener('visibilitychange',()=>{connect();if(!document.hidden)load()});
 async function load(){try{D=await(await fetch('api/data')).json();$('#status').textContent=D.errors.join(' | ')||'Yangilandi: '+when(D.now);if(ver&&D.version!==ver){location.reload();return}ver=D.version;if(!D.candles){return}merge();panels();signal();draw();alarm()}
  catch(e){$('#status').textContent='Server bilan aloqa yo‘q';$('#signal').textContent='Signal yo‘q: aloqa uzilgan'}}
 function view(tv){$('#auto').hidden=tv;$('#tvbox').hidden=!tv;$('#vTv').classList.toggle('on',tv);$('#vAuto').classList.toggle('on',!tv);
  if(tv&&!tvLoaded){tvLoaded=true;const f=document.createElement('iframe');f.title='TradingView';f.allow='fullscreen';
   f.src='https://www.tradingview-widget.com/embed-widget/advanced-chart/?locale=ru#'+encodeURIComponent(JSON.stringify({symbol:'OANDA:XAUUSD',interval:'15',timezone:'Asia/Tashkent',theme:'dark',hide_side_toolbar:false,allow_symbol_change:false,hide_volume:true,autosize:true,width:'100%',height:'100%'}));$('#tv').appendChild(f)}}
 $('#vTv').onclick=()=>view(true);$('#vAuto').onclick=()=>view(false);
-document.querySelectorAll('[data-tf]').forEach(b=>b.onclick=()=>{tf=+b.dataset.tf;first=true;document.querySelectorAll('[data-tf]').forEach(x=>x.classList.toggle('on',x===b));D&&draw()});
+document.querySelectorAll('[data-tf]').forEach(b=>b.onclick=()=>{tf=+b.dataset.tf;first=true;series.priceScale().applyOptions({autoScale:true});document.querySelectorAll('[data-tf]').forEach(x=>x.classList.toggle('on',x===b));D&&draw()});
 const can='serviceWorker'in navigator&&'PushManager'in window&&isSecureContext;
 if(can)navigator.serviceWorker.register('sw.js');
 $('#ntf').onclick=async()=>{const b=$('#ntf');
@@ -76,5 +83,5 @@ $('#ntf').onclick=async()=>{const b=$('#ntf');
   b.textContent='✅ Bildirishnoma yoqilgan'}
  catch(e){b.textContent='🔔 Bildirishnomani yoqish';alert('Yoqilmadi: '+e.message)}};
 if(navigator.userAgent.includes('OltinApp')){$('#ntf').style.display='none';$('#ins').style.display='none'}
-load();setInterval(load,30000);live();
+load();setInterval(load,30000);connect();poll();
 </script></body></html>

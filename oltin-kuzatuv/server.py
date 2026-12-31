@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Oltin Kuzatuv serveri: narx, yangiliklar, iqtisodiy taqvim. Faqat standart kutubxona."""
-import hashlib, json, os, re, threading, time, urllib.parse, urllib.request
-import engine
+import hashlib, http.client, json, os, re, threading, time, urllib.parse, urllib.request
+import engine, news_uz
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -85,7 +85,7 @@ def news():
         for it in list(ET.fromstring(get(url)).iter('item'))[:25]:
             title, link = it.findtext('title') or '', it.findtext('link') or ''
             key = title.rsplit(' - ', 1)[0].lower()
-            if key in seen or not link.startswith('https://'):
+            if key in seen or not link.startswith('https://') or not news_uz.relevant(title):
                 continue
             seen.add(key)
             when = parsedate_to_datetime(it.findtext('pubDate')).timestamp()
@@ -93,10 +93,14 @@ def news():
             out.append({'title': title, 'link': link, 'time': int(when), 'score': s, 'why': why})
     return sorted(out, key=lambda n: -n['time'])[:40]
 
+def translated():
+    c = cached('news', 300, news)
+    return news_uz.add_translations(c['data'] or []) + (c['data'] or [])[15:]
+
 def calendar():
     j = json.loads(get('https://nfs.faireconomy.media/ff_calendar_thisweek.json'))
     return [{'title': e['title'], 'time': int(datetime.fromisoformat(e['date']).timestamp()),
-             'impact': e.get('impact'), 'forecast': e.get('forecast', ''), 'previous': e.get('previous', '')}
+             'impact': e.get('impact'), 'explain': news_uz.explain_event(e['title']), 'forecast': e.get('forecast', ''), 'previous': e.get('previous', '')}
             for e in j if e.get('country') == 'USD' and e.get('impact') in ('High', 'Medium')]
 
 def payrolls():
@@ -168,22 +172,61 @@ def quote(raw):
     best = max(json.loads(raw), key=lambda x: x['ts'])
     return round(float(best['spreadProfilePrices'][0]['bid']), 2), best['ts'] / 1000
 
+WAKE = threading.Event()
+NEW = threading.Condition()
+STREAMS = threading.BoundedSemaphore(30)
+
+def viewed():
+    """Kimdir narxni so'radi: uxlab yotgan bo'lsa darhol uyg'otadi."""
+    TICK['seen'] = time.time()
+    WAKE.set()
+
+def fetch_quote(conn):
+    """Bitta ulanishni qayta ishlatadi, shunda har so'rov tezroq keladi."""
+    u = urllib.parse.urlsplit(QUOTE)
+    conn = conn or http.client.HTTPSConnection(u.netloc, timeout=8)
+    conn.request('GET', u.path, headers={'User-Agent': 'Mozilla/5.0 OltinKuzatuv'})
+    r = conn.getresponse()
+    body = r.read()
+    if r.status != 200:
+        raise RuntimeError(f'HTTP {r.status}')
+    return conn, body
+
 def tick_loop():
-    """Kimdir ilovani ochib turgan bo'lsa har 2 soniyada, bo'lmasa har 30 soniyada."""
+    """Kimdir ilovani ochib turgan bo'lsa har 0,5 soniyada, bo'lmasa har 30 soniyada."""
+    conn, fails = None, 0
     while True:
+        started = time.time()
+        WAKE.clear()
         try:
-            TICK['price'], TICK['time'] = quote(get(QUOTE))
+            try:
+                conn, body = fetch_quote(conn)
+            except (http.client.HTTPException, OSError):  # eskirgan ulanish: yangisini ochamiz
+                conn, body = fetch_quote(None)
+            price, when = quote(body)
+            fails = 0
+            with NEW:
+                TICK['price'], TICK['time'] = price, when
+                NEW.notify_all()
         except Exception as e:
+            conn, fails = None, fails + 1
             print('jonli narx:', type(e).__name__, str(e)[:100], flush=True)
-            time.sleep(15)
-        time.sleep(2 if time.time() - TICK['seen'] < 30 else 30)
+            time.sleep(min(2 ** fails, 30))  # manba rad etsa, so'rovni siyraklashtiramiz
+        if time.time() - TICK['seen'] < 30:
+            time.sleep(max(0, 0.5 - (time.time() - started)))
+        else:
+            WAKE.wait(30)
+
+def tick_json():
+    return json.dumps({'price': TICK['price'], 'time': TICK['time'], 'now': time.time()})
 
 def refresh():
     c = cached('candles', 115, candles)              # kuniga ko'pi bilan ~750 so'rov
-    n = cached('news', 300, news)
+    items_uz = translated()
+    n = CACHE['news']
     k = cached('cal', 3600, calendar)
     now = int(time.time())
-    data, events, items = c['data'] or [], k['data'] or [], n['data'] or []
+    data, events, items = c['data'] or [], k['data'] or [], items_uz
     release = nfp(events)
     fresh = {'news': now - n['ok'] < 1800, 'calendar': now - k['ok'] < 6 * 3600}
     sig = engine.signal(data, items, events, release, fresh, now) if data else {'ok': False, 'checks': [["Narx yo'q", False]], 'time': 0}
@@ -221,9 +264,11 @@ class H(BaseHTTPRequestHandler):
             body, kind = open(os.path.join(HERE, path[1:]), 'rb').read(), files[path]
         elif path == '/api/key':
             body, kind = json.dumps({'key': PUSH.public if PUSH else None}).encode(), 'application/json'
+        elif path == '/api/stream':
+            return self.stream()
         elif path == '/api/price':
-            TICK['seen'] = time.time()
-            body, kind = json.dumps({'price': TICK['price'], 'time': TICK['time'], 'now': time.time()}).encode(), 'application/json'
+            viewed()
+            body, kind = tick_json().encode(), 'application/json'
         elif path == '/api/signal':  # telefon ilovasi uchun yengil javob
             snap = snapshot()
             sig = snap.get('signal') or {}
@@ -244,6 +289,29 @@ class H(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def stream(self):
+        """Narx o'zgarishi bilan darhol yuboradi (Server-Sent Events)."""
+        if not STREAMS.acquire(blocking=False):
+            return self.send_error(503)
+        try:
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/event-stream')
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            last, sent, end = None, 0, time.time() + 600
+            while time.time() < end:
+                viewed()
+                with NEW:
+                    NEW.wait(1)
+                if TICK['price'] != last or time.time() - sent >= 2:
+                    last, sent = TICK['price'], time.time()
+                    self.wfile.write(f'data: {tick_json()}\n\n'.encode())
+                    self.wfile.flush()
+        except OSError:
+            pass  # telefon ulanishni yopdi
+        finally:
+            STREAMS.release()
 
     def do_POST(self):
         """/api/subscribe — qurilmani ro'yxatga oladi va o'ziga sinov xabari yuboradi."""

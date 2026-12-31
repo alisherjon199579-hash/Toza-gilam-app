@@ -40,7 +40,7 @@ def pivots(c, w=3):
     return hi, lo
 
 def zones(c, price=None):
-    """Narxga eng yaqin 3 tadan qarshilik va pol. Kamida 2 marta tegilgan daraja ustun."""
+    """Narxga eng yaqin 3 tadan qarshilik va tayanch. Kamida 2 marta tegilgan daraja ustun."""
     price = c[-1]['close'] if price is None else price
     hi, lo = pivots(c)
     tol, groups = atr(c) * 0.6, []
@@ -114,7 +114,7 @@ def technical(m15, h1, h4):
             far = sorted((v for v in levels if d * (v - price) >= 2 * risk), key=lambda v: abs(v - price))
             tp = far[0] if far else None
     checks = [['H4 va H1 trend bir xil', d1 == d4],
-              ["Narx " + ('pol' if d > 0 else 'qarshilik') + ' darajasida', base is not None],
+              ["Narx " + ('tayanch' if d > 0 else 'qarshilik') + ' darajasida', base is not None],
               ['M15 sham tasdiqladi', bool(confirm)],
               ['Foyda kamida 2 × xavf', tp is not None]]
     return {'dir': d, 'price': round(price, 2), 'sl': None if sl is None else round(sl, 2),
