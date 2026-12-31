@@ -160,6 +160,24 @@ def announce():
     if old and old != VERSION and PUSH and PUSH.subs:
         PUSH.broadcast({'title': '⬆️ Oltin Kuzatuv yangilandi', 'body': 'Yangi versiya o‘rnatildi.', 'tag': 'update'})
 
+QUOTE = 'https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD'
+TICK = {'price': None, 'time': 0, 'seen': 0}
+
+def quote(raw):
+    """Swissquote javobidan eng yangi bid narx va vaqt (soniya)."""
+    best = max(json.loads(raw), key=lambda x: x['ts'])
+    return round(float(best['spreadProfilePrices'][0]['bid']), 2), best['ts'] / 1000
+
+def tick_loop():
+    """Kimdir ilovani ochib turgan bo'lsa har 2 soniyada, bo'lmasa har 30 soniyada."""
+    while True:
+        try:
+            TICK['price'], TICK['time'] = quote(get(QUOTE))
+        except Exception as e:
+            print('jonli narx:', type(e).__name__, str(e)[:100], flush=True)
+            time.sleep(15)
+        time.sleep(2 if time.time() - TICK['seen'] < 30 else 30)
+
 def refresh():
     c = cached('candles', 115, candles)              # kuniga ko'pi bilan ~750 so'rov
     n = cached('news', 300, news)
@@ -203,6 +221,9 @@ class H(BaseHTTPRequestHandler):
             body, kind = open(os.path.join(HERE, path[1:]), 'rb').read(), files[path]
         elif path == '/api/key':
             body, kind = json.dumps({'key': PUSH.public if PUSH else None}).encode(), 'application/json'
+        elif path == '/api/price':
+            TICK['seen'] = time.time()
+            body, kind = json.dumps({'price': TICK['price'], 'time': TICK['time'], 'now': time.time()}).encode(), 'application/json'
         elif path == '/api/signal':  # telefon ilovasi uchun yengil javob
             snap = snapshot()
             sig = snap.get('signal') or {}
@@ -245,6 +266,7 @@ class H(BaseHTTPRequestHandler):
         pass
 
 if __name__ == '__main__':
+    threading.Thread(target=tick_loop, daemon=True).start()
     threading.Thread(target=announce, daemon=True).start()
     threading.Thread(target=loop, daemon=True).start()
     threading.Thread(target=test_loop, daemon=True).start()

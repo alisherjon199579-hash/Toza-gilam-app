@@ -44,7 +44,20 @@ $('#ins').onclick=()=>{ask&&ask.prompt();ask=null;$('#ins').hidden=true};
 function beep(){if(!ac)return;for(let i=0;i<3;i++){const o=ac.createOscillator();o.frequency.value=880;o.connect(ac.destination);o.start(ac.currentTime+i*.4);o.stop(ac.currentTime+i*.4+.25)}}
 $('#snd').onclick=()=>{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();$('#snd').textContent='🔔 Ovoz yoqildi';beep()};
 function alarm(){const g=D.signal;if(g&&g.ok&&g.time!==beeped){beeped=g.time;beep();document.title='🔔 '+(g.dir>0?'BUY':'SELL')+' signali'}else if(g&&!g.ok)document.title='Oltin Kuzatuv — XAUUSD'}
-async function load(){try{D=await(await fetch('api/data')).json();$('#status').textContent=D.errors.join(' | ')||'Yangilandi: '+when(D.now);if(ver&&D.version!==ver){location.reload();return}ver=D.version;if(!D.candles){return}panels();signal();draw();alarm()}
+let tick=null;
+function merge(){ // jonli narxni oxirgi M5 shamga qo'shadi
+ if(!tick||!D||!D.candles||!D.candles.length)return false;
+ const t=Math.floor(tick.time/300)*300,l=D.candles[D.candles.length-1],p=tick.price;
+ if(t<l.time)return false;
+ if(t===l.time){l.high=Math.max(l.high,p);l.low=Math.min(l.low,p);l.close=p}else D.candles.push({time:t,open:p,high:p,low:p,close:p});
+ return true}
+async function live(){
+ try{const q=await(await fetch('api/price',{cache:'no-store'})).json();const fresh=q.price&&q.now-q.time<60;
+  $('#price').style.opacity=fresh?1:.45;
+  if(fresh){tick=q;if(merge()){const data=tf===5?D.candles:agg(D.candles,tf),c=data[data.length-1];series.update({...c,time:c.time+TZ});$('#price').textContent=q.price.toFixed(2)}}
+ }catch(e){$('#price').style.opacity=.45}
+ setTimeout(live,document.hidden?15000:2000)}
+async function load(){try{D=await(await fetch('api/data')).json();$('#status').textContent=D.errors.join(' | ')||'Yangilandi: '+when(D.now);if(ver&&D.version!==ver){location.reload();return}ver=D.version;if(!D.candles){return}merge();panels();signal();draw();alarm()}
  catch(e){$('#status').textContent='Server bilan aloqa yo‘q';$('#signal').textContent='Signal yo‘q: aloqa uzilgan'}}
 function view(tv){$('#auto').hidden=tv;$('#tvbox').hidden=!tv;$('#vTv').classList.toggle('on',tv);$('#vAuto').classList.toggle('on',!tv);
  if(tv&&!tvLoaded){tvLoaded=true;const s=document.createElement('script');s.src='https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';s.async=true;
@@ -63,5 +76,5 @@ $('#ntf').onclick=async()=>{const b=$('#ntf');
   b.textContent='✅ Bildirishnoma yoqilgan'}
  catch(e){b.textContent='🔔 Bildirishnomani yoqish';alert('Yoqilmadi: '+e.message)}};
 if(navigator.userAgent.includes('OltinApp')){$('#ntf').style.display='none';$('#ins').style.display='none'}
-load();setInterval(load,30000);
+load();setInterval(load,30000);live();
 </script></body></html>
