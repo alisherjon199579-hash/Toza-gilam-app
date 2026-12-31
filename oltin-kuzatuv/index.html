@@ -3,7 +3,7 @@
 *{box-sizing:border-box}body{margin:0;font:14px system-ui,sans-serif;background:#0f1216;color:#e6e8eb}
 nav{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px}#price{margin-left:auto;font-size:20px;font-weight:700}
 button{background:#1c222a;color:#e6e8eb;border:1px solid #333c47;border-radius:8px;padding:8px 10px;font:inherit}button.on{background:#2f6fed}
-#chart,#tv{height:62vh;min-height:380px}.card{margin:8px;padding:10px;background:#171c23;border-radius:10px;line-height:1.55}
+#chart,#tv{height:62vh;min-height:380px}#tvbox{height:72vh;min-height:440px}#tv,#tv iframe,#tv .tradingview-widget-container__widget{height:100%!important;width:100%!important}.card{margin:8px;padding:10px;background:#171c23;border-radius:10px;line-height:1.55}
 a{color:#7db0ff}.up{color:#35c28a}.dn{color:#ef6a67}.no,small{color:#8b95a1}#status{color:#f0b84a;padding:0 8px}.n{padding:7px 0;border-top:1px solid #252d37}
 </style></head><body>
 <nav><button id="vAuto" class="on">Avto darajalar</button><button id="vTv">TradingView (chizish)</button><button id="ins" hidden>📲 Ilovani o‘rnatish</button><button id="snd">🔕 Ovoz</button><button id="ntf">🔔 Bildirishnomani yoqish</button><span id="price">—</span></nav>
@@ -61,7 +61,7 @@ async function load(){try{D=await(await fetch('api/data')).json();$('#status').t
  catch(e){$('#status').textContent='Server bilan aloqa yo‘q';$('#signal').textContent='Signal yo‘q: aloqa uzilgan'}}
 function view(tv){$('#auto').hidden=tv;$('#tvbox').hidden=!tv;$('#vTv').classList.toggle('on',tv);$('#vAuto').classList.toggle('on',!tv);
  if(tv&&!tvLoaded){tvLoaded=true;const s=document.createElement('script');s.src='https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';s.async=true;
-  s.text=JSON.stringify({symbol:'OANDA:XAUUSD',interval:'15',timezone:'Asia/Tashkent',theme:'dark',locale:'ru',autosize:true,hide_side_toolbar:false,allow_symbol_change:false,withdateranges:true});$('#tv').appendChild(s)}}
+  s.text=JSON.stringify({symbol:'OANDA:XAUUSD',interval:'15',timezone:'Asia/Tashkent',theme:'dark',locale:'ru',hide_side_toolbar:false,allow_symbol_change:false,withdateranges:false,hide_volume:true,autosize:false,width:'100%',height:Math.max(440,Math.round(innerHeight*.72))});$('#tv').appendChild(s)}}
 $('#vTv').onclick=()=>view(true);$('#vAuto').onclick=()=>view(false);
 document.querySelectorAll('[data-tf]').forEach(b=>b.onclick=()=>{tf=+b.dataset.tf;first=true;document.querySelectorAll('[data-tf]').forEach(x=>x.classList.toggle('on',x===b));D&&draw()});
 const can='serviceWorker'in navigator&&'PushManager'in window&&isSecureContext;
