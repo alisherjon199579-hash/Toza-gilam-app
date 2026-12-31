@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Oltin Kuzatuv serveri: narx, yangiliklar, iqtisodiy taqvim. Faqat standart kutubxona."""
 import gzip, hashlib, hmac, http.client, json, os, re, secrets, threading, time, urllib.parse, urllib.request
-import engine, news_uz, research
+import bars, engine, news_uz, research
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -196,7 +196,13 @@ def mt5_token():
 def mt5_active():
     return time.time() - MT5['seen'] < 10
 
+BARS = bars.Bars(os.path.join(STATE_DIR, 'bars.json'))
+
 def publish(price, when):
+    try:
+        BARS.add(price, when, time.time())
+    except OSError as e:
+        print('sham saqlanmadi:', e, flush=True)
     with NEW:
         TICK['price'], TICK['time'] = price, when
         NEW.notify_all()
@@ -222,7 +228,7 @@ def fetch_quote(conn):
     return conn, body
 
 def tick_loop():
-    """Kimdir ilovani ochib turgan bo'lsa har 0,5 soniyada, bo'lmasa har 30 soniyada."""
+    """Kimdir ilovani ochib turgan bo'lsa har 0,5 soniyada, bo'lmasa har 2 soniyada (shamlar to'liq yig'ilishi uchun)."""
     conn, fails = None, 0
     while True:
         started = time.time()
@@ -243,7 +249,7 @@ def tick_loop():
         if time.time() - TICK['seen'] < 30:
             time.sleep(max(0, 0.5 - (time.time() - started)))
         else:
-            WAKE.wait(30)
+            WAKE.wait(2)
 
 def tick_json():
     return json.dumps({'price': TICK['price'], 'time': TICK['time'], 'now': time.time(),
@@ -255,7 +261,7 @@ def refresh():
     n = CACHE['news']
     k = cached('cal', 3600, calendar)
     now = int(time.time())
-    data, events, items = c['data'] or [], k['data'] or [], items_uz
+    data, events, items = BARS.apply(c['data'] or [], time.time()), k['data'] or [], items_uz
     release = nfp(events)
     fresh = {'news': now - n['ok'] < 1800, 'calendar': now - k['ok'] < 6 * 3600}
     sig = engine.signal(data, items, events, release, fresh, now) if data else {'ok': False, 'checks': [["Narx yo'q", False]], 'time': 0}
