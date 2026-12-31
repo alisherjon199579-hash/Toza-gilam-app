@@ -119,19 +119,18 @@ def nfp(events):
     return None
 
 STATE = {'snap': None}
-TG_TOKEN, TG_CHAT = os.environ.get('TG_TOKEN', ''), os.environ.get('TG_CHAT', '')
-SENT = os.path.join(os.environ.get('STATE_DIRECTORY', '/tmp'), 'oltin-last-signal')
-
-def telegram(text):
-    data = urllib.parse.urlencode({'chat_id': TG_CHAT, 'text': text}).encode()
-    try:
-        urllib.request.urlopen(f'https://api.telegram.org/bot{TG_TOKEN}/sendMessage', data, timeout=20).read()
-    except Exception as e:
-        raise RuntimeError('Telegram: ' + str(e).replace(TG_TOKEN, '***'))
+STATE_DIR = os.environ.get('STATE_DIRECTORY', '/tmp')
+SENT = os.path.join(STATE_DIR, 'oltin-last-signal')
+try:
+    import push
+    PUSH = push.Push(STATE_DIR)
+except Exception as e:  # kutubxona bo'lmasa ham ilova ishlayveradi
+    print('push o‘chiq:', e, flush=True)
+    PUSH = None
 
 def notify(s):
     """Har bir M15 signal bir marta yuboriladi; bir yo'nalishda 1 soat ichida takrorlanmaydi."""
-    if not (s['ok'] and TG_TOKEN and TG_CHAT):
+    if not (s['ok'] and PUSH and PUSH.subs):
         return False
     try:
         t, d = open(SENT).read().split()
@@ -139,9 +138,10 @@ def notify(s):
             return False
     except (OSError, ValueError):
         pass
-    telegram(f"{'🟢 BUY' if s['dir'] > 0 else '🔴 SELL'} signali — XAUUSD\n"
-             f"Kirish: {s['price']}\nSL: {s['sl']}\nTP: {s['tp']}\n\n" + '\n'.join('✓ ' + n for n, _ in s['checks'])
-             + '\n\nKafolat emas. Savdoni o‘zingiz hal qilasiz.')
+    sent, errors = PUSH.broadcast({'title': f"{'🟢 BUY' if s['dir'] > 0 else '🔴 SELL'} signali — XAUUSD",
+                                   'body': f"Kirish {s['price']} · SL {s['sl']} · TP {s['tp']}\nKafolat emas.", 'tag': 'signal'})
+    if not sent:
+        raise RuntimeError('Bildirishnoma ketmadi: ' + '; '.join(errors))
     with open(SENT, 'w') as f:
         f.write(f"{s['time']} {s['dir']}")
     return True
@@ -161,7 +161,7 @@ def refresh():
     except Exception as e:
         errors.append(str(e)[:200])
     STATE['snap'] = {'now': now, 'candles': data, 'lines': engine.lines(data) if data else {}, 'signal': sig,
-                     'news': items, 'calendar': events, 'nfp': release, 'telegram': bool(TG_TOKEN and TG_CHAT), 'errors': errors}
+                     'news': items, 'calendar': events, 'nfp': release, 'errors': errors}
 
 def loop():
     while True:
@@ -184,7 +184,12 @@ def snapshot():
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split('?')[0]
-        if path == '/':
+        files = {'/sw.js': 'text/javascript', '/manifest.json': 'application/manifest+json', '/icon.png': 'image/png'}
+        if path in files:
+            body, kind = open(os.path.join(HERE, path[1:]), 'rb').read(), files[path]
+        elif path == '/api/key':
+            body, kind = json.dumps({'key': PUSH.public if PUSH else None}).encode(), 'application/json'
+        elif path == '/':
             body, kind = open(os.path.join(HERE, 'index.html'), 'rb').read(), 'text/html; charset=utf-8'
         elif path == '/lib.js':
             body, kind = open(os.path.join(HERE, 'lib.js'), 'rb').read(), 'text/javascript'
@@ -198,6 +203,23 @@ class H(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        """/api/subscribe — qurilmani ro'yxatga oladi va o'ziga sinov xabari yuboradi."""
+        try:
+            n = int(self.headers.get('Content-Length', 0))
+            if self.path != '/api/subscribe' or not PUSH or not 0 < n < 4000:
+                return self.send_error(404)
+            if self.headers.get('Content-Type') != 'application/json':
+                return self.send_error(415)
+            sub = json.loads(self.rfile.read(n))
+            PUSH.add(sub)
+            PUSH.send(sub['endpoint'], {'title': '✅ Bildirishnoma yoqildi', 'body': 'Signal chiqsa shu yerga keladi.'})
+        except Exception as e:
+            print('obuna xatosi:', type(e).__name__, str(e)[:150], flush=True)
+            return self.send_error(400)
+        self.send_response(204)
+        self.end_headers()
 
     def log_message(self, *a):
         pass

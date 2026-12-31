@@ -1,4 +1,4 @@
-<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Oltin Kuzatuv — XAUUSD</title>
+<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Oltin Kuzatuv — XAUUSD</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon.png"><meta name="theme-color" content="#0f1216">
 <style>
 *{box-sizing:border-box}body{margin:0;font:14px system-ui,sans-serif;background:#0f1216;color:#e6e8eb}
 nav{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px}#price{margin-left:auto;font-size:20px;font-weight:700}
@@ -6,7 +6,7 @@ button{background:#1c222a;color:#e6e8eb;border:1px solid #333c47;border-radius:8
 #chart,#tv{height:62vh;min-height:380px}.card{margin:8px;padding:10px;background:#171c23;border-radius:10px;line-height:1.55}
 a{color:#7db0ff}.up{color:#35c28a}.dn{color:#ef6a67}.no,small{color:#8b95a1}#status{color:#f0b84a;padding:0 8px}.n{padding:7px 0;border-top:1px solid #252d37}
 </style></head><body>
-<nav><button id="vAuto" class="on">Avto darajalar</button><button id="vTv">TradingView (chizish)</button><button id="snd">🔕 Ovoz</button><span id="price">—</span></nav>
+<nav><button id="vAuto" class="on">Avto darajalar</button><button id="vTv">TradingView (chizish)</button><button id="snd">🔕 Ovoz</button><button id="ntf">🔔 Bildirishnomani yoqish</button><span id="price">—</span></nav>
 <div id="auto"><nav><button data-tf="5">M5</button><button data-tf="15" class="on">M15</button><button data-tf="60">H1</button><button data-tf="240">H4</button></nav><div id="chart"></div></div>
 <div id="tvbox" hidden><div id="tv" class="tradingview-widget-container"><div class="tradingview-widget-container__widget" style="height:100%"></div></div></div>
 <div id="status">Yuklanmoqda…</div>
@@ -32,7 +32,7 @@ function draw(){
  if(first){chart.timeScale().setVisibleLogicalRange({from:data.length-100,to:data.length+8});first=false}
  $('#price').textContent=data[data.length-1].close.toFixed(2)}
 function signal(){const g=D.signal;
- $('#signal').innerHTML='<b style="font-size:17px">'+(g.ok?(g.dir>0?'🟢 BUY signali':'🔴 SELL signali'):'⏳ Signal yo‘q — kutamiz')+'</b><br>'+g.checks.map(x=>'<span class="'+(x[1]?'up':'no')+'">'+(x[1]?'✓ ':'✗ ')+esc(x[0])+'</span>').join('<br>')+(g.ok?'<br><b>Kirish '+g.price+' · SL '+g.sl+' · TP '+g.tp+'</b>':'')+'<br><small>Telegram bildirishnomasi: '+(D.telegram?'ulangan':'ulanmagan')+'</small>';
+ $('#signal').innerHTML='<b style="font-size:17px">'+(g.ok?(g.dir>0?'🟢 BUY signali':'🔴 SELL signali'):'⏳ Signal yo‘q — kutamiz')+'</b><br>'+g.checks.map(x=>'<span class="'+(x[1]?'up':'no')+'">'+(x[1]?'✓ ':'✗ ')+esc(x[0])+'</span>').join('<br>')+(g.ok?'<br><b>Kirish '+g.price+' · SL '+g.sl+' · TP '+g.tp+'</b>':'');
  const b=D.backtest;$('#test').innerHTML='<b>Tarixda sinov</b> <small>(faqat texnik shartlar, yangiliklarsiz)</small><br>'+(!b?'<small>Hisoblanmoqda, 2–3 daqiqadan keyin ko‘rinadi.</small>':!b.trades?b.days+' kunda signal bo‘lmagan.':b.days+' kun · '+b.trades+' savdo · '+b.wins+' foydali, '+b.losses+' zararli · natija '+(b.r>0?'+':'')+b.r+'R<br><small>1R = bitta savdodagi xavf. O‘tgan natija kelajakni kafolatlamaydi.</small>')}
 function panels(){
  const n=D.nfp;$('#nfp').hidden=!n;if(n)$('#nfp').innerHTML=n.waiting?'<b>Non-Farm chiqdi, rasmiy raqam kutilmoqda…</b>':'<b>Non-Farm:</b> '+n.actual+'K (prognoz '+n.forecast+'K). '+(n.score>0?'<span class="up">Oltin uchun ijobiy</span>':n.score<0?'<span class="dn">Oltin uchun salbiy</span>':'Kutilganga yaqin');
@@ -49,5 +49,16 @@ function view(tv){$('#auto').hidden=tv;$('#tvbox').hidden=!tv;$('#vTv').classLis
   s.text=JSON.stringify({symbol:'OANDA:XAUUSD',interval:'15',timezone:'Asia/Tashkent',theme:'dark',locale:'ru',autosize:true,hide_side_toolbar:false,allow_symbol_change:false,withdateranges:true});$('#tv').appendChild(s)}}
 $('#vTv').onclick=()=>view(true);$('#vAuto').onclick=()=>view(false);
 document.querySelectorAll('[data-tf]').forEach(b=>b.onclick=()=>{tf=+b.dataset.tf;first=true;document.querySelectorAll('[data-tf]').forEach(x=>x.classList.toggle('on',x===b));D&&draw()});
+const can='serviceWorker'in navigator&&'PushManager'in window&&isSecureContext;
+if(can)navigator.serviceWorker.register('sw.js');
+$('#ntf').onclick=async()=>{const b=$('#ntf');
+ if(!can){alert('Bildirishnoma faqat https:// manzilda ishlaydi. iPhone bo‘lsa, avval ilovani bosh ekranga qo‘shing.');return}
+ try{if(await Notification.requestPermission()!=='granted'){alert('Ruxsat berilmadi. Brauzer sozlamasidan bildirishnomaga ruxsat bering.');return}
+  b.textContent='Ulanmoqda…';const{key}=await(await fetch('api/key')).json();if(!key)throw new Error('serverda push o‘chiq');
+  const reg=await navigator.serviceWorker.ready,bin=atob(key.replace(/-/g,'+').replace(/_/g,'/'));
+  const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(bin,c=>c.charCodeAt(0))});
+  const r=await fetch('api/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sub)});if(!r.ok)throw new Error('server qabul qilmadi');
+  b.textContent='✅ Bildirishnoma yoqilgan'}
+ catch(e){b.textContent='🔔 Bildirishnomani yoqish';alert('Yoqilmadi: '+e.message)}};
 load();setInterval(load,30000);
 </script></body></html>
