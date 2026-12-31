@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Oltin Kuzatuv serveri: narx, yangiliklar, iqtisodiy taqvim. Faqat standart kutubxona."""
-import json, os, re, threading, time, urllib.parse, urllib.request
+import hashlib, json, os, re, threading, time, urllib.parse, urllib.request
 import engine
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -10,6 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 KEY = os.environ.get('TWELVE_KEY', '')
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = {}
+VERSION = hashlib.sha256(b''.join(open(os.path.join(HERE, f), 'rb').read() for f in sorted(os.listdir(HERE))
+                                  if os.path.isfile(os.path.join(HERE, f)))).hexdigest()[:12]
 
 def get(url):
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 OltinKuzatuv'})
@@ -146,6 +148,18 @@ def notify(s):
         f.write(f"{s['time']} {s['dir']}")
     return True
 
+def announce():
+    """Yangi versiya o'rnatilgan bo'lsa, qurilmalarga bir marta xabar beradi."""
+    path = os.path.join(STATE_DIR, 'version')
+    try:
+        old = open(path).read()
+    except OSError:
+        old = ''
+    with open(path, 'w') as f:
+        f.write(VERSION)
+    if old and old != VERSION and PUSH and PUSH.subs:
+        PUSH.broadcast({'title': '⬆️ Oltin Kuzatuv yangilandi', 'body': 'Yangi versiya o‘rnatildi.', 'tag': 'update'})
+
 def refresh():
     c = cached('candles', 115, candles)              # kuniga ko'pi bilan ~750 so'rov
     n = cached('news', 300, news)
@@ -179,7 +193,7 @@ def test_loop():
 
 def snapshot():
     h = CACHE.get('history') or {}
-    return dict(STATE['snap'] or {'errors': ["Server ma'lumot yig'yapti, 1 daqiqa kuting"]}, backtest=h.get('data'))
+    return dict(STATE['snap'] or {'errors': ["Server ma'lumot yig'yapti, 1 daqiqa kuting"]}, backtest=h.get('data'), version=VERSION)
 
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -225,6 +239,7 @@ class H(BaseHTTPRequestHandler):
         pass
 
 if __name__ == '__main__':
+    threading.Thread(target=announce, daemon=True).start()
     threading.Thread(target=loop, daemon=True).start()
     threading.Thread(target=test_loop, daemon=True).start()
     ThreadingHTTPServer(('0.0.0.0', int(os.environ.get('PORT', 8088))), H).serve_forever()
