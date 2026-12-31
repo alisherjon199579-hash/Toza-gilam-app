@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Oltin Kuzatuv serveri: narx, yangiliklar, iqtisodiy taqvim. Faqat standart kutubxona."""
 import gzip, hashlib, hmac, http.client, json, os, re, secrets, threading, time, urllib.parse, urllib.request
-import engine, news_uz
+import engine, news_uz, research
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -46,16 +46,24 @@ def candles(end=None):
         out.append({'time': int(t), **{k: float(v[k]) for k in ('open', 'high', 'low', 'close')}})
     return out
 
+RESEARCH = {'data': None}
+
 def history():
-    """Tarixda sinov uchun: joriy 5000 shamdan oldingi 3 sahifa (kuniga bir marta)."""
+    """Tarixda sinov uchun: joriy 5000 shamdan oldingi 6 sahifa, 100 kundan ortiq (kuniga bir marta)."""
     out = cached('candles', 120, candles)['data'] or []
-    for _ in range(3):
+    for _ in range(6):
         if not out:
             raise RuntimeError("narx yo'q")
         time.sleep(10)
         older = candles(out[0]['time'] - 1)
         out = [x for x in older if x['time'] < out[0]['time']] + out
-    return engine.backtest(out)
+    result = engine.backtest(out)
+    try:
+        RESEARCH['data'] = research.run(out)
+    except Exception as e:
+        print('tadqiqot:', type(e).__name__, str(e)[:150], flush=True)
+        RESEARCH['data'] = {'error': type(e).__name__}
+    return result
 
 # (andoza, oltinga ta'siri, izoh)
 RULES = [
@@ -285,6 +293,8 @@ class H(BaseHTTPRequestHandler):
             body, kind = open(os.path.join(HERE, path[1:]), 'rb').read(), files[path]
         elif path == '/api/key':
             body, kind = json.dumps({'key': PUSH.public if PUSH else None}).encode(), 'application/json'
+        elif path == '/api/research':
+            body, kind = json.dumps(RESEARCH['data']).encode(), 'application/json'
         elif path == '/api/stream':
             return self.stream()
         elif path == '/api/price':
