@@ -62,5 +62,6 @@ $('#ntf').onclick=async()=>{const b=$('#ntf');
   const r=await fetch('api/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sub)});if(!r.ok)throw new Error('server qabul qilmadi');
   b.textContent='✅ Bildirishnoma yoqilgan'}
  catch(e){b.textContent='🔔 Bildirishnomani yoqish';alert('Yoqilmadi: '+e.message)}};
+if(navigator.userAgent.includes('OltinApp')){$('#ntf').style.display='none';$('#ins').style.display='none'}
 load();setInterval(load,30000);
 </script></body></html>

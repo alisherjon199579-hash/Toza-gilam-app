@@ -203,6 +203,12 @@ class H(BaseHTTPRequestHandler):
             body, kind = open(os.path.join(HERE, path[1:]), 'rb').read(), files[path]
         elif path == '/api/key':
             body, kind = json.dumps({'key': PUSH.public if PUSH else None}).encode(), 'application/json'
+        elif path == '/api/signal':  # telefon ilovasi uchun yengil javob
+            snap = snapshot()
+            sig = snap.get('signal') or {}
+            body, kind = json.dumps({'version': VERSION, 'price': (snap.get('candles') or [{}])[-1].get('close'),
+                                     **{k: sig.get(k) for k in ('ok', 'dir', 'sl', 'tp', 'time')},
+                                     'entry': sig.get('price')}).encode(), 'application/json'
         elif path == '/':
             body, kind = open(os.path.join(HERE, 'index.html'), 'rb').read(), 'text/html; charset=utf-8'
         elif path == '/lib.js':
