@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Oltin Kuzatuv serveri: narx, yangiliklar, iqtisodiy taqvim. Faqat standart kutubxona."""
-import hashlib, http.client, json, os, re, threading, time, urllib.parse, urllib.request
+import hashlib, hmac, http.client, json, os, re, secrets, threading, time, urllib.parse, urllib.request
 import engine, news_uz
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -172,6 +172,27 @@ def quote(raw):
     best = max(json.loads(raw), key=lambda x: x['ts'])
     return round(float(best['spreadProfilePrices'][0]['bid']), 2), best['ts'] / 1000
 
+TOKEN_FILE = os.path.join(STATE_DIR, 'mt5-token')
+MT5 = {'seen': 0}
+
+def mt5_token():
+    """MT5 sovetnigi uchun maxfiy kalit: birinchi ishga tushishda yaratiladi."""
+    try:
+        return open(TOKEN_FILE).read().strip()
+    except OSError:
+        t = secrets.token_hex(16)
+        with os.fdopen(os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as f:
+            f.write(t)
+        return t
+
+def mt5_active():
+    return time.time() - MT5['seen'] < 10
+
+def publish(price, when):
+    with NEW:
+        TICK['price'], TICK['time'] = price, when
+        NEW.notify_all()
+
 WAKE = threading.Event()
 NEW = threading.Condition()
 STREAMS = threading.BoundedSemaphore(30)
@@ -205,9 +226,8 @@ def tick_loop():
                 conn, body = fetch_quote(None)
             price, when = quote(body)
             fails = 0
-            with NEW:
-                TICK['price'], TICK['time'] = price, when
-                NEW.notify_all()
+            if not mt5_active():  # MT5 narxi kelayotgan bo'lsa, u ustun
+                publish(price, when)
         except Exception as e:
             conn, fails = None, fails + 1
             print('jonli narx:', type(e).__name__, str(e)[:100], flush=True)
@@ -218,7 +238,8 @@ def tick_loop():
             WAKE.wait(30)
 
 def tick_json():
-    return json.dumps({'price': TICK['price'], 'time': TICK['time'], 'now': time.time()})
+    return json.dumps({'price': TICK['price'], 'time': TICK['time'], 'now': time.time(),
+                       'src': 'MT5' if mt5_active() else 'Swissquote'})
 
 def refresh():
     c = cached('candles', 115, candles)              # kuniga ko'pi bilan ~750 so'rov
@@ -313,8 +334,28 @@ class H(BaseHTTPRequestHandler):
         finally:
             STREAMS.release()
 
+    def mt5_tick(self):
+        """MT5 sovetnigidan narx. Kalitsiz so'rov qabul qilinmaydi."""
+        if not hmac.compare_digest(self.headers.get('X-Token', '').encode(), mt5_token().encode()):
+            return self.send_error(403)
+        try:
+            n = int(self.headers.get('Content-Length', 0))
+            if not 0 < n < 200:
+                return self.send_error(400)
+            bid = float(json.loads(self.rfile.read(n))['bid'])
+            if not 100 < bid < 100000:
+                raise ValueError(bid)
+        except (ValueError, KeyError, TypeError):
+            return self.send_error(400)
+        MT5['seen'] = time.time()
+        publish(round(bid, 2), time.time())
+        self.send_response(204)
+        self.end_headers()
+
     def do_POST(self):
         """/api/subscribe — qurilmani ro'yxatga oladi va o'ziga sinov xabari yuboradi."""
+        if self.path == '/api/tick':
+            return self.mt5_tick()
         try:
             n = int(self.headers.get('Content-Length', 0))
             if self.path != '/api/subscribe' or not PUSH or not 0 < n < 4000:
@@ -334,6 +375,7 @@ class H(BaseHTTPRequestHandler):
         pass
 
 if __name__ == '__main__':
+    mt5_token()
     threading.Thread(target=tick_loop, daemon=True).start()
     threading.Thread(target=announce, daemon=True).start()
     threading.Thread(target=loop, daemon=True).start()
