@@ -80,6 +80,8 @@ input:focus,textarea:focus{border-color:var(--p)}
 .big.alt{background:#fff;color:var(--pd);border:1.5px solid var(--p);box-shadow:none}
 .big[hidden]{display:none}
 .empty{text-align:center;padding:44px 20px}
+.ofs{display:flex;gap:10px;overflow-x:auto;padding:2px 0 14px;scrollbar-width:none}.ofs::-webkit-scrollbar{display:none}
+.ofb{flex:none;display:flex;align-items:center;gap:8px;border:0;border-radius:18px;padding:12px 18px;background:#fff;color:#222;font-weight:800;font-size:15px;box-shadow:0 2px 8px rgba(0,0,0,.08)}.ofb svg{width:20px;height:20px}.ofb svg rect{fill:currentColor}.ofb.on{background:var(--p);color:#fff}
 .empty .art{width:150px;margin:0 auto 14px}
 .menu a,.menu button{display:flex;align-items:center;gap:12px;width:100%;padding:14px 0;border-bottom:1px solid var(--line);font-weight:700}
 .menu>:last-child{border:0}
@@ -498,10 +500,14 @@ function loadPics(){$$('.opic').forEach(async d=>{const id=d.dataset.pic;if(!id|
 function openFromPush(){let o='';try{o=(window.App&&App.getOpen)?String(App.getOpen()||''):''}catch(e){}
   if((o==='orders'||o==='services')&&me.in){stack=['home'];go(o)}}
 window.openFromPush=openFromPush;
+let ofil='all';
 function renderOrders(){
   if(!orders.length){$('#orderBody').innerHTML=`<div class="empty"><svg class="art" viewBox="0 0 80 80" style="width:110px"><use href="#box"/></svg><b>Hali buyurtma yo'q</b><p class="mut">Buyurtmalaringiz shu yerda turadi.</p><button class="big" data-go="services">Buyurtma berish</button></div>`;return}
-  $('#orderBody').innerHTML=orders.map(orderCard).join('');loadPics()
-  +`<p class="mut" style="text-align:center">Holatini bilish uchun ${fmtPhone()} raqamiga qo'ng'iroq qiling.</p>`}
+  const done=o=>o.st==='delivered'||o.st==='cancelled',ic={all:'<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>',act:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',end:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg>'};
+  const tab=(k,n)=>`<button type="button" class="ofb${ofil===k?' on':''}" data-of="${k}">${ic[k]}${n}</button>`;
+  const list=orders.map((o,i)=>[o,i]).filter(([o])=>ofil==='all'||(ofil==='act'?!done(o):done(o)));
+  $('#orderBody').innerHTML=`<div class="ofs">${tab('all','Barchasi')}${tab('act','Faol')}${tab('end','Tugallangan')}</div>`+
+    (list.length?list.map(([o,i])=>orderCard(o,i)).join(''):`<div class="empty card"><svg class="art" viewBox="0 0 80 80" style="width:110px"><use href="#box"/></svg><b>Buyurtmalar mavjud emas</b><p class="mut">Sizda bu filter bo'yicha buyurtmalar topilmadi.</p></div>`);loadPics()}
 async function drawOrders(){
   renderOrders();
   const keys=orders.map(o=>o.key).filter(Boolean); if(!keys.length)return;
@@ -549,6 +555,7 @@ document.addEventListener('click',e=>{
     if(o&&o.rc){cart=Object.assign({},o.rc.c);dims=JSON.parse(JSON.stringify(o.rc.d||{}));prune();save('dims',dims);badge();
       if(Object.keys(cart).length){go('cart');toast("Oldingi buyurtma savatga qo'yildi")}else{go('services');toast("Xizmatlar o'zgargan. Qaytadan tanlang.")}}}
   else if(b.id==='pbs'){const v=$('#pb').value;if(!v)return toast("Tug'ilgan kunni tanlang");me.bday=v.slice(5);me.bdayF=v;save('me',me);hello().then(()=>toast("Saqlandi. Tug'ilgan kuningizda bonus beramiz",4000))}
+  else if(b.dataset.of){ofil=b.dataset.of;renderOrders()}
   else if(b.dataset.dvf!==undefined){const o=orders[+b.dataset.dvf];o._dvf=1;renderOrders()}
   else if(b.dataset.dvd!==undefined){const [i,k]=b.dataset.dvd.split('.');orders[+i]._dd=+k;renderOrders()}
   else if(b.dataset.dvw!==undefined){const [i,k]=b.dataset.dvw.split('.');orders[+i]._dw=+k;renderOrders()}
