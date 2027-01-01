@@ -502,12 +502,11 @@ function openFromPush(){let o='';try{o=(window.App&&App.getOpen)?String(App.getO
 window.openFromPush=openFromPush;
 let ofil='all';
 function renderOrders(){
-  if(!orders.length){$('#orderBody').innerHTML=`<div class="empty"><svg class="art" viewBox="0 0 80 80" style="width:110px"><use href="#box"/></svg><b>Hali buyurtma yo'q</b><p class="mut">Buyurtmalaringiz shu yerda turadi.</p><button class="big" data-go="services">Buyurtma berish</button></div>`;return}
   const done=o=>o.st==='delivered'||o.st==='cancelled',ic={all:'<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>',act:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',end:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg>'};
   const tab=(k,n)=>`<button type="button" class="ofb${ofil===k?' on':''}" data-of="${k}">${ic[k]}${n}</button>`;
   const list=orders.map((o,i)=>[o,i]).filter(([o])=>ofil==='all'||(ofil==='act'?!done(o):done(o)));
   $('#orderBody').innerHTML=`<div class="ofs">${tab('all','Barchasi')}${tab('act','Faol')}${tab('end','Tugallangan')}</div>`+
-    (list.length?list.map(([o,i])=>orderCard(o,i)).join(''):`<div class="empty card"><svg class="art" viewBox="0 0 80 80" style="width:110px"><use href="#box"/></svg><b>Buyurtmalar mavjud emas</b><p class="mut">Sizda bu filter bo'yicha buyurtmalar topilmadi.</p></div>`);loadPics()}
+    (list.length?list.map(([o,i])=>orderCard(o,i)).join(''):`<div class="empty card"><svg class="art" viewBox="0 0 80 80" style="width:110px"><use href="#box"/></svg><b>${orders.length?'Buyurtmalar mavjud emas':"Hali buyurtma yo'q"}</b><p class="mut">${orders.length?"Sizda bu filter bo'yicha buyurtmalar topilmadi.":'Buyurtmalaringiz shu yerda turadi.'}</p>${orders.length?'':'<button class="big" data-go="services">Buyurtma berish</button>'}</div>`);loadPics()}
 async function drawOrders(){
   renderOrders();
   const keys=orders.map(o=>o.key).filter(Boolean); if(!keys.length)return;
