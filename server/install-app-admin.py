@@ -1054,7 +1054,7 @@ def b64u(b):
     return base64.urlsafe_b64encode(b).rstrip(b'=').decode()
 
 
-def fcm_access(sa):
+def _fcm_access(sa):
     """Google OAuth: xizmat hisobi kaliti bilan imzolangan JWT -> access token (openssl orqali)."""
     now = time.time()
     if FCM_TOK['t'] and FCM_TOK['exp'] - 120 > now and FCM_TOK.get('id') == sa.get('client_email'):
@@ -1105,31 +1105,59 @@ def fcm_access(sa):
     return FCM_TOK['t'], ''
 
 
+FCM_LK = threading.Lock()  # xabar-v1
+FCM_TL = threading.local()
+
+
+def fcm_access(sa):
+    with FCM_LK:  # bir vaqtda faqat bitta oqim Google'dan ruxsat so'raydi
+        return _fcm_access(sa)
+
+
+def _fcm_post(path, body, hd):
+    """Ochiq ulanishdan qayta foydalanadi (har xabarga yangi ulanish ochilmaydi). Qaytaradi: (kod, matn)."""
+    import http.client
+    u = urllib.parse.urlsplit(FCM_BASE)
+    for n in (0, 1):
+        c, old = getattr(FCM_TL, 'c', None), True
+        if c is None:
+            c, old = (http.client.HTTPSConnection if u.scheme == 'https' else http.client.HTTPConnection)(u.netloc, timeout=15), False
+        try:
+            FCM_TL.c = c
+            c.request('POST', path, body, hd)
+            r = c.getresponse()
+            raw = r.read().decode('utf-8', 'replace')
+            if r.will_close:
+                c.close()
+                FCM_TL.c = None
+            return r.status, raw
+        except Exception:
+            try:
+                c.close()
+            finally:
+                FCM_TL.c = None
+            if not old or n:
+                raise
+
+
 def fcm_one(sa, tok, data):
     """Bitta qurilmaga. Qaytaradi: 'ok' | 'gone' (belgi eskirgan) | xato matni."""
     at, err = fcm_access(sa)
     if not at:
         return err or 'oauth'
     body = {'message': {'token': tok, 'data': {k: str(v) for k, v in data.items()}, 'android': {'priority': 'HIGH', 'ttl': '86400s'}, 'webpush': {'headers': {'Urgency': 'high', 'TTL': '86400'}}}}
-    req = urllib.request.Request('%s/v1/projects/%s/messages:send' % (FCM_BASE, sa['project_id']), json.dumps(body).encode(),
-                                 {'Authorization': 'Bearer ' + at, 'Content-Type': 'application/json; charset=UTF-8'})
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            r.read()
-        return 'ok'
-    except urllib.error.HTTPError as e:
-        raw = ''
-        try:
-            raw = e.read().decode('utf-8', 'replace')
-        except Exception:
-            pass
-        if e.code == 404 or 'UNREGISTERED' in raw:
-            return 'gone'
-        if e.code == 401:
-            FCM_TOK['exp'] = 0
-        return 'FCM xatosi (%s) %s' % (e.code, raw[:100])
+        code, raw = _fcm_post('/v1/projects/%s/messages:send' % sa['project_id'], json.dumps(body).encode(),
+                              {'Authorization': 'Bearer ' + at, 'Content-Type': 'application/json; charset=UTF-8'})
     except Exception as e:
         return 'Tarmoq: %s' % str(e)[:60]
+    if code == 200:
+        return 'ok'
+    if code == 404 or 'UNREGISTERED' in raw:
+        return 'gone'
+    if code == 401:
+        FCM_TOK['exp'] = 0
+    return 'FCM xatosi (%s) %s' % (code, raw[:100])
 
 
 def fcm_send(srv, targets, make):
@@ -1146,12 +1174,27 @@ def fcm_send(srv, targets, make):
             if lg not in cache:
                 cache[lg] = make(lg)
 
+        row = [0]  # ketma-ket xatolar: Google butunlay ishlamasa, behuda urinilmaydi
+
         def one(t):
-            return t[0], fcm_one(sa, t[0], cache[t[1]])
+            r = 'Google javob bermayapti'
+            for w in (0, 1, 3, 8):
+                if row[0] > 200:
+                    break
+                if w:
+                    time.sleep(w)
+                r = fcm_one(sa, t[0], cache[t[1]])
+                if r in ('ok', 'gone'):
+                    row[0] = 0
+                    break
+                if r.startswith(('FCM xatosi (400)', 'FCM xatosi (403)')):
+                    break
+                row[0] += 1
+            return t[0], r
         ok = bad = 0
         gone = []
         last = ''
-        with ThreadPoolExecutor(8) as ex:
+        with ThreadPoolExecutor(min(24, len(targets))) as ex:
             for tok, r in ex.map(one, targets):
                 if r == 'ok':
                     ok += 1
@@ -1193,6 +1236,24 @@ def push_news(srv, item):
 
 def lang_txt(t, lg):
     return t[2] if lg == 'ru' else t[4] if lg == 'en' else (cyr(t[0]) if lg == 'uzc' else t[0])
+
+
+def bonus_txt(lg, bal):
+    s = '{:,}'.format(bal).replace(',', ' ')
+    t = {'uz': ("Sizga bonus qo'shildi!", 'Bonusingiz: %s so\'m' % s), 'ru': ('Вам начислен бонус!', 'Ваш бонус: %s сум' % s),
+         'en': ('You got a bonus!', 'Your bonus: %s UZS' % s)}
+    if lg == 'uzc':
+        return {'title': cyr(t['uz'][0]), 'text': 'Бонусингиз: %s сўм' % s, 'bonus': bal}
+    a = t.get(lg) or t['uz']
+    return {'title': a[0], 'text': a[1], 'bonus': bal}
+
+
+def push_bonus_many(srv, bals):
+    """Ko'p mijozga o'z bonusi haqida: hammasi bitta yuborishda."""
+    if not fcm_on(srv):
+        return
+    rows = srv.DB.execute('SELECT tok,lang,phone FROM app_fcm').fetchall()
+    fcm_send(srv, [(t, (lg or 'uz', bals[p])) for t, lg, p in rows if bals.get(p, 0) > 0], lambda k: bonus_txt(*k))
 
 
 def push_bonus(srv, phone, bal):
@@ -1548,9 +1609,13 @@ def perks(srv, now=None):
         if hd.get('g') in ('f', 'm'):
             gs = dict(srv.DB.execute('SELECT phone,g FROM app_gender').fetchall())
             phones = [p for p in phones if gs.get(p) == hd['g']]
-        for ph in phones:
-            if bon:
-                add_bonus(srv, ph, bon)
+        if bon:
+            srv.DB.execute('BEGIN')
+            try:
+                for ph in phones:
+                    add_bonus(srv, ph, bon)
+            finally:
+                srv.DB.execute('COMMIT')
         s, nm = som(bon), hd.get('n') or 'Bayram'
         base = hd.get('t') or ("Toza Gilam jamoasi sizni tabriklaydi!" if not bon else "Bayram sovg'asi: %s so'm bonus qo'shildi." % s)
         push_t_to(srv, phones, ('%s muborak!' % nm, base, 'С праздником!', ('Команда Toza Gilam поздравляет вас!' if not bon else 'Праздничный подарок: бонус %s сум.' % s),
@@ -2020,19 +2085,28 @@ def admin(srv, h, path):
                             body = '\n\n'.join(x for x in (title, text) if x)
                             threading.Thread(target=tg_send, args=(srv, chats, admins, body, img), daemon=True).start()
             elif path == '/api/appadmin/bonus':
-                rows = all_orders(srv)
                 now = int(time.time())
                 if d.get('all'):
+                    bals = {}
+                    srv.DB.execute('BEGIN')
                     add = money(d.get('sum'), 10000000)
-                    for (p,) in srv.DB.execute('SELECT DISTINCT phone FROM app_users').fetchall():
-                        have = balance(srv, p, rows)
-                        srv.DB.execute('INSERT OR REPLACE INTO app_bonus(phone,sum,ts) VALUES(?,?,?)', (p, have + add + used_bonus(rows, p), now))
-                        if add > 0:
-                            push_bonus(srv, p, have + add)
+                    try:
+                        for (p,) in srv.DB.execute('SELECT DISTINCT phone FROM app_users').fetchall():
+                            rows = bonus_orders(srv, p)
+                            have = balance(srv, p, rows)
+                            srv.DB.execute('INSERT OR REPLACE INTO app_bonus(phone,sum,ts) VALUES(?,?,?)', (p, have + add + used_bonus(rows, p), now))
+                            bals[p] = have + add
+                    except Exception:
+                        srv.DB.execute('ROLLBACK')
+                        raise
+                    srv.DB.execute('COMMIT')
+                    if add > 0:
+                        push_bonus_many(srv, bals)
                 else:
                     p = phone998(d.get('phone'))
                     if not p:
                         return h.send(400, {'error': 'phone'})
+                    rows = bonus_orders(srv, p)
                     have = balance(srv, p, rows)
                     srv.DB.execute('INSERT OR REPLACE INTO app_bonus(phone,sum,ts) VALUES(?,?,?)', (p, money(d.get('sum'), 10000000) + used_bonus(rows, p), now))
                     if money(d.get('sum'), 10000000) > have:
