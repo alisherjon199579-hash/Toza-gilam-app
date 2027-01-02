@@ -417,27 +417,54 @@ def find_doc(srv, key):
 DCACHE = {'key': None, 'map': {}}
 
 
+INC = {'epoch': None, 'v': 0, 'p': {}, 'bon': {}, 'cnt': {}}  # tezlik-v1
+
+
+def _inc_drop(path):
+    old = INC['p'].pop(path, None)
+    if old:
+        ph, hasb, dl = old
+        if hasb and ph in INC['bon']:
+            INC['bon'][ph].pop(path, None)
+            if not INC['bon'][ph]:
+                del INC['bon'][ph]
+        if dl and ph in INC['cnt']:
+            INC['cnt'][ph] -= 1
+            if INC['cnt'][ph] <= 0:
+                del INC['cnt'][ph]
+
+
+def inc(srv):
+    """Bonusli zakazlar va yetkazilganlar soni xotirada turadi; har safar faqat oxirgi marta ko'rilgandan keyin o'zgargan zakazlar o'qiladi."""
+    with srv.LOCK:
+        ep, ver = srv.meta('epoch'), int(srv.meta('ver', 0) or 0)
+        if INC['epoch'] != ep or ver < INC['v']:
+            INC.update(epoch=ep, v=0, p={}, bon={}, cnt={})
+        if ver == INC['v']:
+            return INC
+        since = INC['v']
+        if since:
+            for (p,) in srv.DB.execute("SELECT path FROM tomb WHERE ver>? AND coll IN ('orders','borders')", (since,)).fetchall():
+                _inc_drop(p)
+        for p, x in srv.DB.execute("SELECT path,data FROM docs WHERE ver>? AND coll IN ('orders','borders')", (since,)):
+            o = json.loads(x)
+            _inc_drop(p)
+            b, dl = bool(o.get('bonusSum')), o.get('status') == 'delivered'
+            if not b and not dl:
+                continue
+            ph = okey(o)
+            INC['p'][p] = (ph, b, dl and bool(ph))
+            if b:
+                INC['bon'].setdefault(ph, {})[p] = o
+            if dl and ph:
+                INC['cnt'][ph] = INC['cnt'].get(ph, 0) + 1
+        INC['v'] = ver
+        return INC
+
+
 def delivered_counts(srv):
-    """Telefon -> yetkazilgan zakazlar soni (baza o'zgarmaguncha keshda)."""
-    try:  # kalit: yetkazilgan zakazlar soni va oxirgi o'zgarishi (boshqa yozuvlar keshni buzmaydi)
-        key = (srv.meta('epoch'),) + tuple(srv.DB.execute("SELECT COUNT(*), COALESCE(MAX(ver),0) FROM docs WHERE json_extract(data,'$.status')='delivered' AND coll IN ('orders','borders')").fetchone())
-    except Exception:
-        key = (srv.meta('epoch'), srv.meta('ver', 0))
-    if DCACHE['key'] != key:
-        m = {}
-        try:  # tez yo'l: SQLite o'zi JSON'dan kerakli maydonni oladi (har zakaz Pythonda o'qilmaydi)
-            for pk, ph in srv.DB.execute("SELECT json_extract(data,'$.phoneKey'), json_extract(data,'$.phone') FROM docs WHERE coll IN ('orders','borders') AND json_extract(data,'$.status')='delivered'").fetchall():
-                k = phone998(pk or ph)
-                if k:
-                    m[k] = m.get(k, 0) + 1
-        except Exception:
-            m = {}
-            for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll IN ('orders','borders') AND data LIKE '%\"delivered\"%'"):
-                o = json.loads(x)
-                if o.get('status') == 'delivered' and okey(o):
-                    m[okey(o)] = m.get(okey(o), 0) + 1
-        DCACHE['key'], DCACHE['map'] = key, m
-    return DCACHE['map']
+    """Telefon -> yetkazilgan zakazlar soni."""
+    return inc(srv)['cnt']
 
 
 def lv_idx(cfg, n):
@@ -469,15 +496,8 @@ SCACHE = {'key': None, 'map': {}}
 
 
 def bonus_orders(srv, phone):
-    """Shu nomerning bonusli zakazlari. Baza o'zgarmaguncha keshdan (har kirishda hamma zakaz o'qilmaydi)."""
-    key = (srv.meta('epoch'), srv.meta('ver', 0))
-    if CACHE['key'] != key:
-        m = {}
-        for (x,) in srv.DB.execute("SELECT data FROM docs WHERE coll IN ('orders','borders') AND data LIKE '%\"bonusSum\"%'"):
-            o = json.loads(x)
-            m.setdefault(okey(o), []).append(o)
-        CACHE['key'], CACHE['map'] = key, m
-    return CACHE['map'].get(phone, [])
+    """Shu nomerning bonusli zakazlari (xotiradan)."""
+    return list(inc(srv)['bon'].get(phone, {}).values())
 
 
 def used_bonus(rows, phone):
@@ -1751,7 +1771,7 @@ def order_scan(srv, digits, sep):
         class Used(object):
             def __contains__(self, n):
                 return srv.DB.execute("SELECT 1 FROM docs WHERE json_extract(data,'$.no') IN (?,?) AND coll IN ('orders','borders') AND " + sq + " LIMIT 1", (n, str(n))).fetchone() is not None
-        brows = [json.loads(x) for (x,) in srv.DB.execute("SELECT data FROM docs WHERE json_extract(data,'$.bonusSum')>0 AND coll IN ('orders','borders')").fetchall()]
+        brows = bonus_orders(srv, digits)
         return dup, last, Used(), brows
     except Exception as e:
         sys.stderr.write('order_scan sekin yo\'l: %r\n' % (e,))
@@ -1765,6 +1785,8 @@ def order_scan(srv, digits, sep):
 
 def cancelled_bonus_fix(srv, digits):
     """Bekor qilingan zakazdagi bonus yangisiga o'tadi: eskisi tiklansa ikki marta ayrilmaydi."""
+    if not any(o.get('status') == 'cancelled' for o in bonus_orders(srv, digits)):
+        return
     try:
         rows = srv.DB.execute("SELECT path,data FROM docs WHERE coll IN ('orders','borders') AND json_extract(data,'$.status')='cancelled' AND json_extract(data,'$.bonusSum')>0").fetchall()
     except Exception:
